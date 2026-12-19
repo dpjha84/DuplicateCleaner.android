@@ -287,7 +287,6 @@ private fun PhotoTile(
             .clip(shape)
             .background(scheme.surfaceVariant)
             .clickable(onClick = onOpen)
-            .then(if (remove) Modifier.border(2.dp, scheme.error, shape) else Modifier)
     ) {
         AsyncImage(
             // Locked tiles decode a ~10 px thumbnail and stretch it: a blur on every Android version,
@@ -342,9 +341,9 @@ private fun PhotoTile(
             Modifier
                 .align(Alignment.TopEnd)
                 .padding(6.dp)
-                .size(36.dp)
+                .size(32.dp)
                 .clip(CircleShape)
-                .background(if (remove) scheme.error else Color(0xFF0E9F8E))
+                .background(if (remove) scheme.error.copy(alpha = 0.9f) else Color.Black.copy(alpha = 0.45f))
                 .clickable(onClick = onToggle),
             contentAlignment = Alignment.Center
         ) {

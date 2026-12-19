@@ -47,6 +47,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -503,24 +504,35 @@ private fun GroupCard(
     val needsReview = choice?.confident == false && group.files.none { it.path in state.reviewed }
     val files = remember(group) { group.files.sortedBy { it.dateModified } }
     var menu by remember { mutableStateOf(false) }
+    val scheme = MaterialTheme.colorScheme
 
     Card(
         Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+        colors = CardDefaults.cardColors(containerColor = scheme.surfaceVariant.copy(alpha = 0.4f))
     ) {
-        Column(Modifier.padding(vertical = 8.dp)) {
-            // Header
+        Column(Modifier.padding(top = 10.dp, bottom = 6.dp)) {
+            // Header: what this group is, and one quiet line on why that copy is kept
             Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(group.kind.icon, null, Modifier.size(20.dp), tint = group.kind.tint)
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "${group.files.size} copies · ${formatSize(group.size)} each",
-                    style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.weight(1f)
-                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "${group.files.size} copies · ${formatSize(group.size)} each",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    if (choice != null && !needsReview) {
+                        Text(
+                            choice.reason,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
                 Box {
-                    IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Group options") }
+                    IconButton(onClick = { menu = true }) {
+                        Icon(Icons.Rounded.MoreVert, "Group options", tint = scheme.onSurfaceVariant)
+                    }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(
                             text = { Text("Keep all copies") },
@@ -541,54 +553,31 @@ private fun GroupCard(
                 }
             }
 
-            // Why this copy was chosen
-            if (choice != null) {
-                Row(Modifier.padding(horizontal = 16.dp).padding(bottom = 4.dp), verticalAlignment = Alignment.Top) {
-                    Icon(
-                        Icons.Rounded.AutoAwesome, null,
-                        Modifier.padding(top = 2.dp).size(14.dp),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        choice.reason,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            // Not sure: the text takes the free space, the button keeps its size
+            // Not sure which copy to keep: a calm hint, not an alarm
             if (needsReview) {
                 Row(
-                    Modifier
-                        .padding(horizontal = 12.dp, vertical = 4.dp)
-                        .fillMaxWidth()
-                        .clip(MaterialTheme.shapes.medium)
-                        .background(MaterialTheme.colorScheme.errorContainer)
-                        .padding(start = 12.dp),
+                    Modifier.padding(start = 16.dp, end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        Icons.Rounded.Warning, null,
-                        Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onErrorContainer
-                    )
-                    Spacer(Modifier.width(8.dp))
+                    Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(14.dp), tint = scheme.tertiary)
+                    Spacer(Modifier.width(6.dp))
                     Text(
-                        "Please check",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        "Not sure which to keep. Check, then",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.tertiary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f, fill = false)
                     )
-                    TextButton(onClick = { vm.markReviewed(group) }) { Text("Looks good") }
+                    TextButton(
+                        onClick = { vm.markReviewed(group) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier.height(32.dp)
+                    ) { Text("Looks good", style = MaterialTheme.typography.labelLarge) }
                 }
             }
 
-            // Copies
+            Spacer(Modifier.height(4.dp))
             files.forEach { file ->
                 FileRow(
                     file = file,
@@ -602,6 +591,10 @@ private fun GroupCard(
     }
 }
 
+/**
+ * One copy. The checkbox means "clean this" (same as everywhere else in the app); the copy that stays
+ * says so in its subtitle instead of a coloured pill on every row.
+ */
 @Composable
 private fun FileRow(
     file: MediaFile,
@@ -610,27 +603,34 @@ private fun FileRow(
     onPreview: () -> Unit,
     onToggle: () -> Unit
 ) {
+    val scheme = MaterialTheme.colorScheme
     Row(
         Modifier
             .fillMaxWidth()
             .clickable(onClick = onPreview)
-            .padding(horizontal = 16.dp, vertical = 6.dp),
+            .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        FileThumb(file, imageLoader)
+        FileThumb(file, imageLoader, size = 44.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(file.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                folderLabel(file.folder),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (!remove) {
+                    Icon(Icons.Rounded.Check, null, Modifier.size(14.dp), tint = scheme.primary)
+                    Spacer(Modifier.width(3.dp))
+                    Text("Keeping · ", style = MaterialTheme.typography.labelSmall, color = scheme.primary)
+                }
+                Text(
+                    folderLabel(file.folder),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
-        Spacer(Modifier.width(8.dp))
-        StatusPill(remove = remove, onClick = onToggle)
+        Checkbox(checked = remove, onCheckedChange = { onToggle() })
     }
 }
 
