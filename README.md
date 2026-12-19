@@ -51,8 +51,27 @@ phone. The app must stay open during a scan; there is no background service yet.
   Permission declaration text: `docs/ALL_FILES_ACCESS_DECLARATION.md`. Future features: `ROADMAP.md`.
 
 ## Permissions
-- Android 11+: **All files access** (`MANAGE_EXTERNAL_STORAGE`), granted by the user in Settings.
+- Android 11+: **All files access** (`MANAGE_EXTERNAL_STORAGE`), granted by the user in Settings. A short
+  explainer (`ui/AccessUi.kt`) is shown first.
+- Android 11+ fallback, **"Photos & videos only"**: `READ_MEDIA_IMAGES/VIDEO/AUDIO` (13+) or
+  `READ_EXTERNAL_STORAGE` (11–12). Files are listed through MediaStore (`data/MediaAccess.kt`) and cleaned
+  through Android's own trash / delete confirmation (kept 30 days by the system), not the app's Trash.
+  Needs the Play declaration in `docs/PHOTO_VIDEO_PERMISSION_DECLARATION.md`. The allowance marker can't
+  be written in this mode, so the allowance relies on app data and Auto Backup only.
 - Android 8–10: `READ/WRITE_EXTERNAL_STORAGE`.
+- Android 13+: `POST_NOTIFICATIONS`, asked once after the first clean, for the weekly check.
+
+## Retention features (1.3.0)
+- **Weekly check** (`work/WeeklyCheck.kt`, WorkManager): first run 3 days after install, then weekly, only when
+  the battery isn't low. One MediaStore query, sampled hashes of same-size files only. Notifies only when
+  ≥3 new duplicates / ≥20 MB, or ≥150 MB of new WhatsApp media. Settings → Reminders turns it off.
+- **Rating prompt**: Google Play's in-app review card after a clean of ≥100 MB; at most 3 asks, 60 days apart
+  (Play applies its own quota on top).
+- **Hash cache** (`data/FileHashCache.kt`): sampled and full hashes keyed by path + size + modified time, so
+  rescans only read new or changed files.
+- New analytics events: `access_explainer_view`, `access_choice`, `media_permission_result`,
+  `access_upgrade_tap`, `notif_prompt_view`, `notif_prompt_answer`, `notif_permission_result`,
+  `notification_open`, `review_prompt`, `clean_system_cancel`; `scan_complete` and `clean_complete` gain `access`.
 
 > Google Play restricts `MANAGE_EXTERNAL_STORAGE`. Publishing needs the "All files access"
 > declaration in Play Console and approval is not guaranteed. If it is rejected, switch to
