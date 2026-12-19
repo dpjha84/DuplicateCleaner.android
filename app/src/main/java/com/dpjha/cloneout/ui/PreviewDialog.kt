@@ -71,6 +71,7 @@ import coil.ImageLoader
 import coil.compose.AsyncImage
 import com.dpjha.cloneout.data.FileKind
 import com.dpjha.cloneout.data.MediaFile
+import com.dpjha.cloneout.data.kindOfExtension
 import com.dpjha.cloneout.formatSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -279,11 +280,24 @@ private fun AudioPreview(file: MediaFile) {
     }
 }
 
+/** "pdf" when the file starts like a PDF, else null. */
+private fun sniffExtension(path: String): String? = runCatching {
+    File(path).inputStream().use { input ->
+        val head = ByteArray(5)
+        if (input.read(head) == 5 && String(head, Charsets.US_ASCII) == "%PDF-") "pdf" else null
+    }
+}.getOrNull()
+
 private val TEXT_EXTENSIONS = setOf("txt", "csv", "md", "json", "xml", "log", "html", "rtf")
 
 @Composable
 private fun DocumentPreview(file: MediaFile) {
-    val ext = file.name.substringAfterLast('.', "").lowercase()
+    val named = file.name.substringAfterLast('.', "").lowercase()
+    // No usable extension (e.g. WhatsApp's "DOC-…-WA0000."): look at the first bytes instead.
+    val sniffed by produceState<String?>(null, file.path) {
+        value = if (kindOfExtension(named) != FileKind.OTHER) named else withContext(Dispatchers.IO) { sniffExtension(file.path) }
+    }
+    val ext = sniffed ?: named
     when {
         ext == "pdf" -> PdfPreview(file)
         ext in TEXT_EXTENSIONS -> TextPreview(file)

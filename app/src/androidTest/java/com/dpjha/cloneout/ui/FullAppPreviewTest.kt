@@ -59,6 +59,16 @@ class FullAppPreviewTest {
             f.writeBytes(bytes)
             f.setLastModified(1_700_000_000_000L + i * 60_000L)
         }
+        // A PDF, and WhatsApp's copy of it as sent: same bytes, saved with no extension.
+        val pdf = android.graphics.pdf.PdfDocument()
+        val page = pdf.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(300, 300, 1).create())
+        page.canvas.drawBitmap(bmp, 0f, 0f, null)
+        pdf.finishPage(page)
+        val pdfBytes = java.io.ByteArrayOutputStream().also { pdf.writeTo(it) }.toByteArray()
+        pdf.close()
+        File(dir, "Docs/E2E_ticket.pdf").apply { parentFile!!.mkdirs(); writeBytes(pdfBytes) }
+        File(dir, "WA Sent/DOC-E2E-WA0000.").apply { parentFile!!.mkdirs(); writeBytes(pdfBytes) }
+
         scenario = ActivityScenario.launch(MainActivity::class.java)
     }
 
@@ -83,5 +93,20 @@ class FullAppPreviewTest {
         rule.onNodeWithText("3 of 3", substring = true).assertIsDisplayed()
         rule.onNodeWithContentDescription("Previous").performClick()
         rule.onNodeWithText("2 of 3", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun extensionlessCopyOfPdfPreviewsAsPdf() {
+        rule.waitUntilAtLeastOneExists(hasText("Scan now"), 20_000)
+        rule.onNodeWithText("Scan now").performClick()
+        rule.waitUntilAtLeastOneExists(hasText("DOC-E2E-WA0000."), 120_000)
+        rule.waitForIdle()
+
+        rule.onNodeWithText("DOC-E2E-WA0000.").performScrollTo().performClick()
+        rule.onNodeWithText("of 2", substring = true).assertIsDisplayed()
+        rule.waitForIdle()
+        Thread.sleep(1500) // first bytes are read off the main thread
+        rule.waitForIdle()
+        rule.onNodeWithText("No preview for this type", substring = true).assertDoesNotExist()
     }
 }

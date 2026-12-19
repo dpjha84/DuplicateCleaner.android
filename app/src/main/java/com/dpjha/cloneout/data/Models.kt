@@ -19,6 +19,16 @@ data class DuplicateGroup(
 
     /** Type of the group, taken from its first file. */
     val kind: FileKind get() = files.first().kind
+
+    /**
+     * Copies are byte-identical, so a copy without a known extension (WhatsApp's "Sent" folder saves
+     * documents as "DOC-…-WA0000." with none) is the same type as the copies that have one.
+     */
+    fun withSharedKind(): DuplicateGroup {
+        val known = files.firstOrNull { it.kind != FileKind.OTHER }?.kind ?: return this
+        if (files.none { it.kind == FileKind.OTHER }) return this
+        return copy(files = files.map { if (it.kind == FileKind.OTHER) it.copy(kind = known) else it })
+    }
 }
 
 data class ScanProgress(

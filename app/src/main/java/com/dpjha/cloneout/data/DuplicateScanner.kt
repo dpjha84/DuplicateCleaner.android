@@ -158,7 +158,7 @@ class DuplicateScanner(
             }
 
             cache?.putAll(fresh.entries.map { it.key to it.value })
-            confirmed.sortedByDescending { it.reclaimable }
+            confirmed.map { it.withSharedKind() }.sortedByDescending { it.reclaimable }
         }
 
     /** Exact-duplicate groups, plus every photo that was listed (reused for similar-photo matching). */
