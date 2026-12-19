@@ -1,5 +1,4 @@
 name: UI tests (emulator)
-run-name: "UI tests: ${{ inputs.title || github.event.head_commit.message || github.ref_name }}"
 
 # On-device Compose tests (app/src/androidTest) on an Android emulator. Separate from the build workflow
 # so test runs don't use up version codes.

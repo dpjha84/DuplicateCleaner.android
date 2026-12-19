@@ -448,6 +448,27 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Tests only: show results for [groups] (and [similar]) as if a scan had just found them. */
+    @androidx.annotation.VisibleForTesting
+    internal fun showResultsForTest(groups: List<DuplicateGroup>, similar: List<SimilarGroup> = emptyList()) {
+        val smart = SmartKeeper.decideAll(groups)
+        _state.update {
+            it.copy(
+                tab = Tab.HOME,
+                phase = Phase.RESULTS,
+                groups = groups,
+                keepRule = KeepRule.SMART,
+                keepFolder = null,
+                smart = smart,
+                selected = selectionFor(groups, KeepRule.SMART, null, smart),
+                similarScanned = similar.isNotEmpty(),
+                similarRunning = false,
+                similarGroups = similar,
+                similarSelected = similar.flatMap { g -> g.photos.drop(1).map { p -> p.file.path } }.toSet()
+            )
+        }
+    }
+
     fun setResultsTab(tab: ResultsTab) {
         val s = _state.value
         if (tab != s.resultsTab) {
