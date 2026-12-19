@@ -19,7 +19,7 @@
 - No Android SDK in cloud sessions: CI (`.github/workflows/build.yml`) is the compile check. It runs on
   pushes to `main`; for other branches trigger it with
   `gh api -X POST repos/dpjha84/DuplicateCleaner.android/actions/workflows/build.yml/dispatches -f ref=<branch>`.
-- versionCode = CI run number; versionName in `app/build.gradle.kts`.
+- versionCode = CI run number; versionName in `app/build.gradle.kts`. CI names outputs `Cloneout-<versionName>-<code>-debug.apk` / `-release.aab` / `-release.apk`.
 - Every commit message starts with the version name and the expected version code, then what changed:
   `1.3.0 (43): Preview arrows now switch files`. The code is the next CI run number
   (`gh api 'repos/dpjha84/DuplicateCleaner.android/actions/runs?per_page=1' --jq '.workflow_runs[0].run_number'` + 1).
