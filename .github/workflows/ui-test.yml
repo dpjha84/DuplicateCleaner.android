@@ -13,6 +13,10 @@ on:
         description: "Run title"
         required: false
         default: ""
+      app_ref:
+        description: "Test the app code (app/src/main) of this commit instead, with the full-app test only"
+        required: false
+        default: ""
 
 jobs:
   ui-test:
@@ -24,6 +28,15 @@ jobs:
         api-level: [30, 34, 35, 36]
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 50
+
+      - name: Use app code from another commit
+        if: inputs.app_ref != ''
+        run: |
+          git checkout "${{ inputs.app_ref }}" -- app/src/main
+          find app/src/androidTest -name '*.kt' ! -name 'FullAppPreviewTest.kt' -delete
+          git status --short
 
       - uses: actions/setup-java@v4
         with:
