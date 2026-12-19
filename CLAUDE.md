@@ -20,4 +20,9 @@
   pushes to `main`; for other branches trigger it with
   `gh api -X POST repos/dpjha84/DuplicateCleaner.android/actions/workflows/build.yml/dispatches -f ref=<branch>`.
 - versionCode = CI run number; versionName in `app/build.gradle.kts`.
+- Every commit message starts with the version name and the expected version code, then what changed:
+  `1.3.0 (43): Preview arrows now switch files`. The code is the next CI run number
+  (`gh api 'repos/dpjha84/DuplicateCleaner.android/actions/runs?per_page=1' --jq '.workflow_runs[0].run_number'` + 1).
+  When triggering CI by hand, pass the same subject as the run title so the Actions list shows it:
+  `gh api -X POST .../actions/workflows/build.yml/dispatches -f ref=<branch> -f 'inputs[title]=<subject>'`.
 - See README.md for features, permissions and analytics; ROADMAP.md for what's next.

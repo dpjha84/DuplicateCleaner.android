@@ -1,4 +1,7 @@
 name: Build APK and AAB
+# Run title in the Actions list: the commit subject ("1.3.0 (43): what changed"), or the title passed when
+# triggered by hand, plus the run number, which is the build's versionCode.
+run-name: "${{ inputs.title || github.event.head_commit.message || github.event.pull_request.title || github.workflow }} · code ${{ github.run_number }}"
 
 on:
   push:
@@ -6,6 +9,11 @@ on:
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      title:
+        description: "Run title, e.g. 1.3.0 (43): what changed"
+        required: false
+        default: ""
 
 permissions:
   contents: write
