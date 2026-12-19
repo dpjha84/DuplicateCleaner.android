@@ -25,4 +25,8 @@
   (`gh api 'repos/dpjha84/DuplicateCleaner.android/actions/runs?per_page=1' --jq '.workflow_runs[0].run_number'` + 1).
   When triggering CI by hand, pass the same subject as the run title so the Actions list shows it:
   `gh api -X POST .../actions/workflows/build.yml/dispatches -f ref=<branch> -f 'inputs[title]=<subject>'`.
+- UI tests: `app/src/androidTest` runs on API 30/34/35/36 emulators via `.github/workflows/ui-test.yml` (every push).
+  `FullAppPreviewTest` drives the real app (scan, preview, arrows). Never call a UI bug fixed without a test
+  that failed on the old code and passes on the new; dispatch with `-f 'inputs[app_ref]=<sha>'` to run the
+  full-app test against an older commit's app code.
 - See README.md for features, permissions and analytics; ROADMAP.md for what's next.
