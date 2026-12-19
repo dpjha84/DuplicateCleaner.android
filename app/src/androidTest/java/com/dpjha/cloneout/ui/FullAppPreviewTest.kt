@@ -6,6 +6,9 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -99,10 +102,14 @@ class FullAppPreviewTest {
     fun extensionlessCopyOfPdfPreviewsAsPdf() {
         rule.waitUntilAtLeastOneExists(hasText("Scan now"), 20_000)
         rule.onNodeWithText("Scan now").performClick()
-        rule.waitUntilAtLeastOneExists(hasText("DOC-E2E-WA0000."), 120_000)
+        rule.waitUntilAtLeastOneExists(hasContentDescription("E2E_copy.png"), 120_000)
+        rule.waitForIdle()
+        // The PDF group sits below the photo group: bring it into the lazy list first.
+        val row = hasText("DOC-E2E-WA0000.")
+        rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(row)
         rule.waitForIdle()
 
-        rule.onNodeWithText("DOC-E2E-WA0000.").performScrollTo().performClick()
+        rule.onNode(row).performClick()
         rule.onNodeWithText("of 2", substring = true).assertIsDisplayed()
         rule.waitForIdle()
         Thread.sleep(1500) // first bytes are read off the main thread
