@@ -103,6 +103,29 @@ class ResultsPreviewTest {
         flipThrough(3)
     }
 
+    /** Free users see a banner ad in the bottom bar, right under the preview's arrows. */
+    @Test
+    fun exactTab_withBannerAd_arrowsSwitchFiles() {
+        rule.runOnIdle { vm.startAds() }
+        Thread.sleep(8000) // let the test banner load
+        rule.waitForIdle()
+        rule.onAllNodesWithContentDescription("IMG_copy.png")[0].performScrollTo().performClick()
+        flipThrough(3)
+    }
+
+    @Test
+    fun twoCopies_arrowsSwitchBothWays() {
+        rule.runOnIdle { vm.showResultsForTest(listOf(DuplicateGroup(exact[0].size, exact.take(2)))) }
+        rule.onAllNodesWithContentDescription("IMG_copy.png")[0].performScrollTo().performClick()
+        position("1 of 2")
+        rule.onNodeWithContentDescription("Next").performClick()
+        position("2 of 2")
+        rule.onNodeWithContentDescription("Next").performClick()
+        position("1 of 2")
+        rule.onNodeWithContentDescription("Previous").performClick()
+        position("2 of 2")
+    }
+
     @Test
     fun similarTab_arrowsSwitchFiles() {
         rule.runOnIdle { vm.setResultsTab(ResultsTab.SIMILAR) }
