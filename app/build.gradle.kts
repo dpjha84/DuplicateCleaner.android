@@ -21,7 +21,7 @@ android {
         targetSdk = 36
         // Play Store needs a higher versionCode for every upload; CI uses the run number.
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-        versionName = "1.2.2"
+        versionName = "1.3.0"
 
         // AdMob IDs. Release builds read real IDs from the environment (GitHub secrets);
         // without them, Google's public TEST IDs are used so you never ship or click real ads by accident.
@@ -111,6 +111,10 @@ dependencies {
     implementation("com.android.billingclient:billing:8.0.0")
     implementation("com.google.android.gms:play-services-ads:23.3.0")
     implementation("com.google.android.ump:user-messaging-platform:3.0.0")
+    // Weekly "new duplicates" check in the background.
+    implementation("androidx.work:work-runtime-ktx:2.9.1")
+    // Google Play in-app rating card.
+    implementation("com.google.android.play:review:2.0.2")
     // Firebase: plain (non-ktx) artifacts, versions managed by the BoM. Kept on an older BoM that
     // works with this project's Kotlin 1.9.24.
     implementation(platform("com.google.firebase:firebase-bom:33.7.0"))

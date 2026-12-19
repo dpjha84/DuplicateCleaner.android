@@ -112,6 +112,21 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, pro: ProActions) {
             }
         }
 
+        Section("Reminders") {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Weekly check")
+                    Text(
+                        "A notification when new duplicates or WhatsApp media pile up",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Switch(checked = state.weeklyCheck, onCheckedChange = vm::setWeeklyCheck)
+            }
+        }
+
         Section("Appearance") {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(ThemeMode.SYSTEM to "System", ThemeMode.LIGHT to "Light", ThemeMode.DARK to "Dark").forEach { (m, l) ->

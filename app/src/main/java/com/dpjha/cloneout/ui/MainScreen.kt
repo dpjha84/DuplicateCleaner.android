@@ -33,7 +33,13 @@ import com.dpjha.cloneout.UiState
 import com.dpjha.cloneout.data.Tool
 
 @Composable
-fun MainScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit, pro: ProActions) {
+fun MainScreen(
+    state: UiState,
+    vm: MainViewModel,
+    onScan: (Tool?) -> Unit,
+    pro: ProActions,
+    onUpgradeAccess: () -> Unit = {}
+) {
     val snackbar = remember { SnackbarHostState() }
     val imageLoader = rememberImageLoader()
     val inFlow = state.tab == Tab.HOME && state.phase != Phase.IDLE
@@ -89,7 +95,7 @@ fun MainScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit, pro: 
         Box(Modifier.fillMaxSize().padding(padding)) {
             when (state.tab) {
                 Tab.HOME -> when (state.phase) {
-                    Phase.IDLE -> HomeScreen(state, vm, onScan)
+                    Phase.IDLE -> HomeScreen(state, vm, onScan, onUpgradeAccess)
                     Phase.SCANNING -> ScanningScreen(state, vm)
                     Phase.RESULTS -> ResultsScreen(state, vm, imageLoader, pro)
                     Phase.TOOL -> ToolScreen(state, vm, imageLoader, pro)
@@ -103,6 +109,8 @@ fun MainScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit, pro: 
     overlay.content.value?.invoke()
     }
     }
+
+    if (state.showNotifPrompt) NotifPromptDialog(vm::answerNotifPrompt)
 
     if (state.showPaywall) {
         PaywallDialog(state, if (state.tab == Tab.SETTINGS) 0L else state.activeSummary().bytes, pro)

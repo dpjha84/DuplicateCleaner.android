@@ -52,6 +52,7 @@ import coil.ImageLoader
 import com.dpjha.cloneout.MainViewModel
 import com.dpjha.cloneout.UiState
 import com.dpjha.cloneout.data.MediaFile
+import com.dpjha.cloneout.data.StorageAccess
 import com.dpjha.cloneout.formatSize
 
 private enum class TrashConfirm { DELETE_SELECTED, EMPTY_ALL }
@@ -117,7 +118,12 @@ fun TrashScreen(state: UiState, vm: MainViewModel, imageLoader: ImageLoader) {
             EmptyState(
                 icon = Icons.Rounded.RestoreFromTrash,
                 title = "Trash is empty",
-                subtitle = "Files you clean up wait here, so you can change your mind."
+                subtitle = if (state.access == StorageAccess.MEDIA) {
+                    "In photos & videos mode, cleaned files go to your phone's own trash for 30 days. " +
+                        "Restore them from the Files or Google Photos app."
+                } else {
+                    "Files you clean up wait here, so you can change your mind."
+                }
             )
         } else {
             LazyColumn(

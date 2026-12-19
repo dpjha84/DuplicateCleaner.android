@@ -63,7 +63,36 @@ class Prefs(context: Context) {
         lifetimeFiles += files
     }
 
+    /** Weekly background check for new duplicates (notification). On by default. */
+    var weeklyCheck: Boolean
+        get() = p.getBoolean(KEY_WEEKLY, true)
+        set(v) = p.edit().putBoolean(KEY_WEEKLY, v).apply()
+
+    /** When the weekly check last looked (seconds since epoch, MediaStore's unit); 0 = never. */
+    var lastWeeklyCheckSec: Long
+        get() = p.getLong(KEY_WEEKLY_AT, 0L)
+        set(v) = p.edit().putLong(KEY_WEEKLY_AT, v).apply()
+
+    /** True once the user has been asked about notifications (asked at most once). */
+    var notificationsAsked: Boolean
+        get() = p.getBoolean(KEY_NOTIF_ASKED, false)
+        set(v) = p.edit().putBoolean(KEY_NOTIF_ASKED, v).apply()
+
+    /** Last time the Play rating prompt was requested (ms), and how many times in total. */
+    var reviewAskedAt: Long
+        get() = p.getLong(KEY_REVIEW_AT, 0L)
+        set(v) = p.edit().putLong(KEY_REVIEW_AT, v).apply()
+
+    var reviewAskCount: Int
+        get() = p.getInt(KEY_REVIEW_COUNT, 0)
+        set(v) = p.edit().putInt(KEY_REVIEW_COUNT, v).apply()
+
     private companion object {
+        const val KEY_WEEKLY = "weekly_check"
+        const val KEY_WEEKLY_AT = "weekly_check_at"
+        const val KEY_NOTIF_ASKED = "notif_asked"
+        const val KEY_REVIEW_AT = "review_at"
+        const val KEY_REVIEW_COUNT = "review_count"
         const val KEY_KINDS = "kinds"
         const val KEY_MIN_SIZE = "min_size"
         const val KEY_SIMILAR = "scan_similar"

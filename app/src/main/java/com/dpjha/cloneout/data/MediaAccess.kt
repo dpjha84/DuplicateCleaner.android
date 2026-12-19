@@ -1,0 +1,181 @@
+package com.dpjha.cloneout.data
+
+import android.Manifest
+import android.content.ContentUris
+import android.content.Context
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+
+/**
+ * How much of shared storage the app can see.
+ *  - FULL: every file ("All files access" on Android 11+, classic storage permission below).
+ *  - MEDIA: photos, videos and audio only, through the media permissions (Android 11+ only). Used when
+ *    the user doesn't want to give All files access, so they still get something useful.
+ *  - NONE: nothing yet.
+ */
+enum class StorageAccess { NONE, MEDIA, FULL }
+
+object StorageAccessCheck {
+
+    fun current(context: Context): StorageAccess = when {
+        hasFull(context) -> StorageAccess.FULL
+        hasMedia(context) -> StorageAccess.MEDIA
+        else -> StorageAccess.NONE
+    }
+
+    fun hasFull(context: Context): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Environment.isExternalStorageManager()
+        } else {
+            granted(context, Manifest.permission.READ_EXTERNAL_STORAGE) &&
+                granted(context, Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        }
+
+    /** Media-only mode exists on Android 11+ (below that, the classic permission already gives everything). */
+    val mediaModeSupported: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+
+    /** The runtime permissions behind media-only mode. */
+    fun mediaPermissions(): Array<String> =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            arrayOf(
+                Manifest.permission.READ_MEDIA_IMAGES,
+                Manifest.permission.READ_MEDIA_VIDEO,
+                Manifest.permission.READ_MEDIA_AUDIO
+            )
+        } else {
+            arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+
+    /** Photos or videos readable in full (a "selected photos only" grant on Android 14 does not count). */
+    private fun hasMedia(context: Context): Boolean {
+        if (!mediaModeSupported) return false
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            granted(context, Manifest.permission.READ_MEDIA_IMAGES) || granted(context, Manifest.permission.READ_MEDIA_VIDEO)
+        } else {
+            granted(context, Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+    }
+
+    private fun granted(context: Context, permission: String) =
+        ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+}
+
+/**
+ * Lists files through MediaStore instead of walking folders. Used in media-only mode (where walking
+ * folders shows nothing useful) and by the weekly background check (one fast query instead of a walk).
+ * With All files access MediaStore also returns documents, downloads and other files.
+ */
+object MediaLister {
+
+    class Row(val file: MediaFile, val dateAdded: Long)
+
+    private val filesUri: Uri get() = MediaStore.Files.getContentUri("external")
+
+    /**
+     * Files on internal storage of at least [minBytes]. The same folders the folder walk skips are
+     * skipped here (hidden folders, /Android, our Trash), unless [includeAndroidMedia] is set: WhatsApp
+     * keeps its media under Android/media on newer phones.
+     */
+    suspend fun list(
+        context: Context,
+        minBytes: Long,
+        kinds: Set<FileKind>? = null,
+        includeAndroidMedia: Boolean = false,
+        pathContains: String? = null
+    ): List<Row> = withContext(Dispatchers.IO) {
+        val root = Environment.getExternalStorageDirectory().absolutePath
+        val projection = arrayOf(
+            MediaStore.Files.FileColumns.DATA,
+            MediaStore.Files.FileColumns.SIZE,
+            MediaStore.Files.FileColumns.DATE_MODIFIED,
+            MediaStore.Files.FileColumns.DATE_ADDED
+        )
+        val where = StringBuilder("${MediaStore.Files.FileColumns.SIZE} >= ?")
+        val args = mutableListOf(minBytes.toString())
+        if (pathContains != null) {
+            where.append(" AND ${MediaStore.Files.FileColumns.DATA} LIKE ?")
+            args += "%$pathContains%"
+        }
+        val out = ArrayList<Row>()
+        context.contentResolver.query(filesUri, projection, where.toString(), args.toTypedArray(), null)?.use { c ->
+            val iData = c.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DATA)
+            val iSize = c.getColumnIndexOrThrow(MediaStore.Files.FileColumns.SIZE)
+            val iMod = c.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DATE_MODIFIED)
+            val iAdded = c.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DATE_ADDED)
+            var n = 0
+            while (c.moveToNext()) {
+                if (++n % 512 == 0) currentCoroutineContext().ensureActive()
+                val path = c.getString(iData) ?: continue
+                if (!path.startsWith("$root/")) continue
+                val rel = path.substring(root.length + 1)
+                if (skip(rel, includeAndroidMedia)) continue
+                val name = rel.substringAfterLast('/')
+                val kind = kindOfExtension(name.substringAfterLast('.', ""))
+                if (kinds != null && kind !in kinds) continue
+                val size = c.getLong(iSize)
+                if (size < minBytes) continue
+                out += Row(
+                    MediaFile(
+                        path = path,
+                        name = name,
+                        size = size,
+                        kind = kind,
+                        // MediaStore keeps seconds; files on disk use milliseconds.
+                        dateModified = c.getLong(iMod) * 1000L,
+                        folder = rel.substringBeforeLast('/', "")
+                    ),
+                    c.getLong(iAdded)
+                )
+            }
+        }
+        out
+    }
+
+    /** Hidden files and folders, app data under /Android (except Android/media when asked), our Trash. */
+    private fun skip(rel: String, includeAndroidMedia: Boolean): Boolean {
+        if (rel.startsWith(".") || rel.contains("/.")) return true
+        if (rel.startsWith("${Trash.DIR_NAME}/")) return true
+        if (rel.startsWith("Android/")) return !(includeAndroidMedia && rel.startsWith("Android/media/"))
+        return false
+    }
+
+    /**
+     * MediaStore items for the given paths, for the system's trash / delete confirmation (media-only mode,
+     * where the app cannot move other apps' files itself). Paths MediaStore doesn't know are left out.
+     */
+    suspend fun urisFor(context: Context, paths: Collection<String>): Map<String, Uri> = withContext(Dispatchers.IO) {
+        val out = HashMap<String, Uri>()
+        val projection = arrayOf(
+            MediaStore.Files.FileColumns._ID,
+            MediaStore.Files.FileColumns.DATA,
+            MediaStore.Files.FileColumns.MEDIA_TYPE
+        )
+        for (chunk in paths.chunked(200)) {
+            val where = "${MediaStore.Files.FileColumns.DATA} IN (${chunk.joinToString(",") { "?" }})"
+            context.contentResolver.query(filesUri, projection, where, chunk.toTypedArray(), null)?.use { c ->
+                val iId = c.getColumnIndexOrThrow(MediaStore.Files.FileColumns._ID)
+                val iData = c.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DATA)
+                val iType = c.getColumnIndexOrThrow(MediaStore.Files.FileColumns.MEDIA_TYPE)
+                while (c.moveToNext()) {
+                    val path = c.getString(iData) ?: continue
+                    val base = when (c.getInt(iType)) {
+                        MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                        MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                        MediaStore.Files.FileColumns.MEDIA_TYPE_AUDIO -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+                        else -> filesUri
+                    }
+                    out[path] = ContentUris.withAppendedId(base, c.getLong(iId))
+                }
+            }
+        }
+        out
+    }
+}

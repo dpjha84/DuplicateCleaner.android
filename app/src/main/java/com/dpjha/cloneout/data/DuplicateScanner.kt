@@ -29,6 +29,8 @@ import java.util.concurrent.atomic.AtomicLong
  * READ/WRITE_EXTERNAL_STORAGE below).
  */
 class DuplicateScanner(
+    /** Remembers hashes between scans, so files that haven't changed are not read again. */
+    private val cache: FileHashCache? = null,
     private val parallelism: Int = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
 ) {
 
@@ -39,10 +41,12 @@ class DuplicateScanner(
     /**
      * @param kinds which file types to include
      * @param minBytes ignore files smaller than this
+     * @param lister lists the files instead of walking folders (media-only mode uses MediaStore)
      */
     suspend fun scan(
         kinds: Set<FileKind>,
         minBytes: Long,
+        lister: (suspend () -> List<MediaFile>)? = null,
         onProgress: (ScanProgress) -> Unit
     ): ScanResult =
         withContext(Dispatchers.IO) {
@@ -52,18 +56,46 @@ class DuplicateScanner(
 
             // Stage 1: list files.
             onProgress(ScanProgress("Listing files…"))
-            val all = listFiles(root)
+            val all = lister?.invoke() ?: listFiles(root)
             onProgress(ScanProgress("Found ${all.size} files"))
+            val images = all.filter { it.kind == FileKind.IMAGE }
+            val known = cache?.let { c -> runCatching { c.loadAll() }.getOrDefault(HashMap()) } ?: HashMap()
+            val groups = findDuplicates(all, known, verify = true, onProgress = onProgress)
+            if (cache != null && lister == null && kinds.size == FileKind.entries.size) {
+                // Only a full scan of everything knows which remembered files are gone.
+                cache.pruneMissing(known.keys, all.mapTo(HashSet()) { it.path })
+            }
+            ScanResult(groups, images)
+        }
 
+    /**
+     * Stages 2-4 on an existing list. With [verify] = false the sampled hash decides (used by the weekly
+     * background check, which only needs a good estimate and must not read whole videos).
+     */
+    suspend fun findDuplicates(
+        all: List<MediaFile>,
+        known: Map<String, FileHashCache.Entry>,
+        verify: Boolean,
+        onProgress: (ScanProgress) -> Unit = {}
+    ): List<DuplicateGroup> =
+        withContext(Dispatchers.IO) {
             // Stage 2: only files with exactly the same size can be duplicates.
             val candidates = all.groupBy { it.size }.filter { it.value.size > 1 }.values.flatten()
-            val images = all.filter { it.kind == FileKind.IMAGE }
-            if (candidates.isEmpty()) return@withContext ScanResult(emptyList(), images)
+            if (candidates.isEmpty()) return@withContext emptyList()
 
-            // Stage 3: sampled hashes in parallel.
+            val fresh = java.util.concurrent.ConcurrentHashMap<String, FileHashCache.Entry>()
+            fun cached(f: MediaFile): FileHashCache.Entry? =
+                known[f.path]?.takeIf { it.size == f.size && it.modifiedSec == FileHashCache.sec(f.dateModified) }
+
+            // Stage 3: sampled hashes in parallel (remembered ones are not read again).
             val sampleProgress = Reporter("Comparing files…", candidates.size.toLong(), false, onProgress)
             val samples = parallelMap(candidates) { file ->
-                val s = sampleHash(File(file.path), file.size)
+                val hit = cached(file)
+                val s = if (hit != null) Sample(hit.sample, hit.complete) else sampleHash(File(file.path), file.size)?.also {
+                    fresh[file.path] = FileHashCache.Entry(
+                        file.size, FileHashCache.sec(file.dateModified), it.hash, it.complete, if (it.complete) it.hash else null
+                    )
+                }
                 sampleProgress.add(1)
                 s
             }
@@ -87,6 +119,12 @@ class DuplicateScanner(
                     }
                 }
 
+            // Without verification the sampled match is taken as it is.
+            if (!verify) {
+                needFullCheck.forEach { confirmed += DuplicateGroup(it.first().size, it) }
+                needFullCheck.clear()
+            }
+
             // Stage 4: full hash for the remaining matches, progress measured in bytes.
             if (needFullCheck.isNotEmpty()) {
                 val toVerify = needFullCheck.flatten()
@@ -94,7 +132,16 @@ class DuplicateScanner(
                     "Verifying matches…", toVerify.sumOf { it.size }, true, onProgress
                 )
                 val hashes = parallelMap(toVerify) { file ->
-                    fullHash(File(file.path)) { fullProgress.add(it.toLong()) }
+                    val hit = cached(file)?.full
+                    if (hit != null) {
+                        fullProgress.add(file.size)
+                        hit
+                    } else {
+                        fullHash(File(file.path)) { fullProgress.add(it.toLong()) }?.also { h ->
+                            val base = fresh[file.path] ?: cached(file)
+                            if (base != null) fresh[file.path] = FileHashCache.Entry(base.size, base.modifiedSec, base.sample, base.complete, h)
+                        }
+                    }
                 }
                 fullProgress.finish()
 
@@ -110,7 +157,8 @@ class DuplicateScanner(
                 }
             }
 
-            ScanResult(confirmed.sortedByDescending { it.reclaimable }, images)
+            cache?.putAll(fresh.entries.map { it.key to it.value })
+            confirmed.sortedByDescending { it.reclaimable }
         }
 
     /** Exact-duplicate groups, plus every photo that was listed (reused for similar-photo matching). */

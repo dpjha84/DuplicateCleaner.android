@@ -50,12 +50,13 @@ import com.dpjha.cloneout.MainViewModel
 import com.dpjha.cloneout.Tab
 import com.dpjha.cloneout.UiState
 import com.dpjha.cloneout.data.FileKind
+import com.dpjha.cloneout.data.StorageAccess
 import com.dpjha.cloneout.data.Tool
 import com.dpjha.cloneout.formatSize
 import com.dpjha.cloneout.ui.theme.BrandIndigo
 
 @Composable
-fun HomeScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit) {
+fun HomeScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit, onUpgradeAccess: () -> Unit = {}) {
     Column(
         Modifier
             .fillMaxSize()
@@ -97,6 +98,8 @@ fun HomeScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit) {
                 }
             }
         }
+
+        if (state.access == StorageAccess.MEDIA) LimitedAccessBanner(onUpgradeAccess)
 
         // What to scan
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -109,6 +109,27 @@ object FileFinder {
         found.sortedByDescending { it.size }
     }
 
+    /** Media-only mode: the biggest photos, videos and audio, from MediaStore. */
+    suspend fun findLargeMedia(context: android.content.Context, minBytes: Long = LARGE_FLOOR): List<MediaFile> =
+        MediaLister.list(context, minBytes, includeAndroidMedia = true)
+            .map { it.file }
+            .sortedByDescending { it.size }
+            .take(MAX_LARGE)
+
+    /** Media-only mode: WhatsApp's photos, videos and audio, from MediaStore. */
+    suspend fun findWhatsAppMedia(context: android.content.Context): List<MediaFile> =
+        MediaLister.list(context, WA_FLOOR, includeAndroidMedia = true, pathContains = "WhatsApp")
+            .map { it.file }
+            .filter { isWhatsAppMedia(it.path) }
+            .sortedByDescending { it.size }
+
+    /** A file in WhatsApp's media folders that the WhatsApp tool lists (no stickers, profile photos…). */
+    fun isWhatsAppMedia(path: String): Boolean {
+        val m = WA_MEDIA.find(path) ?: return false
+        val top = path.substring(m.range.last + 1).substringBefore('/')
+        return path.indexOf('/', m.range.last + 1) > 0 && !skipWaFolder(top)
+    }
+
     private val WA_ROOTS = listOf(
         "Android/media/com.whatsapp/WhatsApp/Media",
         "WhatsApp/Media",

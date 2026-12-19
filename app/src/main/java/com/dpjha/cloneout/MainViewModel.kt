@@ -2,7 +2,11 @@ package com.dpjha.cloneout
 
 import android.app.Activity
 import android.app.Application
+import android.content.IntentSender
 import android.media.MediaScannerConnection
+import android.os.Build
+import android.provider.MediaStore
+import androidx.core.app.NotificationManagerCompat
 import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -14,6 +18,8 @@ import com.dpjha.cloneout.data.DuplicateGroup
 import com.dpjha.cloneout.data.DuplicateScanner
 import com.dpjha.cloneout.data.FileKind
 import com.dpjha.cloneout.data.FileFinder
+import com.dpjha.cloneout.data.FileHashCache
+import com.dpjha.cloneout.data.MediaLister
 import com.dpjha.cloneout.data.MediaFile
 import com.dpjha.cloneout.data.Prefs
 import com.dpjha.cloneout.data.ScanProgress
@@ -25,17 +31,21 @@ import com.dpjha.cloneout.data.SimilarPhoto
 import com.dpjha.cloneout.data.SimilarPhotoScanner
 import com.dpjha.cloneout.data.SmartChoice
 import com.dpjha.cloneout.data.SmartKeeper
+import com.dpjha.cloneout.data.StorageAccess
 import com.dpjha.cloneout.data.ThemeMode
 import com.dpjha.cloneout.data.Tool
 import com.dpjha.cloneout.data.Trash
 import com.dpjha.cloneout.data.WaCategory
 import com.dpjha.cloneout.data.waCategoryOf
 import com.dpjha.cloneout.telemetry.Telemetry
+import com.dpjha.cloneout.work.WeeklyCheck
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -55,6 +65,16 @@ enum class ResultsTab { IDENTICAL, SIMILAR }
 
 /** Which copy to keep in every duplicate group. Everything else is pre-selected. */
 enum class KeepRule { SMART, OLDEST, NEWEST, SHORTEST_PATH, IN_FOLDER }
+
+/** One-off things only the Activity can do (system dialogs, Play rating). */
+sealed class UiEvent {
+    /** Media-only mode: ask the system to trash or delete files (the user confirms in a system dialog). */
+    class SystemClean(val sender: IntentSender) : UiEvent()
+    /** Android 13+: show the notification permission dialog. */
+    object AskNotifications : UiEvent()
+    /** Show the Google Play rating card. */
+    object RequestReview : UiEvent()
+}
 
 /** Optional button on a snackbar message. */
 enum class SnackAction { VIEW_TRASH }
@@ -143,6 +163,13 @@ data class UiState(
     val showPaywall: Boolean = false,
     /** "Share anonymous usage data" setting. */
     val shareUsage: Boolean = true,
+
+    /** What the app can see: all files, photos/videos/audio only, or nothing yet. */
+    val access: StorageAccess = StorageAccess.NONE,
+    /** Weekly "new duplicates" check (notification). */
+    val weeklyCheck: Boolean = true,
+    /** Asks whether to turn on the weekly heads-up (shown once, after the first clean). */
+    val showNotifPrompt: Boolean = false,
 
     val message: String? = null,
     val messageAction: SnackAction? = null
@@ -247,7 +274,7 @@ fun folderStats(groups: List<DuplicateGroup>): List<FolderStat> =
 
 class MainViewModel(private val app: Application) : AndroidViewModel(app) {
 
-    private val scanner = DuplicateScanner()
+    private val scanner = DuplicateScanner(FileHashCache(app))
     private val similarScanner = SimilarPhotoScanner(app)
     private val entitlements = Entitlements(app)
     private val billing = BillingManager(app, entitlements)
@@ -276,10 +303,26 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
             freeRemaining = entitlements.freeRemaining(),
             freeTotal = entitlements.freeTotal(),
             adsLeftToday = entitlements.adsLeftToday(),
-            shareUsage = prefs.shareUsage
+            shareUsage = prefs.shareUsage,
+            weeklyCheck = prefs.weeklyCheck
         )
     )
     val state: StateFlow<UiState> = _state.asStateFlow()
+
+    private val _events = MutableSharedFlow<UiEvent>(extraBufferCapacity = 4)
+    val events: SharedFlow<UiEvent> = _events
+
+    /** A media-only clean waiting for the user's answer in the system dialog. */
+    private class PendingSystemClean(
+        val paths: List<String>,
+        val sizeByPath: Map<String, Long>,
+        val mode: CleanMode,
+        val tabName: String,
+        val startedAt: Long,
+        val countsAgainstAllowance: Boolean,
+        val skipped: Int
+    )
+    private var pendingSystemClean: PendingSystemClean? = null
 
     private var scanJob: Job? = null
     private var similarJob: Job? = null
@@ -327,6 +370,8 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
 
     private fun toast(text: String, action: SnackAction? = null) =
         _state.update { it.copy(message = text, messageAction = action) }
+
+    fun showMessage(text: String) = toast(text)
 
     fun messageShown() = _state.update { it.copy(message = null, messageAction = null) }
 
@@ -453,6 +498,63 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(shareUsage = on) }
     }
 
+    // ---- Storage access ----
+
+    /** Called by the Activity on every resume: access can change in system Settings at any time. */
+    fun setAccess(access: StorageAccess) {
+        val before = _state.value.access
+        if (access == before) return
+        _state.update { it.copy(access = access) }
+        if (access == StorageAccess.FULL) {
+            // The allowance marker and our Trash folder are readable now.
+            refreshAllowance()
+            refreshTrash()
+        }
+    }
+
+    // ---- Weekly check and prompts ----
+
+    fun setWeeklyCheck(on: Boolean) {
+        Telemetry.event("settings_change", "setting" to "weekly_check", "value" to on)
+        prefs.weeklyCheck = on
+        WeeklyCheck.sync(app, on)
+        _state.update { it.copy(weeklyCheck = on) }
+        // Turning it on is pointless if notifications are blocked: ask (Android 13+).
+        if (on && Build.VERSION.SDK_INT >= 33 && !NotificationManagerCompat.from(app).areNotificationsEnabled()) {
+            _events.tryEmit(UiEvent.AskNotifications)
+        }
+    }
+
+    fun answerNotifPrompt(yes: Boolean) {
+        Telemetry.event("notif_prompt_answer", "yes" to yes)
+        _state.update { it.copy(showNotifPrompt = false) }
+        if (yes) _events.tryEmit(UiEvent.AskNotifications)
+    }
+
+    /**
+     * After a clean that freed something: first time, offer the weekly heads-up (Android 13+ needs
+     * permission); after a big clean, ask Google Play for the rating card (Play limits how often it shows).
+     */
+    private fun afterCleanPrompts(bytes: Long) {
+        val needsPermission = Build.VERSION.SDK_INT >= 33 &&
+            !NotificationManagerCompat.from(app).areNotificationsEnabled()
+        if (needsPermission && prefs.weeklyCheck && !prefs.notificationsAsked) {
+            prefs.notificationsAsked = true
+            Telemetry.event("notif_prompt_view")
+            _state.update { it.copy(showNotifPrompt = true) }
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (bytes >= REVIEW_MIN_BYTES && prefs.reviewAskCount < REVIEW_MAX_ASKS &&
+            now - prefs.reviewAskedAt > REVIEW_GAP_MS
+        ) {
+            prefs.reviewAskedAt = now
+            prefs.reviewAskCount = prefs.reviewAskCount + 1
+            Telemetry.event("review_prompt", "mb" to (bytes shr 20), "count" to prefs.reviewAskCount)
+            _events.tryEmit(UiEvent.RequestReview)
+        }
+    }
+
     // ---- Scanning ----
 
     /** Re-reads the allowance marker (storage access may have just been granted) and today's ad count. */
@@ -493,7 +595,11 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
         }
         scanJob = viewModelScope.launch {
             try {
-                val result = scanner.scan(s.scanKinds, s.minSizeBytes) { p ->
+                // Photos & videos mode can't walk folders; MediaStore lists what it may see.
+                val lister: (suspend () -> List<MediaFile>)? = if (s.access == StorageAccess.MEDIA) {
+                    { MediaLister.list(app, s.minSizeBytes, kinds = s.scanKinds).map { it.file } }
+                } else null
+                val result = scanner.scan(s.scanKinds, s.minSizeBytes, lister) { p ->
                     _state.update { it.copy(progress = p) }
                 }
                 val groups = result.groups
@@ -504,7 +610,8 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
                     "groups" to groups.size,
                     "files" to groups.sumOf { it.files.size },
                     "reclaimable_mb" to (groups.sumOf { it.reclaimable } shr 20),
-                    "photos" to result.images.size
+                    "photos" to result.images.size,
+                    "access" to s.access.name.lowercase()
                 )
                 _state.update {
                     it.copy(
@@ -555,9 +662,10 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
         scanJob = viewModelScope.launch {
             try {
                 val progress: (Int) -> Unit = { n -> _state.update { st -> st.copy(toolScanned = n) } }
+                val media = _state.value.access == StorageAccess.MEDIA
                 val files = when (tool) {
-                    Tool.LARGE -> FileFinder.findLarge(onProgress = progress)
-                    Tool.WHATSAPP -> FileFinder.findWhatsApp(onProgress = progress)
+                    Tool.LARGE -> if (media) FileFinder.findLargeMedia(app) else FileFinder.findLarge(onProgress = progress)
+                    Tool.WHATSAPP -> if (media) FileFinder.findWhatsAppMedia(app) else FileFinder.findWhatsApp(onProgress = progress)
                 }
                 Telemetry.event(
                     "tool_scan_complete",
@@ -757,6 +865,10 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
 
         val countsAgainstAllowance = !s.isPro
         cleaning = true
+        if (s.access == StorageAccess.MEDIA && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            startSystemClean(paths, sizeByPath, mode, tabName, startedAt, countsAgainstAllowance)
+            return
+        }
         viewModelScope.launch {
             try {
                 // NonCancellable: once files start moving, the usage MUST be recorded even if the screen
@@ -775,44 +887,8 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
                     r
                 }
                 val gone = result.moved.toSet()
-                gonePaths += gone
                 val doneBytes = result.moved.sumOf { sizeByPath[it] ?: 0L }
-
-                _state.update { st ->
-                    val groups = st.groups
-                        .map { g -> g.copy(files = g.files.filter { it.path !in gone }) }
-                        .filter { it.files.size >= 2 }
-                    val similar = st.similarGroups
-                        .map { g -> g.without(gone) }
-                        .filter { it.photos.size >= 2 }
-                    st.copy(
-                        groups = groups,
-                        selected = st.selected - gone,
-                        similarGroups = similar,
-                        similarSelected = st.similarSelected - gone,
-                        toolFiles = st.toolFiles.filter { it.path !in gone },
-                        toolSelected = st.toolSelected - gone,
-                        freeRemaining = entitlements.freeRemaining(),
-                        freeTotal = entitlements.freeTotal(),
-                        lifetimeFreedBytes = prefs.lifetimeFreedBytes,
-                        lifetimeFiles = prefs.lifetimeFiles
-                    )
-                }
-                val failed = result.failed
-                Telemetry.event(
-                    "clean_complete",
-                    "mode" to mode.name.lowercase(), "tab" to tabName,
-                    "files" to gone.size, "mb" to (doneBytes shr 20), "failed" to failed,
-                    "duration_ms" to (SystemClock.elapsedRealtime() - startedAt), "plan" to plan()
-                )
-                val summaryText = if (mode == CleanMode.TRASH) {
-                    "Moved ${gone.size} files (${formatSize(doneBytes)}) to Trash"
-                } else {
-                    "Deleted ${gone.size} files · freed ${formatSize(doneBytes)}"
-                }
-                val text = summaryText + if (failed > 0) " · $failed failed" else ""
-                toast(text, if (mode == CleanMode.TRASH) SnackAction.VIEW_TRASH else null)
-                refreshTrash()
+                finishClean(gone, doneBytes, result.failed, mode, tabName, startedAt, ownTrash = true)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -823,6 +899,130 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
                 cleaning = false
             }
         }
+    }
+
+    /**
+     * Media-only mode: the app may not move other apps' files, so the system does it after the user
+     * confirms. Android 11+ keeps trashed items for 30 days (restorable from Files / Google Photos).
+     */
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.R)
+    private fun startSystemClean(
+        paths: List<String>,
+        sizeByPath: Map<String, Long>,
+        mode: CleanMode,
+        tabName: String,
+        startedAt: Long,
+        countsAgainstAllowance: Boolean
+    ) {
+        viewModelScope.launch {
+            try {
+                val uris = MediaLister.urisFor(app, paths)
+                if (uris.isEmpty()) {
+                    cleaning = false
+                    toast("These files can only be cleaned with full file access")
+                    return@launch
+                }
+                val list = uris.values.toList()
+                val sender = if (mode == CleanMode.TRASH) {
+                    MediaStore.createTrashRequest(app.contentResolver, list, true).intentSender
+                } else {
+                    MediaStore.createDeleteRequest(app.contentResolver, list).intentSender
+                }
+                pendingSystemClean = PendingSystemClean(
+                    uris.keys.toList(), sizeByPath, mode, tabName, startedAt, countsAgainstAllowance,
+                    skipped = paths.size - uris.size
+                )
+                _events.emit(UiEvent.SystemClean(sender))
+            } catch (e: CancellationException) {
+                cleaning = false
+                throw e
+            } catch (e: Exception) {
+                cleaning = false
+                Telemetry.error("clean_system", e)
+                toast("Couldn't clean these files")
+            }
+        }
+    }
+
+    /** The user answered the system's trash / delete dialog. */
+    fun onSystemCleanResult(confirmed: Boolean) {
+        val p = pendingSystemClean ?: run { cleaning = false; return }
+        pendingSystemClean = null
+        if (!confirmed) {
+            cleaning = false
+            Telemetry.event("clean_system_cancel", "files" to p.paths.size)
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val (gone, bytes) = withContext(NonCancellable + Dispatchers.IO) {
+                    // Count only what really left its place (trashed items are renamed by the system).
+                    val gone = p.paths.filter { !java.io.File(it).exists() }.toSet()
+                    val bytes = gone.sumOf { p.sizeByPath[it] ?: 0L }
+                    if (p.countsAgainstAllowance) entitlements.recordUsed(bytes)
+                    if (p.mode == CleanMode.DELETE) prefs.addFreed(bytes, gone.size)
+                    gone to bytes
+                }
+                val failed = p.paths.size - gone.size + p.skipped
+                finishClean(gone, bytes, failed, p.mode, p.tabName, p.startedAt, ownTrash = false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Telemetry.error("clean_system", e)
+                toast("Couldn't finish cleaning")
+            } finally {
+                cleaning = false
+            }
+        }
+    }
+
+    /** Updates the screen after a clean and says what happened. */
+    private fun finishClean(
+        gone: Set<String>,
+        doneBytes: Long,
+        failed: Int,
+        mode: CleanMode,
+        tabName: String,
+        startedAt: Long,
+        ownTrash: Boolean
+    ) {
+        gonePaths += gone
+        _state.update { st ->
+            val groups = st.groups
+                .map { g -> g.copy(files = g.files.filter { it.path !in gone }) }
+                .filter { it.files.size >= 2 }
+            val similar = st.similarGroups
+                .map { g -> g.without(gone) }
+                .filter { it.photos.size >= 2 }
+            st.copy(
+                groups = groups,
+                selected = st.selected - gone,
+                similarGroups = similar,
+                similarSelected = st.similarSelected - gone,
+                toolFiles = st.toolFiles.filter { it.path !in gone },
+                toolSelected = st.toolSelected - gone,
+                freeRemaining = entitlements.freeRemaining(),
+                freeTotal = entitlements.freeTotal(),
+                lifetimeFreedBytes = prefs.lifetimeFreedBytes,
+                lifetimeFiles = prefs.lifetimeFiles
+            )
+        }
+        Telemetry.event(
+            "clean_complete",
+            "mode" to mode.name.lowercase(), "tab" to tabName,
+            "files" to gone.size, "mb" to (doneBytes shr 20), "failed" to failed,
+            "duration_ms" to (SystemClock.elapsedRealtime() - startedAt), "plan" to plan(),
+            "access" to _state.value.access.name.lowercase()
+        )
+        val summaryText = when {
+            mode == CleanMode.DELETE -> "Deleted ${gone.size} files · freed ${formatSize(doneBytes)}"
+            ownTrash -> "Moved ${gone.size} files (${formatSize(doneBytes)}) to Trash"
+            else -> "Moved ${gone.size} files (${formatSize(doneBytes)}) to your phone's trash"
+        }
+        val text = summaryText + if (failed > 0) " · $failed failed" else ""
+        toast(text, if (mode == CleanMode.TRASH && ownTrash) SnackAction.VIEW_TRASH else null)
+        refreshTrash()
+        if (gone.isNotEmpty()) afterCleanPrompts(doneBytes)
     }
 
     // ---- Trash ----
@@ -977,6 +1177,13 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
                 )
             }
         }
+    }
+
+    private companion object {
+        /** Ask for a rating only after a clean at least this big. */
+        const val REVIEW_MIN_BYTES = 100L shl 20
+        const val REVIEW_MAX_ASKS = 3
+        const val REVIEW_GAP_MS = 60L * 24 * 60 * 60 * 1000
     }
 
     // ---- Keep rules ----
