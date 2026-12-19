@@ -206,10 +206,10 @@ fun ResultsScreen(
                     files = photos.map { it.file },
                     index = idx,
                     imageLoader = imageLoader,
-                    statusText = "${cur.width}×${cur.height} · ${formatSize(cur.file.size)}" +
-                        (if (idx == 0) " · Best" else "") + (if (remove) " · Will be cleaned" else ""),
+                    statusText = (if (remove) "Will be cleaned" else "Keep") +
+                        " · ${cur.width}×${cur.height} · ${formatSize(cur.file.size)}" + (if (idx == 0) " · Best shot" else ""),
                     statusIsWarning = remove,
-                    actionLabel = if (remove) "Keep this photo" else "Clean this photo",
+                    actionLabel = if (remove) "Keep this" else "Clean this",
                     actionIcon = if (remove) Icons.Rounded.Check else Icons.Rounded.Delete,
                     actionEnabled = true,
                     onIndex = { previewPath = photos[it].file.path },
@@ -229,9 +229,9 @@ fun ResultsScreen(
                     files = files,
                     index = idx,
                     imageLoader = imageLoader,
-                    statusText = if (remove) "Will be cleaned" else "Will be kept",
+                    statusText = (if (remove) "Will be cleaned" else "Keep") + " · " + folderLabel(files[idx].folder),
                     statusIsWarning = remove,
-                    actionLabel = if (remove) "Keep this copy" else "Clean this copy",
+                    actionLabel = if (remove) "Keep this" else "Clean this",
                     actionIcon = if (remove) Icons.Rounded.Check else Icons.Rounded.Delete,
                     actionEnabled = true,
                     onIndex = { previewPath = files[it].path },
@@ -503,134 +503,41 @@ private fun GroupCard(
     val choice = if (state.keepRule == KeepRule.SMART) state.choiceFor(group) else null
     val needsReview = choice?.confident == false && group.files.none { it.path in state.reviewed }
     val files = remember(group) { group.files.sortedBy { it.dateModified } }
-    var menu by remember { mutableStateOf(false) }
-    val scheme = MaterialTheme.colorScheme
+    val anySelected = files.any { it.path in state.selected }
 
-    Card(
-        Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = scheme.surfaceVariant.copy(alpha = 0.4f))
+    FileGroupCard(
+        title = "${group.files.size} copies · ${formatSize(group.size)} each",
+        subtitle = choice?.reason,
+        hint = if (needsReview) "Not sure which to keep. Take a look" else null,
+        onHintAccept = { vm.markReviewed(group) },
+        // One tap either way: keep every copy, or go back to keeping one.
+        actionLabel = if (anySelected) "Keep all" else "Keep one",
+        actionIcon = if (anySelected) Icons.Rounded.DoneAll else Icons.Rounded.Restore,
+        onAction = { if (anySelected) vm.keepAll(group) else vm.resetGroup(group) }
     ) {
-        Column(Modifier.padding(top = 10.dp, bottom = 6.dp)) {
-            // Header: what this group is, and one quiet line on why that copy is kept
-            Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        "${group.files.size} copies · ${formatSize(group.size)} each",
-                        style = MaterialTheme.typography.titleSmall
-                    )
-                    if (choice != null && !needsReview) {
-                        Text(
-                            choice.reason,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-                Box {
-                    IconButton(onClick = { menu = true }) {
-                        Icon(Icons.Rounded.MoreVert, "Group options", tint = scheme.onSurfaceVariant)
-                    }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(
-                            text = { Text("Keep all copies") },
-                            leadingIcon = { Icon(Icons.Rounded.DoneAll, null) },
-                            onClick = { menu = false; vm.keepAll(group) }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Clean all copies") },
-                            leadingIcon = { Icon(Icons.Rounded.DeleteSweep, null) },
-                            onClick = { menu = false; vm.removeAll(group) }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Reset to automatic") },
-                            leadingIcon = { Icon(Icons.Rounded.Restore, null) },
-                            onClick = { menu = false; vm.resetGroup(group) }
-                        )
-                    }
-                }
-            }
-
-            // Not sure which copy to keep: a calm hint, not an alarm
-            if (needsReview) {
-                Row(
-                    Modifier.padding(start = 16.dp, end = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(14.dp), tint = scheme.tertiary)
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        "Not sure which to keep. Check, then",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.tertiary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    TextButton(
-                        onClick = { vm.markReviewed(group) },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        modifier = Modifier.height(32.dp)
-                    ) { Text("Looks good", style = MaterialTheme.typography.labelLarge) }
-                }
-            }
-
-            Spacer(Modifier.height(4.dp))
-            files.forEach { file ->
-                FileRow(
+        if (group.kind == FileKind.IMAGE || group.kind == FileKind.VIDEO) {
+            // Identical pictures: the tile shows where each copy lives, which is what tells them apart.
+            TileStrip(files, key = { it.path }) { file ->
+                MediaTile(
                     file = file,
-                    remove = file.path in state.selected,
+                    caption = shortFolder(file.folder),
+                    checked = file.path in state.selected,
                     imageLoader = imageLoader,
-                    onPreview = { onPreview(file) },
+                    onOpen = { onPreview(file) },
+                    onToggle = { vm.toggle(file) }
+                )
+            }
+        } else {
+            files.forEach { file ->
+                FileCheckRow(
+                    file = file,
+                    checked = file.path in state.selected,
+                    imageLoader = imageLoader,
+                    onOpen = { onPreview(file) },
                     onToggle = { vm.toggle(file) }
                 )
             }
         }
-    }
-}
-
-/**
- * One copy. The checkbox means "clean this" (same as everywhere else in the app); the copy that stays
- * says so in its subtitle instead of a coloured pill on every row.
- */
-@Composable
-private fun FileRow(
-    file: MediaFile,
-    remove: Boolean,
-    imageLoader: ImageLoader,
-    onPreview: () -> Unit,
-    onToggle: () -> Unit
-) {
-    val scheme = MaterialTheme.colorScheme
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onPreview)
-            .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        FileThumb(file, imageLoader, size = 44.dp)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(file.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (!remove) {
-                    Icon(Icons.Rounded.Check, null, Modifier.size(14.dp), tint = scheme.primary)
-                    Spacer(Modifier.width(3.dp))
-                    Text("Keeping · ", style = MaterialTheme.typography.labelSmall, color = scheme.primary)
-                }
-                Text(
-                    folderLabel(file.folder),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-        Checkbox(checked = remove, onCheckedChange = { onToggle() })
     }
 }
 

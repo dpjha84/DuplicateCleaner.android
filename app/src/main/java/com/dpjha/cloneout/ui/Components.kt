@@ -165,26 +165,6 @@ fun IconCircle(
     }
 }
 
-/** Keep / Remove toggle shown on every file row. Tap to flip. */
-@Composable
-fun StatusPill(remove: Boolean, onClick: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    val bg = if (remove) scheme.errorContainer else scheme.secondaryContainer
-    val fg = if (remove) scheme.onErrorContainer else scheme.onSecondaryContainer
-    Row(
-        Modifier
-            .clip(CircleShape)
-            .background(bg)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(if (remove) Icons.Rounded.Delete else Icons.Rounded.Check, null, tint = fg, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(4.dp))
-        Text(if (remove) "Remove" else "Keep", style = MaterialTheme.typography.labelMedium, color = fg)
-    }
-}
-
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier) {
     Text(

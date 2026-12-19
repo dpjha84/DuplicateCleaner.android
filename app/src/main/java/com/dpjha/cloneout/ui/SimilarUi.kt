@@ -203,155 +203,29 @@ private fun SimilarGroupCard(
     onLocked: () -> Unit
 ) {
     val anySelected = group.photos.any { it.file.path in selected }
-    Card(
-        Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+    FileGroupCard(
+        title = when (group.kind) {
+            SimilarKind.BURST -> "Burst · ${group.photos.size} shots"
+            SimilarKind.FORWARDED -> "${group.photos.size} copies · incl. chat downloads"
+            SimilarKind.SIMILAR -> "${group.photos.size} similar photos"
+        },
+        subtitle = group.reason,
+        locked = locked,
+        // Same one-tap action as exact copies.
+        actionLabel = if (anySelected) "Keep all" else "Keep best",
+        actionIcon = if (anySelected) Icons.Rounded.DoneAll else Icons.Rounded.Star,
+        onAction = { if (anySelected) vm.keepAllSimilar(group) else vm.resetSimilarGroup(group) }
     ) {
-        Column(Modifier.padding(vertical = 8.dp)) {
-            Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (locked) {
-                    Icon(Icons.Rounded.Lock, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
-                    Icon(Icons.Rounded.PhotoLibrary, null, Modifier.size(20.dp), tint = FileKind.IMAGE.tint)
-                }
-                Spacer(Modifier.width(8.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        when (group.kind) {
-                            SimilarKind.BURST -> "Burst · ${group.photos.size} shots"
-                            SimilarKind.FORWARDED -> "${group.photos.size} copies · incl. chat downloads"
-                            SimilarKind.SIMILAR -> "${group.photos.size} similar photos"
-                        },
-                        style = MaterialTheme.typography.titleSmall
-                    )
-                    if (!locked) {
-                        Text(
-                            group.reason,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-                // One tap either way: keep the whole group, or go back to keeping only the best.
-                if (locked) Spacer(Modifier.height(48.dp)) else TextButton(
-                    onClick = { if (anySelected) vm.keepAllSimilar(group) else vm.resetSimilarGroup(group) }
-                ) {
-                    Icon(if (anySelected) Icons.Rounded.DoneAll else Icons.Rounded.Star, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (anySelected) "Keep all" else "Keep best only")
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                itemsIndexed(group.photos, key = { _, p -> p.file.path }) { index, photo ->
-                    PhotoTile(
-                        photo = photo,
-                        isBest = !locked && index == 0,
-                        remove = !locked && photo.file.path in selected,
-                        locked = locked,
-                        imageLoader = imageLoader,
-                        onOpen = { if (locked) onLocked() else onPreview(photo.file.path) },
-                        onToggle = { vm.toggleSimilar(photo.file) }
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PhotoTile(
-    photo: SimilarPhoto,
-    isBest: Boolean,
-    remove: Boolean,
-    locked: Boolean,
-    imageLoader: ImageLoader,
-    onOpen: () -> Unit,
-    onToggle: () -> Unit
-) {
-    val scheme = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(18.dp)
-    val tile = 148.dp
-    val px = with(LocalDensity.current) { tile.roundToPx() }
-    val context = LocalContext.current
-
-    Box(
-        Modifier
-            .size(tile)
-            .clip(shape)
-            .background(scheme.surfaceVariant)
-            .clickable(onClick = onOpen)
-    ) {
-        AsyncImage(
-            // Locked tiles decode a ~10 px thumbnail and stretch it: a blur on every Android version,
-            // and the real picture never reaches the screen.
-            model = ImageRequest.Builder(context).data(File(photo.file.path))
-                .size(if (locked) 10 else px).crossfade(true).build(),
-            imageLoader = imageLoader,
-            contentDescription = if (locked) null else photo.file.name,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize().alpha(if (remove) 0.55f else 1f)
-        )
-        if (locked) {
-            Box(
-                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Rounded.Lock, null, tint = Color.White, modifier = Modifier.size(28.dp))
-            }
-            return@Box
-        }
-        Box(
-            Modifier
-                .align(Alignment.BottomStart)
-                .fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f))))
-                .padding(start = 8.dp, end = 8.dp, top = 14.dp, bottom = 6.dp)
-        ) {
-            Text(
-                "${"%.1f".format(photo.megapixels)} MP · ${formatSize(photo.file.size)}" +
-                    if (photo.blurry && !isBest) " · Blurry" else "",
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White,
-                maxLines = 1
-            )
-        }
-        if (isBest) {
-            Row(
-                Modifier
-                    .align(Alignment.TopStart)
-                    .padding(8.dp)
-                    .clip(CircleShape)
-                    .background(scheme.primary)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Rounded.Star, null, Modifier.size(12.dp), tint = scheme.onPrimary)
-                Spacer(Modifier.width(3.dp))
-                Text("Best", style = MaterialTheme.typography.labelSmall, color = scheme.onPrimary)
-            }
-        }
-        Box(
-            Modifier
-                .align(Alignment.TopEnd)
-                .padding(6.dp)
-                .size(32.dp)
-                .clip(CircleShape)
-                .background(if (remove) scheme.error.copy(alpha = 0.9f) else Color.Black.copy(alpha = 0.45f))
-                .clickable(onClick = onToggle),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                if (remove) Icons.Rounded.Delete else Icons.Rounded.Check,
-                if (remove) "Will be cleaned. Tap to keep" else "Kept. Tap to clean",
-                tint = Color.White,
-                modifier = Modifier.size(20.dp)
+        TileStrip(group.photos, key = { it.file.path }) { photo ->
+            MediaTile(
+                file = photo.file,
+                caption = "${"%.1f".format(photo.megapixels)} MP · ${formatSize(photo.file.size)}" +
+                    if (photo.blurry && photo.file.path != group.bestPath) " · Blurry" else "",
+                checked = !locked && photo.file.path in selected,
+                imageLoader = imageLoader,
+                onOpen = { if (locked) onLocked() else onPreview(photo.file.path) },
+                onToggle = { vm.toggleSimilar(photo.file) },
+                locked = locked
             )
         }
     }
