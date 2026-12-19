@@ -51,6 +51,24 @@ class MainActivity : ComponentActivity() {
     /** What to open once access is granted: null = the duplicate scan. */
     private var pendingTool: Tool? = null
 
+    /** Consent flow state: retried on resume if an attempt ended without an answer (e.g. offline). */
+    private var consentReady = false
+    private var consentRunning = false
+
+    private fun gatherConsent() {
+        if (consentReady || consentRunning) return
+        consentRunning = true
+        ConsentManager.gather(
+            this,
+            onReady = {
+                consentReady = true
+                Telemetry.setConsent(true)
+                viewModel.startAds()
+            },
+            onFinished = { consentRunning = false }
+        )
+    }
+
     /** The "why we need access" dialog shown before the system's permission screens. */
     private var showAccessDialog by mutableStateOf(false)
 
@@ -89,10 +107,7 @@ class MainActivity : ComponentActivity() {
         refreshAccess()
         WeeklyCheck.sync(this, Prefs(this).weeklyCheck)
         // Ads and analytics only start once the consent flow allows it.
-        ConsentManager.gather(this) {
-            Telemetry.setConsent(true)
-            viewModel.startAds()
-        }
+        gatherConsent()
         setContent {
             val state by viewModel.state.collectAsState()
             AppTheme(state.themeMode, state.dynamicColor) {
@@ -241,6 +256,11 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         val access = refreshAccess()
+        gatherConsent()
+        Telemetry.setUserProperty(
+            "notifications",
+            if (androidx.core.app.NotificationManagerCompat.from(this).areNotificationsEnabled()) "on" else "off"
+        )
         viewModel.refreshTrash()
         if (scanAfterSettings) {
             scanAfterSettings = false

@@ -33,6 +33,12 @@ object Telemetry {
     private var active = false
     private var plan = "free"
 
+    /** User properties for splitting retention by group (access mode, reminders, cleans…). */
+    private val userProps = HashMap<String, String>()
+
+    /** Install time, so every event carries days_since_install (shows *when* users come back). */
+    private var installedAt = 0L
+
     /** Events fired before the consent answer is known; sent once allowed, dropped otherwise. */
     private val pending = ArrayDeque<() -> Unit>()
 
@@ -41,6 +47,11 @@ object Telemetry {
     fun init(application: Application) {
         if (app != null) return
         app = application
+        installedAt = try {
+            application.packageManager.getPackageInfo(application.packageName, 0).firstInstallTime
+        } catch (e: Exception) {
+            0L
+        }
         try {
             userOptIn = Prefs(application).shareUsage
         } catch (e: Exception) {
@@ -82,6 +93,15 @@ object Telemetry {
         }
     }
 
+    /** Sets a user property (kept and re-sent once collection is allowed). Values: short, no personal data. */
+    @Synchronized
+    fun setUserProperty(name: String, value: String) {
+        if (userProps[name] == value) return
+        userProps[name] = value
+        if (!active) return
+        guard { analytics?.setUserProperty(name, value) }
+    }
+
     @Synchronized
     private fun apply() {
         val wasActive = active
@@ -94,6 +114,7 @@ object Telemetry {
             guard {
                 analytics?.setUserProperty("plan", plan)
                 crashlytics?.setCustomKey("plan", plan)
+                for ((k, v) in userProps) analytics?.setUserProperty(k, v)
             }
             while (pending.isNotEmpty()) guard { pending.removeFirst().invoke() }
         }
@@ -160,6 +181,9 @@ object Telemetry {
                     is Double -> b.putDouble(key, v)
                     else -> b.putString(key, v.toString().take(100))
                 }
+            }
+            if (installedAt > 0) {
+                b.putLong("days_since_install", ((System.currentTimeMillis() - installedAt) / 86_400_000L).coerceAtLeast(0))
             }
             analytics?.logEvent(name.take(40), b)
             crashlytics?.log("$name ${params.joinToString(" ") { "${it.first}=${it.second}" }}".take(200))

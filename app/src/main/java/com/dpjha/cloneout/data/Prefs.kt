@@ -57,6 +57,11 @@ class Prefs(context: Context) {
         get() = p.getInt(KEY_FILES, 0)
         private set(v) = p.edit().putInt(KEY_FILES, v).apply()
 
+    /** Successful cleans so far (any mode), for the "cleans" analytics user property. */
+    var cleanCount: Int
+        get() = p.getInt(KEY_CLEAN_COUNT, 0)
+        set(v) = p.edit().putInt(KEY_CLEAN_COUNT, v).apply()
+
     /** Records space that was really freed (permanent deletes and emptied trash). */
     fun addFreed(bytes: Long, files: Int) {
         lifetimeFreedBytes += bytes
@@ -88,6 +93,7 @@ class Prefs(context: Context) {
         set(v) = p.edit().putInt(KEY_REVIEW_COUNT, v).apply()
 
     private companion object {
+        const val KEY_CLEAN_COUNT = "clean_count"
         const val KEY_WEEKLY = "weekly_check"
         const val KEY_WEEKLY_AT = "weekly_check_at"
         const val KEY_NOTIF_ASKED = "notif_asked"

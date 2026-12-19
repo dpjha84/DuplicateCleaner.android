@@ -338,6 +338,8 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
     private val gonePaths = HashSet<String>()
 
     init {
+        Telemetry.setUserProperty("weekly_check", if (prefs.weeklyCheck) "on" else "off")
+        Telemetry.setUserProperty("cleans", cleansBucket(prefs.cleanCount))
         refreshTrash()
         billing.connect()
 
@@ -502,6 +504,7 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
 
     /** Called by the Activity on every resume: access can change in system Settings at any time. */
     fun setAccess(access: StorageAccess) {
+        Telemetry.setUserProperty("access", access.name.lowercase())
         val before = _state.value.access
         if (access == before) return
         _state.update { it.copy(access = access) }
@@ -517,6 +520,7 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
     fun setWeeklyCheck(on: Boolean) {
         Telemetry.event("settings_change", "setting" to "weekly_check", "value" to on)
         prefs.weeklyCheck = on
+        Telemetry.setUserProperty("weekly_check", if (on) "on" else "off")
         WeeklyCheck.sync(app, on)
         _state.update { it.copy(weeklyCheck = on) }
         // Turning it on is pointless if notifications are blocked: ask (Android 13+).
@@ -987,6 +991,10 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
         ownTrash: Boolean
     ) {
         gonePaths += gone
+        if (gone.isNotEmpty()) {
+            prefs.cleanCount = prefs.cleanCount + 1
+            Telemetry.setUserProperty("cleans", cleansBucket(prefs.cleanCount))
+        }
         _state.update { st ->
             val groups = st.groups
                 .map { g -> g.copy(files = g.files.filter { it.path !in gone }) }
@@ -1177,6 +1185,14 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
                 )
             }
         }
+    }
+
+    /** Coarse bucket, so the property stays useful as a retention filter. */
+    private fun cleansBucket(n: Int): String = when {
+        n <= 0 -> "0"
+        n == 1 -> "1"
+        n <= 4 -> "2-4"
+        else -> "5+"
     }
 
     private companion object {
