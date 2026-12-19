@@ -1,6 +1,9 @@
 package com.dpjha.cloneout.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.compositionLocalOf
@@ -8,6 +11,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.neverEqualPolicy
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 
 /**
  * Full-screen layers drawn in the activity's own window, above the Scaffold.
@@ -19,6 +23,18 @@ import androidx.compose.runtime.remember
 class OverlayHost(internal val content: MutableState<(@Composable () -> Unit)?>)
 
 val LocalOverlayHost = compositionLocalOf<OverlayHost?> { null }
+
+/** Hosts [FullScreenOverlay] layers for everything in [content]; the layer is drawn above it, same window. */
+@Composable
+fun OverlayRoot(content: @Composable () -> Unit) {
+    val overlay = remember { OverlayHost(mutableStateOf(null)) }
+    CompositionLocalProvider(LocalOverlayHost provides overlay) {
+        Box(Modifier.fillMaxSize()) {
+            content()
+            overlay.content.value?.invoke()
+        }
+    }
+}
 
 /** Shows [content] full screen while this call stays in the composition. */
 @Composable
