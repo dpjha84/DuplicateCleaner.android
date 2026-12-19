@@ -10,6 +10,7 @@ import android.os.ParcelFileDescriptor
 import android.webkit.MimeTypeMap
 import android.widget.Toast
 import android.widget.VideoView
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -23,7 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -65,8 +66,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import coil.ImageLoader
 import coil.compose.AsyncImage
@@ -104,15 +103,16 @@ fun PreviewDialog(
         com.dpjha.cloneout.telemetry.Telemetry.event("preview_open", "kind" to file.kind.name.lowercase())
     }
 
-    Dialog(
-        onDismissRequest = onClose,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
-    ) {
+    // Full-screen layer in the activity window, not a Dialog: Dialog windows got wrong
+    // navigation-bar insets on some phones and clipped the bottom buttons.
+    FullScreenOverlay {
+        BackHandler(onBack = onClose)
+        // Surface also swallows touches so nothing underneath reacts.
         Surface(Modifier.fillMaxSize()) {
             Column(
                 Modifier
                     .fillMaxSize()
-                    .systemBarsPadding()
+                    .safeDrawingPadding()
                     .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
                 // Top bar
@@ -153,7 +153,7 @@ fun PreviewDialog(
 
                 // Bottom bar: previous, main action, next
                 Row(
-                    Modifier.fillMaxWidth().padding(bottom = 80.dp),
+                    Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {

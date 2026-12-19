@@ -24,7 +24,6 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.RestoreFromTrash
-import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -37,6 +36,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,6 +45,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.ImageLoader
@@ -75,7 +76,6 @@ fun TrashScreen(state: UiState, vm: MainViewModel, imageLoader: ImageLoader) {
                     style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.weight(1f)
                 )
-                IconButton(onClick = vm::selectAllTrash) { Icon(Icons.Rounded.SelectAll, "Select all") }
                 IconButton(onClick = { vm.restore(state.trashSelected.toList()) }) {
                     Icon(Icons.Rounded.Restore, "Restore")
                 }
@@ -97,11 +97,6 @@ fun TrashScreen(state: UiState, vm: MainViewModel, imageLoader: ImageLoader) {
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(
-                                text = { Text("Select all") },
-                                leadingIcon = { Icon(Icons.Rounded.SelectAll, null) },
-                                onClick = { menu = false; vm.selectAllTrash() }
-                            )
                             DropdownMenuItem(
                                 text = { Text("Restore all") },
                                 leadingIcon = { Icon(Icons.Rounded.Restore, null) },
@@ -143,6 +138,29 @@ fun TrashScreen(state: UiState, vm: MainViewModel, imageLoader: ImageLoader) {
                                 color = MaterialTheme.colorScheme.onSecondaryContainer
                             )
                         }
+                    }
+                }
+                item(key = "select_all") {
+                    // Select all lives right above the list; it was hard to find in the menu.
+                    val total = state.trashItems.size
+                    val count = state.trashItems.count { it.path in state.trashSelected }
+                    val toggle = { if (count == total) vm.clearTrashSelection() else vm.selectAllTrash() }
+                    Row(
+                        Modifier.fillMaxWidth().clickable(onClick = toggle),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TriStateCheckbox(
+                            state = when (count) {
+                                0 -> ToggleableState.Off
+                                total -> ToggleableState.On
+                                else -> ToggleableState.Indeterminate
+                            },
+                            onClick = toggle
+                        )
+                        Text(
+                            if (count == 0) "Select all" else "$count of $total selected",
+                            style = MaterialTheme.typography.labelLarge
+                        )
                     }
                 }
                 items(state.trashItems, key = { it.path }) { file ->

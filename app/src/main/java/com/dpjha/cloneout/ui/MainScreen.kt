@@ -20,7 +20,9 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import com.dpjha.cloneout.MainViewModel
@@ -35,6 +37,7 @@ fun MainScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit, pro: 
     val snackbar = remember { SnackbarHostState() }
     val imageLoader = rememberImageLoader()
     val inFlow = state.tab == Tab.HOME && state.phase != Phase.IDLE
+    val overlay = remember { OverlayHost(mutableStateOf(null)) }
 
     BackHandler(enabled = state.tab != Tab.HOME || state.phase == Phase.RESULTS || state.phase == Phase.TOOL) {
         if (state.tab != Tab.HOME) vm.setTab(Tab.HOME) else vm.leaveResults()
@@ -55,6 +58,8 @@ fun MainScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit, pro: 
         vm.messageShown()
     }
 
+    CompositionLocalProvider(LocalOverlayHost provides overlay) {
+    Box(Modifier.fillMaxSize()) {
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
@@ -93,6 +98,10 @@ fun MainScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit, pro: 
                 Tab.SETTINGS -> SettingsScreen(state, vm, pro)
             }
         }
+    }
+    // Full-screen layers (file preview) sit above the Scaffold, in the same window.
+    overlay.content.value?.invoke()
+    }
     }
 
     if (state.showPaywall) {
