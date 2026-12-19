@@ -61,6 +61,19 @@ phone. The app must stay open during a scan; there is no background service yet.
 - Android 8–10: `READ/WRITE_EXTERNAL_STORAGE`.
 - Android 13+: `POST_NOTIFICATIONS`, asked once after the first clean, for the weekly check.
 
+## Similar photos and fewer taps (1.3.0)
+- **Best shot**: inside each similar group the photo to keep is scored by resolution (×3), sharpness (×2,
+  Laplacian variance at 160 px), exposure (×1), where it lives (camera beats WhatsApp / Telegram / Downloads /
+  screenshots, ×0.5) and file size (×0.5). The group shows the reason; photos under half the sharpest are tagged
+  Blurry. Weights are in `SimilarGrouper.build` (`data/Similar.kt`).
+- **Bursts**: shots in the same folder up to 15 s apart are compared at the Loose level (not in Strict), and a
+  group of 3+ shots within 60 s is titled "Burst".
+- **WhatsApp**: duplicate, similar and Large files scans include `Android/media/com.whatsapp*`; `Databases` and
+  `Backups` folders under WhatsApp are always skipped.
+- **Fewer taps**: Pro cleans both tabs (exact + similar) in one go; moving to Trash skips the confirm dialog for
+  Pro and shows Undo (free users still confirm, with how much allowance it uses; deleting for good and removing
+  every copy always confirm; Large files / WhatsApp media always confirm).
+
 ## Retention features (1.3.0)
 - **Weekly check** (`work/WeeklyCheck.kt`, WorkManager): first run 3 days after install, then weekly, only when
   the battery isn't low. One MediaStore query, sampled hashes of same-size files only. Notifies only when

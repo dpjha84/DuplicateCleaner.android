@@ -1,48 +1,54 @@
 # Play Store listing (copy/paste)
 
-**App name (30 chars max):** Cloneout: Duplicate Cleaner
+**App name (30 chars max):** Cloneout: Duplicate Photos
+(Was "Cloneout: Duplicate Cleaner". The new name says what we do better than the built-in cleaner.)
 **Package:** com.dpjha.cloneout
 
 **Short description (80 max):**
-Find duplicate files & similar photos. Also clears large files, WhatsApp media.
+Remove duplicate & blurry photos, bursts and WhatsApp forwards. Keeps the best.
 
-**Full description (Play allows 4,000 characters; this is about 2,300):**
-Running out of space on your phone? Cloneout is a storage cleaner that finds duplicate files, similar photos, large files and WhatsApp media, so you can free up storage in minutes without losing anything by mistake.
+**Full description:**
+Your gallery is full of almost-the-same photos: 6 shots of the same pose, a blurry one next to the sharp one, and every picture that came in through 3 WhatsApp groups. Most cleaners only find exact copies. Cloneout finds the look-alikes too, picks the best photo in each group, and cleans the rest in one tap.
 
-DUPLICATE FILE CLEANER
-Cloneout finds duplicate files by their content, not by name, so renamed copies are caught too. It works on every file type: duplicate photos, videos, documents, downloads, audio and archives. The original copy is kept automatically (Smart keep), and you only decide when it is unclear.
+PICKS YOUR BEST SHOT
+Cloneout compares sharpness, exposure and resolution, and prefers the original from your camera over chat downloads. Each group shows why that photo was kept, and blurry shots are marked.
 
-SIMILAR PHOTOS
-Find similar photos: burst shots, resized or re-saved copies and slightly edited versions. Cloneout suggests the best photo to keep, so cleaning your gallery takes seconds. Cleaning similar photos is a Pro feature; finding and previewing them is free.
+BURSTS AND SIMILAR PHOTOS
+Burst shots, retakes, resized and edited copies are grouped together. Keep the best, or keep the whole group with one tap.
 
-LARGE FILES FINDER
-See the biggest videos, downloads and files on your phone, biggest first. Filter by size (50 MB, 100 MB, 500 MB or 1 GB and up) or by type, preview anything, then pick what to remove. Nothing is selected for you.
+WHATSAPP FORWARDS
+The same photo forwarded through different groups, saved again at lower quality, and the copies WhatsApp keeps of photos you sent. Cloneout finds them and keeps your original.
 
-WHATSAPP MEDIA CLEANER
-WhatsApp quietly saves every photo, video, voice note and document you receive. Cloneout lists them by type and size, including WhatsApp Business, so you can clear the heavy ones. Your chats stay; cleaned media shows as missing inside WhatsApp, and Trash can bring it back.
+EXACT DUPLICATES OF ANY FILE
+Duplicate videos, documents, downloads, music and APKs are found by content, so renamed copies are caught too.
 
-SAFE AND PRIVATE
-- Safe Trash: nothing is deleted straight away; restore any file with one tap, or empty Trash when you are sure
-- Preview photos, videos and files before you clean them
-- No account or sign-up needed
-- Your files never leave your device; everything is scanned on the phone
+SAFE BY DESIGN
+- Nothing is deleted straight away: cleaned files go to Trash, and Undo puts them back
+- Preview any photo or video before you decide
+- Everything is checked on your phone. No account, nothing uploaded
+- A weekly check tells you when new duplicates pile up (turn it off any time)
+
+ALSO INSIDE
+Large files finder and a WhatsApp media cleaner, sorted by size.
 
 FREE AND PRO
-FREE: unlimited scanning and previews, plus 500 MB of cleanup to start. Watch a short ad for 50 MB more (up to 2 a day).
-PRO: one-time purchase, no subscription. Unlimited cleanup, similar-photo cleanup and no ads. Restore it on any device with the same Google account.
+FREE: unlimited scanning and previews, plus 500 MB of cleanup. Watch a short ad for 50 MB more (up to 2 a day).
+PRO: one-time purchase, no subscription. Unlimited cleanup, similar-photo cleanup and no ads.
 
 PERMISSION
-Cloneout works best with "All files access", so it can look through every folder for duplicates, large files and WhatsApp media. Prefer not to? Choose "Photos & videos only" and Cloneout still finds duplicate photos, videos and music. Files are only read on your phone and are never uploaded.
+Cloneout works best with "All files access" so it can check every folder. Prefer not to? Choose "Photos & videos only" and it still finds duplicate photos, videos and music.
 
-WEEKLY CHECK
-Once a week Cloneout quietly checks for new duplicates and WhatsApp clutter, and lets you know only when there is something worth cleaning. Turn it off any time in Settings.
-
-Free up storage, remove duplicate photos and clear WhatsApp clutter with Cloneout.
+**Screenshots (order matters, the first two decide most installs):**
+1. A similar-photo group with the "Best" badge and a "Sharpest shot" reason. Caption: "Keeps your best shot"
+2. A burst group. Caption: "6 shots of the same moment? Keep one"
+3. A WhatsApp copies group. Caption: "WhatsApp forwards, found and cleaned"
+4. Results hero with the total size. Caption: "Free up GBs in one tap"
+5. Trash with Undo. Caption: "Nothing is lost by mistake"
+Use a test phone with no private photos or file names: the listing is public.
 
 **Category:** Tools   **Tags:** cleaner, storage, files
 **Content rating:** answer the questionnaire honestly (no violence, no user-generated content). **Audience:** 18+.
 
-**Screenshots to capture (phone, 4-8):** Home (shows Large files and WhatsApp media cards), Identical results, Similar photos (with locked teaser), Large files, WhatsApp media, Trash, Settings plan card. Use a phone without private photos or filenames: the listing is public.
 
 
 ---
@@ -50,14 +56,12 @@ Free up storage, remove duplicate photos and clear WhatsApp clutter with Cloneou
 ## 1.3.0 updates
 
 **Release notes (What's new, 500 max):**
-- New: "Photos & videos only" mode if you'd rather not give All files access
-- New: a weekly check that tells you when new duplicates or WhatsApp media pile up (turn off in Settings)
-- Faster rescans: files that haven't changed aren't read again
-- Trash: Select all is now right above the list
-- Fix: preview buttons no longer hidden behind the navigation bar
-
-**Short description, A/B test candidate (run as a Play store listing experiment against the current one):**
-Remove duplicate photos & WhatsApp clutter. Free up storage safely, offline.
+- Picks your best shot: sharpest, best exposed, original from your camera
+- Burst shots and WhatsApp forwards are grouped and cleaned in one tap
+- Undo right after cleaning
+- "Photos & videos only" mode if you'd rather not give All files access
+- Weekly check tells you when new duplicates pile up (turn off in Settings)
+- Faster rescans and a fixed preview screen
 
 ### Hindi (hi-IN) listing draft
 Add under Play Console → Store presence → Main store listing → Manage translations → Hindi.
