@@ -4,8 +4,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.neverEqualPolicy
+import androidx.compose.runtime.remember
 
 /**
  * Full-screen layers drawn in the activity's own window, above the Scaffold.
@@ -27,9 +29,14 @@ fun FullScreenOverlay(content: @Composable () -> Unit) {
         content()
         return
     }
-    val latest by rememberUpdatedState(content)
+    // Compose updates a captured lambda in place, so the instance never changes and a plain state holding
+    // it would never tell the layer to redraw (Previous / Next did nothing). This slot uses a never-equal
+    // policy and is written after every composition of the caller, so the layer recomposes with the
+    // caller's latest values each time.
+    val slot = remember { mutableStateOf(content, neverEqualPolicy()) }
+    SideEffect { slot.value = content }
     DisposableEffect(host) {
-        val layer: @Composable () -> Unit = { latest() }
+        val layer: @Composable () -> Unit = { slot.value() }
         host.content.value = layer
         onDispose { if (host.content.value === layer) host.content.value = null }
     }
