@@ -190,6 +190,7 @@ fun ToolScreen(state: UiState, vm: MainViewModel, imageLoader: ImageLoader, pro:
                         }
                     }
                 }
+                // Always asks: these aren't duplicates, often the only copy.
                 BottomBar(state, summary) {
                     if (state.fits(summary.bytes)) confirming = true else pro.openPaywall()
                 }

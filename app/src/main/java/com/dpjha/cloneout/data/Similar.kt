@@ -23,7 +23,11 @@ class PhotoSignature(
     val color: Long,
     /** Upright (EXIF-corrected) pixel size of the original photo. */
     val width: Int,
-    val height: Int
+    val height: Int,
+    /** Detail at a fixed working size (variance of the Laplacian). Higher = sharper; compare within a group only. */
+    val sharpness: Float = 0f,
+    /** How far from a good exposure: 0 = well exposed, ~1 = very dark, blown out or clipped. */
+    val exposure: Float = 0f
 ) {
     val pixels: Long get() = width.toLong() * height
 }
@@ -37,14 +41,24 @@ enum class Sensitivity(val maxBits: Int, val maxColor: Int, val maxAspect: Doubl
 
 class SimilarCandidate(val file: MediaFile, val sig: PhotoSignature)
 
-class SimilarPhoto(val file: MediaFile, val width: Int, val height: Int) {
+class SimilarPhoto(
+    val file: MediaFile,
+    val width: Int,
+    val height: Int,
+    /** Clearly blurrier than the sharpest photo of its group. */
+    val blurry: Boolean = false
+) {
     val megapixels: Double get() = width.toDouble() * height / 1_000_000.0
 }
+
+/** What kind of look-alikes a group is, for its title. */
+enum class SimilarKind { SIMILAR, BURST, FORWARDED }
 
 /** Photos that look alike. [photos] is ordered best first; [bestPath] is the one to keep. */
 data class SimilarGroup(
     val photos: List<SimilarPhoto>,
-    val reason: String
+    val reason: String,
+    val kind: SimilarKind = SimilarKind.SIMILAR
 ) {
     val best: SimilarPhoto get() = photos.first()
     val bestPath: String get() = best.file.path
@@ -147,7 +161,59 @@ object PhotoHash {
                 color = color or (cr shl shift) or (cb shl (shift + 5))
             }
         }
-        return PhotoSignature(bits, color, upW, upH)
+        val (sharp, expo) = quality(p, ow, oh)
+        return PhotoSignature(bits, color, upW, upH, sharp, expo)
+    }
+
+    /** Side of the square the picture is pooled to before measuring detail, so sizes compare fairly. */
+    private const val Q = 160
+
+    /**
+     * Sharpness (variance of the Laplacian) and exposure penalty, measured on the picture pooled to
+     * [Q]x[Q] (or smaller when the thumbnail is smaller). Used only to rank photos inside one group.
+     */
+    private fun quality(p: IntArray, w: Int, h: Int): Pair<Float, Float> {
+        val qw = minOf(Q, w)
+        val qh = minOf(Q, h)
+        val g = FloatArray(qw * qh)
+        for (qy in 0 until qh) {
+            val y0 = qy * h / qh
+            val y1 = maxOf(y0 + 1, (qy + 1) * h / qh)
+            for (qx in 0 until qw) {
+                val x0 = qx * w / qw
+                val x1 = maxOf(x0 + 1, (qx + 1) * w / qw)
+                var sum = 0L
+                for (y in y0 until y1) {
+                    val row = y * w
+                    for (x in x0 until x1) sum += gray(p[row + x])
+                }
+                g[qy * qw + qx] = sum.toFloat() / ((y1 - y0) * (x1 - x0))
+            }
+        }
+        var mean = 0.0
+        var clipped = 0
+        for (v in g) {
+            mean += v
+            if (v < 8f || v > 247f) clipped++
+        }
+        mean /= g.size
+        val exposure = (abs(mean - 118.0) / 118.0 * 0.7 + clipped.toDouble() / g.size * 1.5).toFloat()
+
+        if (qw < 3 || qh < 3) return 0f to exposure
+        var s = 0.0
+        var s2 = 0.0
+        var n = 0
+        for (y in 1 until qh - 1) {
+            for (x in 1 until qw - 1) {
+                val i = y * qw + x
+                val lap = 4 * g[i] - g[i - 1] - g[i + 1] - g[i - qw] - g[i + qw]
+                s += lap
+                s2 += lap * lap
+                n++
+            }
+        }
+        val m = s / n
+        return (s2 / n - m * m).toFloat() to exposure
     }
 
     fun hamming(a: PhotoSignature, b: PhotoSignature): Int {
@@ -290,6 +356,23 @@ object SimilarGrouper {
             }
         }
 
+        // Bursts: shots seconds apart in the same folder move more than edits do, so neighbours in time
+        // are compared with a looser threshold (not in Strict mode).
+        if (level != Sensitivity.STRICT) {
+            val byTime = (0 until n).sortedBy { candidates[it].file.dateModified }
+            for (x in byTime.indices) {
+                val a = byTime[x]
+                var y = x + 1
+                while (y < byTime.size &&
+                    candidates[byTime[y]].file.dateModified - candidates[a].file.dateModified <= BURST_GAP_MS
+                ) {
+                    val b = byTime[y]
+                    if (find(a) != find(b) && burstPair(candidates[a], candidates[b], BURST_GAP_MS)) uf[find(a)] = find(b)
+                    y++
+                }
+            }
+        }
+
         // Components -> groups. Chains (A~B, B~C but A!~C) are cut: every member must resemble the best photo.
         val components = HashMap<Int, MutableList<Int>>()
         for (i in 0 until n) components.getOrPut(find(i)) { ArrayList() }.add(i)
@@ -300,7 +383,10 @@ object SimilarGrouper {
             var remaining: List<Int> = members.sortedWith(bestFirst(candidates))
             while (remaining.size >= 2) {
                 val anchor = remaining.first()
-                val taken = remaining.filter { it == anchor || PhotoHash.isSimilar(sigs[anchor], sigs[it], level) }
+                val taken = remaining.filter {
+                    it == anchor || PhotoHash.isSimilar(sigs[anchor], sigs[it], level) ||
+                        (level != Sensitivity.STRICT && burstPair(candidates[anchor], candidates[it], BURST_SPAN_MS))
+                }
                 if (taken.size >= 2) groups += build(taken.map { candidates[it] })
                 val takenSet = taken.toHashSet()
                 remaining = remaining.filter { it !in takenSet }
@@ -308,6 +394,15 @@ object SimilarGrouper {
         }
         return groups.sortedByDescending { it.reclaimable }
     }
+
+    /** Two shots of one burst: same folder, taken within [maxGapMs], and alike at the Loose level. */
+    private fun burstPair(a: SimilarCandidate, b: SimilarCandidate, maxGapMs: Long): Boolean =
+        a.file.folder == b.file.folder &&
+            abs(a.file.dateModified - b.file.dateModified) <= maxGapMs &&
+            PhotoHash.isSimilar(a.sig, b.sig, Sensitivity.LOOSE)
+
+    private const val BURST_GAP_MS = 15_000L
+    private const val BURST_SPAN_MS = 60_000L
 
     private fun bestFirst(c: List<SimilarCandidate>): Comparator<Int> =
         Comparator { a, b -> compareBest(c[a], c[b]) }
@@ -323,16 +418,70 @@ object SimilarGrouper {
         return a.file.path.compareTo(b.file.path)
     }
 
+    /** Where a photo lives: camera originals beat chat downloads, forwards and screenshots. */
+    private fun origin(f: MediaFile): Double {
+        val p = f.folder.lowercase()
+        return when {
+            p.startsWith("dcim/camera") || p == "dcim" || p.startsWith("dcim/100") -> 1.0
+            p.contains("whatsapp") || p.contains("telegram") || p.contains("download") ||
+                p.contains("screenshot") || p.contains("/sent") -> 0.0
+            else -> 0.5
+        }
+    }
+
+    private fun isChat(f: MediaFile): Boolean {
+        val p = f.folder.lowercase()
+        return p.contains("whatsapp") || p.contains("telegram")
+    }
+
+    /**
+     * Picks the photo to keep by overall quality, relative to the rest of the group:
+     * full resolution first, then sharpness (no motion blur or missed focus), exposure, where it lives
+     * (camera beats chat copies) and least compression. Ties go to the oldest copy.
+     */
     private fun build(members: List<SimilarCandidate>): SimilarGroup {
-        val sorted = members.sortedWith { a, b -> compareBest(a, b) }
+        val maxPix = members.maxOf { it.sig.pixels }.coerceAtLeast(1L)
+        val maxSharp = members.maxOf { it.sig.sharpness }
+        val maxSize = members.maxOf { it.file.size }.coerceAtLeast(1L)
+        fun score(c: SimilarCandidate): Double {
+            val res = if (c.sig.pixels >= maxPix * 0.9) 1.0 else c.sig.pixels.toDouble() / maxPix
+            val sharp = if (maxSharp <= 0f) 1.0 else (c.sig.sharpness / maxSharp).toDouble()
+            val expo = 1.0 - minOf(1.0, c.sig.exposure.toDouble())
+            return res * 3.0 + sharp * 2.0 + expo * 1.0 + origin(c.file) * 0.5 + c.file.size.toDouble() / maxSize * 0.5
+        }
+        val scores = members.associateWith { score(it) }
+        val sorted = members.sortedWith { a, b ->
+            val r = scores.getValue(b).compareTo(scores.getValue(a))
+            if (r != 0) r else compareBest(a, b)
+        }
         val best = sorted.first()
         val rest = sorted.drop(1)
         val reason = when {
             best.sig.pixels > rest.maxOf { it.sig.pixels } * 1.05 ->
                 "Highest resolution · ${best.sig.width}×${best.sig.height}"
-            best.file.size > rest.maxOf { it.file.size } -> "Best quality · largest file"
+            maxSharp > 0f && best.sig.sharpness >= rest.maxOf { it.sig.sharpness } * 1.15f -> "Sharpest shot"
+            best.sig.exposure + 0.1f < rest.minOf { it.sig.exposure } -> "Best exposure"
+            origin(best.file) > rest.maxOf { origin(it.file) } -> "Original from your camera"
+            best.file.size > rest.maxOf { it.file.size } -> "Best quality · least compressed"
             else -> "Oldest · likely the original"
         }
-        return SimilarGroup(sorted.map { SimilarPhoto(it.file, it.sig.width, it.sig.height) }, reason)
+        val times = members.map { it.file.dateModified }
+        val kind = when {
+            members.any { isChat(it.file) } && members.any { !isChat(it.file) } -> SimilarKind.FORWARDED
+            members.all { isChat(it.file) } && members.map { it.file.folder }.distinct().size > 1 -> SimilarKind.FORWARDED
+            members.size >= 3 && members.map { it.file.folder }.distinct().size == 1 &&
+                times.max() - times.min() <= BURST_SPAN_MS -> SimilarKind.BURST
+            else -> SimilarKind.SIMILAR
+        }
+        return SimilarGroup(
+            sorted.map {
+                SimilarPhoto(
+                    it.file, it.sig.width, it.sig.height,
+                    blurry = maxSharp > 0f && it.sig.sharpness < maxSharp * 0.5f
+                )
+            },
+            reason,
+            kind
+        )
     }
 }

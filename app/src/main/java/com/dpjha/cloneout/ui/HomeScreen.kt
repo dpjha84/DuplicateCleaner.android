@@ -41,6 +41,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -57,6 +62,7 @@ import com.dpjha.cloneout.ui.theme.BrandIndigo
 
 @Composable
 fun HomeScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit, onUpgradeAccess: () -> Unit = {}) {
+    var showKinds by rememberSaveable { mutableStateOf(false) }
     Column(
         Modifier
             .fillMaxSize()
@@ -70,13 +76,13 @@ fun HomeScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit, onUpg
                 AppMark(56.dp)
                 Spacer(Modifier.height(16.dp))
                 Text(
-                    "Reclaim your storage",
+                    "Clean up duplicate photos",
                     style = MaterialTheme.typography.headlineMedium,
                     color = Color.White
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "Finds identical files by content, even when renamed.",
+                    "Copies, similar shots and WhatsApp forwards. Your best photo is always kept.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color.White.copy(alpha = 0.85f)
                 )
@@ -101,10 +107,27 @@ fun HomeScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit, onUpg
 
         if (state.access == StorageAccess.MEDIA) LimitedAccessBanner(onUpgradeAccess)
 
-        // What to scan
+        // What to scan: folded into one line, since most people never change it.
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SectionTitle("What to scan")
-            FlowRow(
+            Row(
+                Modifier.fillMaxWidth().clickable { showKinds = !showKinds },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    SectionTitle("What to scan")
+                    Text(
+                        when {
+                            state.scanKinds.size == FileKind.entries.size -> "All file types"
+                            state.scanKinds.isEmpty() -> "Nothing selected"
+                            else -> FileKind.entries.filter { it in state.scanKinds }.joinToString(", ") { it.label }
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                TextButton(onClick = { showKinds = !showKinds }) { Text(if (showKinds) "Done" else "Change") }
+            }
+            if (showKinds) FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -139,7 +162,7 @@ fun HomeScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit, onUpg
                     Column(Modifier.weight(1f)) {
                         Text("Similar photos", style = MaterialTheme.typography.titleSmall)
                         Text(
-                            "Edits, bursts and resized copies",
+                            "Bursts, blurry shots, edits and WhatsApp forwards",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -152,8 +175,8 @@ fun HomeScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit, onUpg
         // More ways to free space
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SectionTitle("More ways to free space")
-            ToolCard(Icons.Rounded.Storage, "Large files", "Find the biggest videos and files", onClick = { onScan(Tool.LARGE) })
             ToolCard(Icons.Rounded.Chat, "WhatsApp media", "Photos, videos and voice notes saved by WhatsApp", onClick = { onScan(Tool.WHATSAPP) })
+            ToolCard(Icons.Rounded.Storage, "Large files", "Find the biggest videos and files", onClick = { onScan(Tool.LARGE) })
         }
 
         // Impact so far

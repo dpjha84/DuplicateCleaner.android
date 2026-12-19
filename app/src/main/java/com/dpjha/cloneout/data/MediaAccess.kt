@@ -139,11 +139,19 @@ object MediaLister {
         out
     }
 
-    /** Hidden files and folders, app data under /Android (except Android/media when asked), our Trash. */
+    /**
+     * Hidden files and folders, app data under /Android (WhatsApp's media is kept; all of Android/media
+     * when asked), our Trash, and WhatsApp's chat backups.
+     */
     private fun skip(rel: String, includeAndroidMedia: Boolean): Boolean {
         if (rel.startsWith(".") || rel.contains("/.")) return true
         if (rel.startsWith("${Trash.DIR_NAME}/")) return true
-        if (rel.startsWith("Android/")) return !(includeAndroidMedia && rel.startsWith("Android/media/"))
+        if (rel.contains("/Databases/") && rel.contains("WhatsApp")) return true
+        if (rel.contains("/Backups/") && rel.contains("WhatsApp")) return true
+        if (rel.startsWith("Android/")) {
+            if (rel.startsWith("Android/media/com.whatsapp/") || rel.startsWith("Android/media/com.whatsapp.w4b/")) return false
+            return !(includeAndroidMedia && rel.startsWith("Android/media/"))
+        }
         return false
     }
 

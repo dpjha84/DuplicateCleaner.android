@@ -54,12 +54,22 @@ fun MainScreen(
         val action = state.messageAction
         val result = snackbar.showSnackbar(
             text,
-            actionLabel = if (action == SnackAction.VIEW_TRASH) "View" else null,
-            duration = SnackbarDuration.Short
+            actionLabel = when (action) {
+                SnackAction.VIEW_TRASH -> "View"
+                SnackAction.UNDO -> "Undo"
+                null -> null
+            },
+            duration = if (action == SnackAction.UNDO) SnackbarDuration.Long else SnackbarDuration.Short
         )
-        if (result == SnackbarResult.ActionPerformed && action == SnackAction.VIEW_TRASH) {
-            vm.leaveResults()
-            vm.setTab(Tab.TRASH)
+        if (result == SnackbarResult.ActionPerformed) {
+            when (action) {
+                SnackAction.VIEW_TRASH -> {
+                    vm.leaveResults()
+                    vm.setTab(Tab.TRASH)
+                }
+                SnackAction.UNDO -> vm.undoLastClean()
+                null -> Unit
+            }
         }
         vm.messageShown()
     }

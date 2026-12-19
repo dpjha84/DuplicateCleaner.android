@@ -78,7 +78,9 @@ object FileFinder {
         val found = ConcurrentLinkedQueue<MediaFile>()
         val visited = AtomicInteger(0)
         val gate = Semaphore(PARALLELISM)
-        val children = root.listFiles()?.toList().orEmpty()
+        // WhatsApp's media lives under Android/media on newer phones; the rest of /Android is skipped.
+        val children = root.listFiles()?.toList().orEmpty() +
+            listOf("Android/media/com.whatsapp", "Android/media/com.whatsapp.w4b").map { File(root, it) }.filter { it.isDirectory }
         coroutineScope {
             children.map { child ->
                 async { gate.withPermit { walk(child, rootPath, minBytes, found, visited, onProgress) } }
@@ -184,11 +186,12 @@ object FileFinder {
         }
     }
 
-    /** Skips hidden folders, app-private data under /Android, and our own trash. */
+    /** Skips hidden folders, app-private data under /Android, our own trash, and WhatsApp's chat backups. */
     private fun shouldEnter(dir: File, rootPath: String): Boolean =
         !dir.name.startsWith(".") &&
             dir.absolutePath != "$rootPath/Android" &&
-            dir.absolutePath != "$rootPath/${Trash.DIR_NAME}"
+            dir.absolutePath != "$rootPath/${Trash.DIR_NAME}" &&
+            !((dir.name == "Databases" || dir.name == "Backups") && dir.absolutePath.contains("/WhatsApp"))
 
     private fun toMediaFile(f: File, rootPath: String, minBytes: Long): MediaFile? {
         if (f.name.startsWith(".")) return null

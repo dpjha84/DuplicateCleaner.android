@@ -100,8 +100,17 @@ fun ResultsScreen(
 
     // Derived data is cached; the lists can be thousands of groups long.
     val summary = remember(
-        state.groups, state.selected, state.typeFilter, state.similarGroups, state.similarSelected, state.resultsTab
+        state.groups, state.selected, state.typeFilter, state.similarGroups, state.similarSelected, state.resultsTab,
+        state.isPro
     ) { state.activeSummary() }
+    // Pro cleans both tabs at once: say what's in the total.
+    val breakdown = remember(state.groups, state.selected, state.typeFilter, state.similarGroups, state.similarSelected, state.isPro) {
+        if (!state.isPro) null else {
+            val a = state.selectionSummary().count
+            val b = state.similarSummary().count
+            if (a > 0 && b > 0) "$a copies + $b similar photos" else null
+        }
+    }
     val visible = remember(
         state.groups, state.smart, state.reviewed, state.reviewOnly, state.keepRule, state.typeFilter
     ) { state.visibleGroups }
@@ -151,7 +160,7 @@ fun ResultsScreen(
                     ) {
                         IconCircle(Icons.Rounded.AutoAwesome, size = 72.dp)
                         Spacer(Modifier.height(16.dp))
-                        Text("No identical files", style = MaterialTheme.typography.titleMedium)
+                        Text("No exact copies", style = MaterialTheme.typography.titleMedium)
                     }
                 }
             } else {
@@ -174,8 +183,12 @@ fun ResultsScreen(
             }
         }
 
-        BottomBar(state, summary) {
-            if (state.fits(summary.bytes)) confirming = true else pro.openPaywall()
+        BottomBar(state, summary, breakdown) {
+            when {
+                !state.fits(summary.bytes) -> pro.openPaywall()
+                state.cleanNeedsConfirm(summary) -> confirming = true
+                else -> vm.cleanSelected()
+            }
         }
     }
 
@@ -243,11 +256,19 @@ fun ResultsScreen(
                 Column {
                     Text(
                         formatSize(summary.bytes) + if (toTrash) {
-                            " · you can review and restore them from Trash."
+                            " · you can undo, or restore them from Trash later."
                         } else {
                             " · this can't be undone."
                         }
                     )
+                    if (!state.isPro) {
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            "Uses ${formatSize(summary.bytes)} of your ${formatSize(state.freeRemaining)} free cleanup.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     if (summary.fullyRemovedGroups > 0) {
                         Spacer(Modifier.height(10.dp))
                         Text(
@@ -336,7 +357,7 @@ private fun ResultsTabs(state: UiState, vm: MainViewModel) {
             selected = index == 0,
             onClick = { vm.setResultsTab(ResultsTab.IDENTICAL) },
             icon = { Icon(Icons.Rounded.ContentCopy, null, Modifier.size(20.dp)) },
-            text = { Text("Identical ${state.groups.size}") }
+            text = { Text("Exact copies ${state.groups.size}") }
         )
         Tab(
             selected = index == 1,
@@ -614,7 +635,12 @@ private fun FileRow(
 }
 
 @Composable
-internal fun BottomBar(state: UiState, summary: com.dpjha.cloneout.SelectionSummary, onClean: () -> Unit) {
+internal fun BottomBar(
+    state: UiState,
+    summary: com.dpjha.cloneout.SelectionSummary,
+    breakdown: String? = null,
+    onClean: () -> Unit
+) {
     val fits = state.fits(summary.bytes)
     Surface(tonalElevation = 3.dp, shadowElevation = 8.dp) {
         Column {
@@ -630,7 +656,7 @@ internal fun BottomBar(state: UiState, summary: com.dpjha.cloneout.SelectionSumm
                     )
                     if (summary.count > 0) {
                         Text(
-                            "${summary.count} files selected",
+                            breakdown ?: "${summary.count} files selected",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

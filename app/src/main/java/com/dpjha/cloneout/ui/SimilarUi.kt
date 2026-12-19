@@ -44,6 +44,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -69,6 +70,7 @@ import com.dpjha.cloneout.UiState
 import com.dpjha.cloneout.data.FileKind
 import com.dpjha.cloneout.data.Sensitivity
 import com.dpjha.cloneout.data.SimilarGroup
+import com.dpjha.cloneout.data.SimilarKind
 import com.dpjha.cloneout.data.SimilarPhoto
 import com.dpjha.cloneout.formatSize
 import java.io.File
@@ -200,7 +202,7 @@ private fun SimilarGroupCard(
     onPreview: (String) -> Unit,
     onLocked: () -> Unit
 ) {
-    var menu by remember { mutableStateOf(false) }
+    val anySelected = group.photos.any { it.file.path in selected }
     Card(
         Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
@@ -215,7 +217,14 @@ private fun SimilarGroupCard(
                 }
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("${group.photos.size} similar photos", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        when (group.kind) {
+                            SimilarKind.BURST -> "Burst · ${group.photos.size} shots"
+                            SimilarKind.FORWARDED -> "${group.photos.size} copies · incl. chat downloads"
+                            SimilarKind.SIMILAR -> "${group.photos.size} similar photos"
+                        },
+                        style = MaterialTheme.typography.titleSmall
+                    )
                     if (!locked) {
                         Text(
                             group.reason,
@@ -226,20 +235,13 @@ private fun SimilarGroupCard(
                         )
                     }
                 }
-                if (locked) Spacer(Modifier.height(48.dp)) else Box {
-                    IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Group options") }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(
-                            text = { Text("Keep all photos") },
-                            leadingIcon = { Icon(Icons.Rounded.DoneAll, null) },
-                            onClick = { menu = false; vm.keepAllSimilar(group) }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Keep only the best") },
-                            leadingIcon = { Icon(Icons.Rounded.Restore, null) },
-                            onClick = { menu = false; vm.resetSimilarGroup(group) }
-                        )
-                    }
+                // One tap either way: keep the whole group, or go back to keeping only the best.
+                if (locked) Spacer(Modifier.height(48.dp)) else TextButton(
+                    onClick = { if (anySelected) vm.keepAllSimilar(group) else vm.resetSimilarGroup(group) }
+                ) {
+                    Icon(if (anySelected) Icons.Rounded.DoneAll else Icons.Rounded.Star, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (anySelected) "Keep all" else "Keep best only")
                 }
             }
             Spacer(Modifier.height(6.dp))
@@ -314,7 +316,8 @@ private fun PhotoTile(
                 .padding(start = 8.dp, end = 8.dp, top = 14.dp, bottom = 6.dp)
         ) {
             Text(
-                "${"%.1f".format(photo.megapixels)} MP · ${formatSize(photo.file.size)}",
+                "${"%.1f".format(photo.megapixels)} MP · ${formatSize(photo.file.size)}" +
+                    if (photo.blurry && !isBest) " · Blurry" else "",
                 style = MaterialTheme.typography.labelSmall,
                 color = Color.White,
                 maxLines = 1

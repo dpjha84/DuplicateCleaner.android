@@ -11,7 +11,8 @@ import java.io.File
 object Trash {
     const val DIR_NAME = "Cloneout Trash"
 
-    data class MoveResult(val moved: List<String>, val failed: Int)
+    /** [targets]: where each moved file now is in the Trash (same order as [moved]); empty for deletes. */
+    data class MoveResult(val moved: List<String>, val failed: Int, val targets: List<String> = emptyList())
 
     private val root: File get() = Environment.getExternalStorageDirectory()
     val dir: File get() = File(root, DIR_NAME)
@@ -43,14 +44,20 @@ object Trash {
         runCatching { File(d, ".nomedia").createNewFile() }
 
         val moved = mutableListOf<String>()
+        val targets = mutableListOf<String>()
         var failed = 0
         for (p in paths) {
             val src = File(p)
             val rel = src.absolutePath.removePrefix(rootPath).trimStart('/')
             val target = uniqueTarget(File(d, rel))
-            if (relocate(src, target)) moved += p else failed++
+            if (relocate(src, target)) {
+                moved += p
+                targets += target.absolutePath
+            } else {
+                failed++
+            }
         }
-        return MoveResult(moved, failed)
+        return MoveResult(moved, failed, targets)
     }
 
     /** Permanently deletes files outside the trash (the "Delete permanently" clean mode). */

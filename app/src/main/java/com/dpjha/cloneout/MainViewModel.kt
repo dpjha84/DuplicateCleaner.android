@@ -77,7 +77,7 @@ sealed class UiEvent {
 }
 
 /** Optional button on a snackbar message. */
-enum class SnackAction { VIEW_TRASH }
+enum class SnackAction { VIEW_TRASH, UNDO }
 
 data class FolderStat(val folder: String, val files: Int, val bytes: Long)
 
@@ -221,11 +221,40 @@ data class UiState(
         return SelectionSummary(files, files.sumOf { it.size }, 0)
     }
 
-    /** What Clean up acts on for the screen that is open. */
+    /**
+     * What Clean up acts on for the screen that is open. Pro users clean everything that is ticked on
+     * both tabs in one go (fewer taps); free users clean the open tab (similar photos are Pro).
+     */
     fun activeSummary(): SelectionSummary = when {
         tool != null -> toolSummary()
+        isPro -> combinedSummary()
         resultsTab == ResultsTab.SIMILAR -> similarSummary()
         else -> selectionSummary()
+    }
+
+    /** Exact copies and similar photos together, each file once. */
+    fun combinedSummary(): SelectionSummary {
+        val a = selectionSummary()
+        val b = similarSummary()
+        if (b.count == 0) return a
+        if (a.count == 0) return b
+        val seen = HashSet<String>()
+        val files = ArrayList<MediaFile>()
+        for (f in a.files) if (seen.add(f.path)) files += f
+        for (f in b.files) if (seen.add(f.path)) files += f
+        return SelectionSummary(files, files.sumOf { it.size }, a.fullyRemovedGroups + b.fullyRemovedGroups)
+    }
+
+    /**
+     * Whether Clean up asks first. Moving to Trash is undoable, so Pro skips the question; free users
+     * see it because it uses their allowance. Deleting for good and removing every copy always ask.
+     * In photos & videos mode Android shows its own confirmation.
+     */
+    fun cleanNeedsConfirm(summary: SelectionSummary): Boolean = when {
+        summary.fullyRemovedGroups > 0 -> true
+        access == StorageAccess.MEDIA -> false
+        cleanMode == CleanMode.DELETE -> true
+        else -> !isPro
     }
 
     /** Cleaning similar photos is a Pro feature (finding and previewing them stays free). */
@@ -262,7 +291,7 @@ fun SimilarGroup.without(gone: Set<String>): SimilarGroup {
     if (photos.none { it.file.path in gone }) return this
     val left: List<SimilarPhoto> = photos.filter { it.file.path !in gone }
     val bestSurvived = left.isNotEmpty() && left.first().file.path == bestPath
-    return SimilarGroup(left, if (bestSurvived) reason else "Best remaining photo")
+    return SimilarGroup(left, if (bestSurvived) reason else "Best remaining photo", kind)
 }
 
 /** Folders ranked by how much duplicate data they contain. */
@@ -859,7 +888,7 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
         val paths = summary.files.map { it.path }
         val sizeByPath = summary.files.associate { it.path to it.size }
         val mode = s.cleanMode
-        val tabName = (s.tool?.name ?: s.resultsTab.name).lowercase()
+        val tabName = (s.tool?.name ?: if (s.isPro) "all" else s.resultsTab.name).lowercase()
         val startedAt = SystemClock.elapsedRealtime()
         Telemetry.event(
             "clean_start",
@@ -892,7 +921,7 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
                 }
                 val gone = result.moved.toSet()
                 val doneBytes = result.moved.sumOf { sizeByPath[it] ?: 0L }
-                finishClean(gone, doneBytes, result.failed, mode, tabName, startedAt, ownTrash = true)
+                finishClean(gone, doneBytes, result.failed, mode, tabName, startedAt, ownTrash = true, trashTargets = result.targets)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -988,8 +1017,11 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
         mode: CleanMode,
         tabName: String,
         startedAt: Long,
-        ownTrash: Boolean
+        ownTrash: Boolean,
+        trashTargets: List<String> = emptyList()
     ) {
+        // Remember the screen as it was, so Undo can put the files and the lists back.
+        lastClean = if (trashTargets.isNotEmpty()) UndoSnapshot(trashTargets, gone, _state.value) else null
         gonePaths += gone
         if (gone.isNotEmpty()) {
             prefs.cleanCount = prefs.cleanCount + 1
@@ -1028,9 +1060,40 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
             else -> "Moved ${gone.size} files (${formatSize(doneBytes)}) to your phone's trash"
         }
         val text = summaryText + if (failed > 0) " · $failed failed" else ""
-        toast(text, if (mode == CleanMode.TRASH && ownTrash) SnackAction.VIEW_TRASH else null)
+        toast(text, if (lastClean != null) SnackAction.UNDO else null)
         refreshTrash()
         if (gone.isNotEmpty()) afterCleanPrompts(doneBytes)
+    }
+
+    private class UndoSnapshot(val trashPaths: List<String>, val gone: Set<String>, val before: UiState)
+    private var lastClean: UndoSnapshot? = null
+
+    /** Snackbar "Undo": moves the files just cleaned back and restores the lists as they were. */
+    fun undoLastClean() {
+        val snap = lastClean ?: return
+        lastClean = null
+        viewModelScope.launch {
+            val (restored, failed) = withContext(Dispatchers.IO) {
+                val r = Trash.restore(snap.trashPaths)
+                if (r.first.isNotEmpty()) MediaScannerConnection.scanFile(app, r.first.toTypedArray(), null, null)
+                r
+            }
+            Telemetry.event("clean_undo", "files" to restored.size, "failed" to failed)
+            if (failed == 0) {
+                gonePaths -= snap.gone
+                val b = snap.before
+                _state.update {
+                    // Only if the same screen is still open; otherwise the files are simply back.
+                    if (it.phase != b.phase || it.tool != b.tool) it else it.copy(
+                        groups = b.groups, selected = b.selected,
+                        similarGroups = b.similarGroups, similarSelected = b.similarSelected,
+                        toolFiles = b.toolFiles, toolSelected = b.toolSelected
+                    )
+                }
+            }
+            toast("Restored ${restored.size} files" + if (failed > 0) " · $failed couldn't be restored" else "")
+            refreshTrash()
+        }
     }
 
     // ---- Trash ----

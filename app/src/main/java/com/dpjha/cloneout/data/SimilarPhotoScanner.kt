@@ -97,7 +97,7 @@ class SimilarPhotoScanner(
         results.filterNotNull()
     }
 
-    /** Decodes a ~100-190 px thumbnail and hashes it. Returns null for anything unusable. */
+    /** Decodes a ~190-380 px thumbnail and hashes it. Returns null for anything unusable. */
     private fun decode(file: MediaFile): PhotoSignature? {
         try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -143,7 +143,8 @@ class SimilarPhotoScanner(
         /** Photos smaller than this (icons, stickers, thumbnails) are not worth comparing. */
         const val MIN_BYTES = 20L * 1024
         private const val MIN_SIDE = 64
-        private const val TARGET_SIDE = 96
+        /** Big enough to judge sharpness and exposure, still a fast thumbnail decode. */
+        private const val TARGET_SIDE = 192
         private const val MAX_PIXELS = 200_000_000L
         private const val FLUSH_EVERY = 200
     }

@@ -169,8 +169,11 @@ class DuplicateScanner(
     private suspend fun listFiles(root: File): List<MediaFile> {
         val rootPath = root.absolutePath
         val children = root.listFiles()?.toList() ?: return emptyList()
+        // /Android is skipped, except WhatsApp's media, which newer phones keep under Android/media:
+        // forwarded photos and videos are among the most common duplicates.
+        val whatsApp = WHATSAPP_ANDROID_MEDIA.map { File(root, it) }.filter { it.isDirectory }
         // Each top-level entry is a unit of work, so big folders (DCIM, Download…) run side by side.
-        return parallelMap(children) { child -> walk(child, rootPath) }.flatten()
+        return parallelMap(children + whatsApp) { child -> walk(child, rootPath) }.flatten()
     }
 
     private suspend fun walk(child: File, rootPath: String): List<MediaFile> {
@@ -188,11 +191,12 @@ class DuplicateScanner(
         return out
     }
 
-    /** Skips hidden folders, app-private data under /Android, and our own trash. */
+    /** Skips hidden folders, app-private data under /Android, our own trash, and WhatsApp's chat backups. */
     private fun shouldEnter(dir: File, rootPath: String): Boolean =
         !dir.name.startsWith(".") &&
             dir.absolutePath != "$rootPath/Android" &&
-            dir.absolutePath != "$rootPath/${Trash.DIR_NAME}"
+            dir.absolutePath != "$rootPath/${Trash.DIR_NAME}" &&
+            !isChatBackupDir(dir)
 
     private fun toMediaFile(f: File, rootPath: String): MediaFile? {
         if (f.name.startsWith(".")) return null
@@ -310,5 +314,10 @@ class DuplicateScanner(
 
     private companion object {
         const val SAMPLE_BYTES = 64L * 1024
+        val WHATSAPP_ANDROID_MEDIA = listOf("Android/media/com.whatsapp", "Android/media/com.whatsapp.w4b")
+
+        /** WhatsApp's Databases / Backups folders hold chat backups: never offer them for cleaning. */
+        fun isChatBackupDir(dir: File): Boolean =
+            (dir.name == "Databases" || dir.name == "Backups") && dir.absolutePath.contains("/WhatsApp")
     }
 }
