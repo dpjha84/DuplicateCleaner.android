@@ -181,7 +181,7 @@ fun MediaTile(
             }
             return@Box
         }
-        if (file.kind == FileKind.VIDEO) PlayBadge(44.dp, Modifier.align(Alignment.Center))
+        if (file.kind == FileKind.VIDEO) PlayBadge(36.dp, Modifier.align(Alignment.Center))
         // Caption
         Box(
             Modifier

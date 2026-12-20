@@ -192,7 +192,7 @@ fun FileThumb(
                 }
             }
         }
-        if (file.kind == FileKind.VIDEO) PlayBadge(size * 0.5f)
+        if (file.kind == FileKind.VIDEO) PlayBadge(size * 0.42f)
         val duration = details?.durationMs
         if (duration != null) {
             Text(
@@ -220,10 +220,10 @@ fun FileThumb(
 @Composable
 fun PlayBadge(size: Dp, modifier: Modifier = Modifier) {
     Box(
-        modifier.size(size).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)),
+        modifier.size(size).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)),
         contentAlignment = Alignment.Center
     ) {
-        Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(size * 0.7f))
+        Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(size * 0.62f))
     }
 }
 
