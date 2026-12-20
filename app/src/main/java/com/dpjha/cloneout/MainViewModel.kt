@@ -472,7 +472,8 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
                 toolKind = null, waCategory = null, toolDupes = emptySet(), toolHashing = false, showPaywall = false
             )
         }
-        refreshHome()
+        // Something may have been cleaned: count again.
+        refreshHome(force = true)
     }
 
     private fun resetSimilar() {
@@ -633,6 +634,7 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
     // ---- Home ----
 
     private var homeJob: Job? = null
+    private var homeCountedAt = 0L
 
     /**
      * Free space, and the sizes on the WhatsApp and Screenshots cards. Counted with the same code the
@@ -645,12 +647,15 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
         val s = _state.value
         if (s.access == StorageAccess.NONE || s.phase != Phase.IDLE) return
         if (homeJob?.isActive == true && !force) return
+        // Coming back to the app often (permission screens, the share sheet) shouldn't re-walk WhatsApp.
+        if (!force && SystemClock.elapsedRealtime() - homeCountedAt < 60_000 && s.homeCounts != null) return
         homeJob?.cancel()
         homeJob = viewModelScope.launch {
             try {
                 val media = s.access == StorageAccess.MEDIA
                 val wa = if (media) FileFinder.findWhatsAppMedia(app) else FileFinder.findWhatsApp()
                 val shots = FileFinder.findScreenshots(app)
+                homeCountedAt = SystemClock.elapsedRealtime()
                 _state.update {
                     it.copy(homeCounts = HomeCounts(wa.sumOf { f -> f.size }, wa.size, shots.sumOf { f -> f.size }, shots.size))
                 }

@@ -6,6 +6,9 @@ import android.os.Environment
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -111,18 +114,23 @@ class QuickCleanupsTest {
 
         // One of the two identical files is selected; the other copy and the unique photo are not.
         rule.waitUntilAtLeastOneExists(hasText("1 of 3 selected"), 60_000)
-        rule.onNodeWithText("Extra copy", substring = true).assertIsDisplayed()
-        rule.onNodeWithText("Extra copies", substring = true).assertIsDisplayed()
+        rule.waitForIdle()
+        rule.onNodeWithText("Extra copies", substring = true).assertExists()
 
         // "Older than 3 months" adds the 2020 photo; tapping again takes it back out.
-        rule.onNodeWithText("Older than 3 months", substring = true).performClick()
+        rule.onNodeWithText("Older than 3 months", substring = true).performScrollTo().performClick()
         rule.waitUntilAtLeastOneExists(hasText("2 of 3 selected"), 5_000)
-        rule.onNodeWithText("Older than 3 months", substring = true).performClick()
+        rule.onNodeWithText("Older than 3 months", substring = true).performScrollTo().performClick()
         rule.waitUntilAtLeastOneExists(hasText("1 of 3 selected"), 5_000)
 
         // "Extra copies" off: nothing selected.
-        rule.onNodeWithText("Extra copies", substring = true).performClick()
+        rule.onNodeWithText("Extra copies", substring = true).performScrollTo().performClick()
         rule.waitUntilAtLeastOneExists(hasText("0 of 3 selected"), 5_000)
+
+        // The extra copy is labelled in the list (it may sit below the fold).
+        val label = hasText("Extra copy", substring = true)
+        rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(label)
+        rule.onNode(label).assertIsDisplayed()
     }
 
     @Test
