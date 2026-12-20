@@ -73,6 +73,16 @@ class Prefs(context: Context) {
         get() = p.getBoolean(KEY_WEEKLY, true)
         set(v) = p.edit().putBoolean(KEY_WEEKLY, v).apply()
 
+    /** Notification when the phone is almost out of space. On by default. */
+    var lowStorageAlert: Boolean
+        get() = p.getBoolean(KEY_LOW_ALERT, true)
+        set(v) = p.edit().putBoolean(KEY_LOW_ALERT, v).apply()
+
+    /** When the low-storage notification was last shown (ms); 0 = never. */
+    var lowAlertAt: Long
+        get() = p.getLong(KEY_LOW_ALERT_AT, 0L)
+        set(v) = p.edit().putLong(KEY_LOW_ALERT_AT, v).apply()
+
     /** When the weekly check last looked (seconds since epoch, MediaStore's unit); 0 = never. */
     var lastWeeklyCheckSec: Long
         get() = p.getLong(KEY_WEEKLY_AT, 0L)
@@ -94,6 +104,8 @@ class Prefs(context: Context) {
 
     private companion object {
         const val KEY_CLEAN_COUNT = "clean_count"
+        const val KEY_LOW_ALERT = "low_storage_alert"
+        const val KEY_LOW_ALERT_AT = "low_storage_alert_at"
         const val KEY_WEEKLY = "weekly_check"
         const val KEY_WEEKLY_AT = "weekly_check_at"
         const val KEY_NOTIF_ASKED = "notif_asked"

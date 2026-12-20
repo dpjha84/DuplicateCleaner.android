@@ -59,6 +59,18 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Home-screen widget: free space at a glance. -->
+        <receiver
+            android:name=".widget.StorageWidget"
+            android:exported="false"
+            android:label="@string/widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/storage_widget_info" />
+        </receiver>
         <!-- Lets other apps open a file from the preview screen ("Open in another app"). -->
         <provider
             android:name="androidx.core.content.FileProvider"

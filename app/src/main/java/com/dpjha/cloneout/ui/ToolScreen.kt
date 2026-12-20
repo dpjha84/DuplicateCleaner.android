@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.ImageLoader
 import com.dpjha.cloneout.MainViewModel
+import com.dpjha.cloneout.QuickPick
 import com.dpjha.cloneout.UiState
 import com.dpjha.cloneout.data.CleanMode
 import com.dpjha.cloneout.data.FileKind
@@ -77,7 +78,11 @@ fun ToolScreen(state: UiState, vm: MainViewModel, imageLoader: ImageLoader, pro:
         state.toolVisible
     }
     val summary = remember(visible, state.toolSelected) { state.toolSummary(visible) }
-    val title = if (tool == Tool.LARGE) "Large files" else "WhatsApp media"
+    val title = when (tool) {
+        Tool.LARGE -> "Large files"
+        Tool.WHATSAPP -> "WhatsApp"
+        Tool.SCREENSHOTS -> "Screenshots"
+    }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -95,7 +100,12 @@ fun ToolScreen(state: UiState, vm: MainViewModel, imageLoader: ImageLoader, pro:
                     CircularProgressIndicator(Modifier.size(96.dp), strokeWidth = 8.dp)
                     Spacer(Modifier.height(24.dp))
                     Text(
-                        if (tool == Tool.LARGE) "Looking for large files…" else "Looking through WhatsApp media…",
+                        when {
+                            tool == Tool.LARGE -> "Looking for large files…"
+                            tool == Tool.SCREENSHOTS -> "Looking for screenshots…"
+                            state.toolHashing -> "Finding duplicate copies…"
+                            else -> "Looking through WhatsApp media…"
+                        },
                         style = MaterialTheme.typography.titleMedium
                     )
                     if (state.toolScanned > 0) {
@@ -118,9 +128,16 @@ fun ToolScreen(state: UiState, vm: MainViewModel, imageLoader: ImageLoader, pro:
             state.toolFiles.isEmpty() -> {
                 EmptyState(
                     icon = Icons.Rounded.Search,
-                    title = if (tool == Tool.LARGE) "No large files" else "No WhatsApp media found",
-                    subtitle = if (tool == Tool.LARGE) "Nothing over 50 MB turned up on your phone."
-                    else "WhatsApp isn't installed here, or it hasn't saved any media on this phone.",
+                    title = when (tool) {
+                        Tool.LARGE -> "No large files"
+                        Tool.WHATSAPP -> "No WhatsApp media found"
+                        Tool.SCREENSHOTS -> "No screenshots"
+                    },
+                    subtitle = when (tool) {
+                        Tool.LARGE -> "Nothing over 50 MB turned up on your phone."
+                        Tool.WHATSAPP -> "WhatsApp isn't installed here, or it hasn't saved any media on this phone."
+                        Tool.SCREENSHOTS -> "There are no screenshots on this phone."
+                    },
                     actionLabel = "Back to Home",
                     onAction = vm::leaveResults,
                     modifier = Modifier.weight(1f)
@@ -137,13 +154,28 @@ fun ToolScreen(state: UiState, vm: MainViewModel, imageLoader: ImageLoader, pro:
                         HeroSummary(
                             state,
                             visible.sumOf { it.size },
-                            if (tool == Tool.LARGE) "in ${visible.size} large files · nothing is selected yet"
-                            else "in ${visible.size} WhatsApp files · nothing is selected yet",
+                            "in ${visible.size} " + when (tool) {
+                                Tool.LARGE -> "large files"
+                                Tool.WHATSAPP -> "WhatsApp files"
+                                Tool.SCREENSHOTS -> "screenshots"
+                            } + when {
+                                state.toolDupes.isNotEmpty() && state.toolSelected.containsAll(state.toolDupes) ->
+                                    " · extra copies are selected, one of each stays"
+                                state.toolSelected.isEmpty() -> " · nothing is selected yet"
+                                else -> ""
+                            },
                             pro
                         )
                     }
                     item(key = "filters") {
-                        if (tool == Tool.LARGE) LargeFilters(state, vm) else WhatsAppFilters(state, vm)
+                        when (tool) {
+                            Tool.LARGE -> LargeFilters(state, vm)
+                            Tool.WHATSAPP -> WhatsAppFilters(state, vm)
+                            Tool.SCREENSHOTS -> Unit
+                        }
+                    }
+                    if (tool != Tool.LARGE) {
+                        item(key = "quick-picks") { QuickPicks(state, visible, vm) }
                     }
                     if (tool == Tool.WHATSAPP) {
                         item(key = "wa-note") {
@@ -182,6 +214,7 @@ fun ToolScreen(state: UiState, vm: MainViewModel, imageLoader: ImageLoader, pro:
                             ToolRow(
                                 file = file,
                                 tool = tool,
+                                duplicate = file.path in state.toolDupes,
                                 selected = file.path in state.toolSelected,
                                 imageLoader = imageLoader,
                                 onPreview = { previewPath = file.path },
@@ -238,7 +271,7 @@ fun ToolScreen(state: UiState, vm: MainViewModel, imageLoader: ImageLoader, pro:
                             " · this can't be undone."
                         }
                     )
-                    if (tool == Tool.LARGE) {
+                    if (tool != Tool.WHATSAPP) {
                         Spacer(Modifier.height(10.dp))
                         Text(
                             "These are not duplicates: once they're gone there is no other copy. Check they're files you don't need.",
@@ -255,6 +288,44 @@ fun ToolScreen(state: UiState, vm: MainViewModel, imageLoader: ImageLoader, pro:
             },
             dismissButton = { TextButton(onClick = { confirming = false }) { Text("Cancel") } }
         )
+    }
+}
+
+/**
+ * One-tap selections. A chip is on when every file it matches (among those shown) is selected;
+ * tapping it selects them all, or unselects them when it is on.
+ */
+@Composable
+private fun QuickPicks(state: UiState, visible: List<MediaFile>, vm: MainViewModel) {
+    val picks = remember(visible, state.toolDupes, state.tool) {
+        listOf(QuickPick.DUPLICATES, QuickPick.OLD, QuickPick.SENT)
+            .map { it to state.quickPickFiles(it, visible) }
+            .filter { it.second.isNotEmpty() }
+    }
+    if (picks.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        SectionTitle("Quick select")
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            picks.forEach { (pick, files) ->
+                val on = files.all { it.path in state.toolSelected }
+                FilterChip(
+                    selected = on,
+                    onClick = { vm.toggleQuickPick(pick) },
+                    label = {
+                        Text(
+                            when (pick) {
+                                QuickPick.DUPLICATES -> "Extra copies"
+                                QuickPick.OLD -> if (state.oldDays >= 90) "Older than 3 months" else "Older than ${state.oldDays} days"
+                                QuickPick.SENT -> "Sent by you"
+                            } + " · " + formatSize(files.sumOf { it.size })
+                        )
+                    },
+                    leadingIcon = if (on) {
+                        { Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) }
+                    } else null
+                )
+            }
+        }
     }
 }
 
@@ -321,6 +392,7 @@ private fun WhatsAppFilters(state: UiState, vm: MainViewModel) {
 private fun ToolRow(
     file: MediaFile,
     tool: Tool,
+    duplicate: Boolean,
     selected: Boolean,
     imageLoader: ImageLoader,
     onPreview: () -> Unit,
@@ -339,7 +411,8 @@ private fun ToolRow(
                 Text(file.name, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(
                     "${formatSize(file.size)} · $date" +
-                        if (tool == Tool.WHATSAPP && isWaSent(file.path)) " · Sent by you" else "",
+                        (if (duplicate) " · Extra copy" else "") +
+                        (if (tool == Tool.WHATSAPP && isWaSent(file.path)) " · Sent by you" else ""),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,

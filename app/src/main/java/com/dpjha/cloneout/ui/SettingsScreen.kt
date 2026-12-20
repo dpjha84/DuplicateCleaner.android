@@ -125,6 +125,18 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, pro: ProActions) {
                 Spacer(Modifier.width(12.dp))
                 Switch(checked = state.weeklyCheck, onCheckedChange = vm::setWeeklyCheck)
             }
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Low storage alert")
+                    Text(
+                        "A notification when your phone is almost full",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Switch(checked = state.lowStorageAlert, onCheckedChange = vm::setLowStorageAlert)
+            }
         }
 
         Section("Appearance") {

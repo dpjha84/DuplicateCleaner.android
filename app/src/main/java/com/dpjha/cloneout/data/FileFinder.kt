@@ -14,8 +14,8 @@ import java.io.File
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 
-/** The two list-style tools next to the duplicate scan. */
-enum class Tool { LARGE, WHATSAPP }
+/** The list-style tools next to the duplicate scan. */
+enum class Tool { LARGE, WHATSAPP, SCREENSHOTS }
 
 /** Where a WhatsApp file lives, as shown to the user. */
 enum class WaCategory(val label: String) {
@@ -124,6 +124,22 @@ object FileFinder {
             .map { it.file }
             .filter { isWhatsAppMedia(it.path) }
             .sortedByDescending { it.size }
+
+    /**
+     * Screenshots (any folder named like "Screenshots": Pictures/, DCIM/, the root…), newest first.
+     * One MediaStore query, so it is quick and works with either kind of storage access.
+     */
+    suspend fun findScreenshots(context: android.content.Context): List<MediaFile> =
+        MediaLister.list(context, 1, kinds = setOf(FileKind.IMAGE), pathContains = "screenshot")
+            .map { it.file }
+            .filter { isScreenshot(it) }
+            .sortedByDescending { it.dateModified }
+
+    /** In a screenshots folder (not WhatsApp's, whose media has its own screen). */
+    fun isScreenshot(file: MediaFile): Boolean =
+        file.kind == FileKind.IMAGE &&
+            !file.folder.contains("WhatsApp") &&
+            file.folder.split('/').any { it.contains("screenshot", ignoreCase = true) }
 
     /** A file in WhatsApp's media folders that the WhatsApp tool lists (no stickers, profile photos…). */
     fun isWhatsAppMedia(path: String): Boolean {

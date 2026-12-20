@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">Cloneout</string>
+    <string name="widget_label">Phone storage</string>
+    <string name="widget_description">Free space at a glance. Tap to clean up.</string>
 </resources>

@@ -106,6 +106,7 @@ class MainActivity : ComponentActivity() {
         Telemetry.init(application)
         refreshAccess()
         WeeklyCheck.sync(this, Prefs(this).weeklyCheck)
+        com.dpjha.cloneout.work.StorageWatch.sync(this, Prefs(this).lowStorageAlert)
         // Ads and analytics only start once the consent flow allows it.
         gatherConsent()
         setContent {
@@ -232,6 +233,8 @@ class MainActivity : ComponentActivity() {
         val open = intent?.getStringExtra(WeeklyCheck.EXTRA_OPEN) ?: return
         intent.removeExtra(WeeklyCheck.EXTRA_OPEN)
         Telemetry.event("notification_open", "open" to open)
+        // Low-storage alert: opening the app is the point; an open list stays as it was.
+        if (open == com.dpjha.cloneout.work.StorageWatch.OPEN_HOME) return
         if (refreshAccess() == StorageAccess.NONE) return
         when (open) {
             WeeklyCheck.OPEN_SCAN -> viewModel.startScan()
@@ -262,6 +265,8 @@ class MainActivity : ComponentActivity() {
             if (androidx.core.app.NotificationManagerCompat.from(this).areNotificationsEnabled()) "on" else "off"
         )
         viewModel.refreshTrash()
+        // Free space and the Home card sizes can change while the app is in the background.
+        viewModel.refreshHome()
         if (scanAfterSettings) {
             scanAfterSettings = false
             val granted = access == StorageAccess.FULL

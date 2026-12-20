@@ -31,6 +31,9 @@ import kotlin.random.Random
  * The whole app, as a user runs it: real MainActivity, all-files access, a real scan of duplicate
  * photos on shared storage, then the preview's arrows.
  */
+/** The Home scan button: "Find duplicates" since 1.4.0, "Scan now" before (older code via app_ref). */
+internal val SCAN_BUTTON = hasText("Find duplicates") or hasText("Scan now")
+
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class FullAppPreviewTest {
@@ -83,8 +86,8 @@ class FullAppPreviewTest {
 
     @Test
     fun scanThenPreviewArrowsSwitchFiles() {
-        rule.waitUntilAtLeastOneExists(hasText("Scan now"), 20_000)
-        rule.onNodeWithText("Scan now").performClick()
+        rule.waitUntilAtLeastOneExists(SCAN_BUTTON, 20_000)
+        rule.onNode(SCAN_BUTTON).performClick()
         rule.waitUntilAtLeastOneExists(hasContentDescription("E2E_copy.png"), 120_000)
         rule.waitForIdle()
 
@@ -100,8 +103,8 @@ class FullAppPreviewTest {
 
     @Test
     fun extensionlessCopyOfPdfPreviewsAsPdf() {
-        rule.waitUntilAtLeastOneExists(hasText("Scan now"), 20_000)
-        rule.onNodeWithText("Scan now").performClick()
+        rule.waitUntilAtLeastOneExists(SCAN_BUTTON, 20_000)
+        rule.onNode(SCAN_BUTTON).performClick()
         rule.waitUntilAtLeastOneExists(hasContentDescription("E2E_copy.png"), 120_000)
         rule.waitForIdle()
         // The PDF group sits below the photo group: bring it into the lazy list first.

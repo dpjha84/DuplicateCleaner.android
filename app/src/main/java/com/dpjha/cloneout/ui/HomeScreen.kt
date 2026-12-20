@@ -19,12 +19,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.rounded.Screenshot
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Chat
-import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.RestoreFromTrash
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
@@ -63,6 +69,10 @@ import com.dpjha.cloneout.ui.theme.BrandIndigo
 @Composable
 fun HomeScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit, onUpgradeAccess: () -> Unit = {}) {
     var showKinds by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
+    val counts = state.homeCounts
+    // Sizes appear once counted; a small spinner only while the first count runs.
+    val counting = state.access != StorageAccess.NONE && counts == null
     Column(
         Modifier
             .fillMaxSize()
@@ -70,22 +80,40 @@ fun HomeScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit, onUpg
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        // Hero
+        // Hero: free space, and the main scan.
         GradientCard {
             Column {
-                AppMark(56.dp)
-                Spacer(Modifier.height(16.dp))
-                Text(
-                    "Clean up duplicate photos",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = Color.White
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "Copies, similar shots and WhatsApp forwards. Your best photo is always kept.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.85f)
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AppMark(44.dp)
+                    Spacer(Modifier.width(14.dp))
+                    Column {
+                        Text(
+                            "Phone storage",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White.copy(alpha = 0.85f)
+                        )
+                        Text(
+                            state.storage?.let { "${formatSize(it.free)} free" } ?: "Free up space",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = Color.White
+                        )
+                    }
+                }
+                state.storage?.let { st ->
+                    Spacer(Modifier.height(14.dp))
+                    LinearProgressIndicator(
+                        progress = { st.usedFraction },
+                        modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                        color = Color.White,
+                        trackColor = Color.White.copy(alpha = 0.25f)
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        (if (st.isLow) "Almost full · " else "") + "${formatSize(st.used)} of ${formatSize(st.total)} used",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.85f)
+                    )
+                }
                 Spacer(Modifier.height(20.dp))
                 Button(
                     onClick = { onScan(null) },
@@ -100,90 +128,124 @@ fun HomeScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit, onUpg
                 ) {
                     Icon(Icons.Rounded.Search, null)
                     Spacer(Modifier.width(8.dp))
-                    Text("Scan now", fontWeight = FontWeight.SemiBold)
+                    Text("Find duplicates", fontWeight = FontWeight.SemiBold)
                 }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Exact copies and similar photos. Your best copy always stays.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.85f),
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.Center
+                )
             }
         }
 
         if (state.access == StorageAccess.MEDIA) LimitedAccessBanner(onUpgradeAccess)
 
-        // What to scan: folded into one line, since most people never change it.
+        // Quick cleanups, each with what it can free.
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SectionTitle("Quick cleanups")
+            ToolCard(
+                Icons.Rounded.Chat, "WhatsApp",
+                "Duplicate forwards, old media and sent copies",
+                size = counts?.waBytes, counting = counting,
+                onClick = { onScan(Tool.WHATSAPP) }
+            )
+            ToolCard(
+                Icons.Rounded.Screenshot, "Screenshots",
+                counts?.let {
+                    when (it.shotsCount) {
+                        0 -> null
+                        1 -> "1 screenshot"
+                        else -> "${it.shotsCount} screenshots"
+                    }
+                }
+                    ?: "Old screenshots you no longer need",
+                size = counts?.shotsBytes, counting = counting,
+                onClick = { onScan(Tool.SCREENSHOTS) }
+            )
+            ToolCard(
+                Icons.Rounded.Storage, "Large files",
+                "The biggest videos and files on your phone",
+                onClick = { onScan(Tool.LARGE) }
+            )
+        }
+
+        // What the duplicate scan looks at: folded into one line, since most people never change it.
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 Modifier.fillMaxWidth().clickable { showKinds = !showKinds },
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f)) {
-                    SectionTitle("What to scan")
+                    SectionTitle("Duplicate scan settings")
                     Text(
                         when {
                             state.scanKinds.size == FileKind.entries.size -> "All file types"
                             state.scanKinds.isEmpty() -> "Nothing selected"
                             else -> FileKind.entries.filter { it in state.scanKinds }.joinToString(", ") { it.label }
-                        },
+                        } + if (FileKind.IMAGE in state.scanKinds && state.scanSimilar) " · similar photos" else "",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 TextButton(onClick = { showKinds = !showKinds }) { Text(if (showKinds) "Done" else "Change") }
             }
-            if (showKinds) FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FileKind.entries.forEach { kind ->
-                    val selected = kind in state.scanKinds
-                    FilterChip(
-                        selected = selected,
-                        onClick = { vm.toggleKind(kind) },
-                        label = { Text(kind.label) },
-                        leadingIcon = {
-                            Icon(
-                                if (selected) Icons.Rounded.Check else kind.icon,
-                                null,
-                                Modifier.size(18.dp)
-                            )
-                        }
-                    )
-                }
-            }
-        }
-
-        // Similar photos
-        // Only relevant when photos are being scanned.
-        if (FileKind.IMAGE in state.scanKinds) {
-            Card(
-                Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
-            ) {
-                Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconCircle(Icons.Rounded.PhotoLibrary)
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Similar photos", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            "Bursts, blurry shots, edits and WhatsApp forwards",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+            if (showKinds) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FileKind.entries.forEach { kind ->
+                        val selected = kind in state.scanKinds
+                        FilterChip(
+                            selected = selected,
+                            onClick = { vm.toggleKind(kind) },
+                            label = { Text(kind.label) },
+                            leadingIcon = {
+                                Icon(
+                                    if (selected) Icons.Rounded.Check else kind.icon,
+                                    null,
+                                    Modifier.size(18.dp)
+                                )
+                            }
                         )
                     }
-                    Switch(checked = state.scanSimilar, onCheckedChange = vm::setScanSimilar)
+                }
+                // Only relevant when photos are being scanned.
+                if (FileKind.IMAGE in state.scanKinds) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Similar photos", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Bursts, blurry shots, edits and WhatsApp forwards",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Switch(checked = state.scanSimilar, onCheckedChange = vm::setScanSimilar)
+                    }
                 }
             }
         }
 
-        // More ways to free space
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SectionTitle("More ways to free space")
-            ToolCard(Icons.Rounded.Chat, "WhatsApp media", "Photos, videos and voice notes saved by WhatsApp", onClick = { onScan(Tool.WHATSAPP) })
-            ToolCard(Icons.Rounded.Storage, "Large files", "Find the biggest videos and files", onClick = { onScan(Tool.LARGE) })
-        }
-
-        // Impact so far
+        // Impact so far, with a card to share it.
         if (state.lifetimeFreedBytes > 0) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatCard(formatSize(state.lifetimeFreedBytes), "Freed so far", Icons.Rounded.Storage, Modifier.weight(1f))
-                StatCard("${state.lifetimeFiles}", "Files cleaned", Icons.Rounded.CleaningServices, Modifier.weight(1f))
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    StatCard(formatSize(state.lifetimeFreedBytes), "Freed so far", Icons.Rounded.Storage, Modifier.weight(1f))
+                    StatCard("${state.lifetimeFiles}", "Files cleaned", Icons.Rounded.CleaningServices, Modifier.weight(1f))
+                }
+                TextButton(
+                    onClick = { shareFreed(context, state.lifetimeFreedBytes) },
+                    modifier = Modifier.align(Alignment.End)
+                ) {
+                    Icon(Icons.Rounded.Share, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Share")
+                }
             }
         }
 
@@ -235,7 +297,14 @@ fun HomeScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit, onUpg
 }
 
 @Composable
-private fun ToolCard(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
+private fun ToolCard(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    size: Long? = null,
+    counting: Boolean = false,
+    onClick: () -> Unit
+) {
     Card(
         Modifier.fillMaxWidth().clickable(onClick = onClick),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
@@ -250,6 +319,16 @@ private fun ToolCard(icon: androidx.compose.ui.graphics.vector.ImageVector, titl
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+            when {
+                size != null && size > 0 -> {
+                    Spacer(Modifier.width(8.dp))
+                    Text(formatSize(size), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                }
+                counting && size == null -> {
+                    Spacer(Modifier.width(8.dp))
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                }
             }
             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null)
         }

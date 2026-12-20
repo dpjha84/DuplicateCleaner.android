@@ -32,6 +32,10 @@ import com.dpjha.cloneout.data.SimilarPhotoScanner
 import com.dpjha.cloneout.data.SmartChoice
 import com.dpjha.cloneout.data.SmartKeeper
 import com.dpjha.cloneout.data.StorageAccess
+import com.dpjha.cloneout.data.StorageInfo
+import com.dpjha.cloneout.data.isWaSent
+import com.dpjha.cloneout.widget.StorageWidget
+import com.dpjha.cloneout.work.StorageWatch
 import com.dpjha.cloneout.data.ThemeMode
 import com.dpjha.cloneout.data.Tool
 import com.dpjha.cloneout.data.Trash
@@ -75,6 +79,15 @@ sealed class UiEvent {
     /** Show the Google Play rating card. */
     object RequestReview : UiEvent()
 }
+
+/**
+ * One-tap selections on the WhatsApp and Screenshots lists. Each picks the matching files that are
+ * shown; tapping it again unpicks them.
+ */
+enum class QuickPick { DUPLICATES, OLD, SENT }
+
+/** Sizes shown on the Home cards; null while (or until) they are counted. */
+data class HomeCounts(val waBytes: Long, val waFiles: Int, val shotsBytes: Long, val shotsCount: Int)
 
 /** Optional button on a snackbar message. */
 enum class SnackAction { VIEW_TRASH, UNDO }
@@ -130,6 +143,15 @@ data class UiState(
     val largeMinBytes: Long = 100L shl 20,
     val toolKind: FileKind? = null,
     val waCategory: WaCategory? = null,
+    /** WhatsApp: extra copies of files received more than once (one copy of each is kept). */
+    val toolDupes: Set<String> = emptySet(),
+    /** WhatsApp: looking for duplicate copies after listing. */
+    val toolHashing: Boolean = false,
+
+    // Home
+    val storage: StorageInfo? = null,
+    val homeCounts: HomeCounts? = null,
+    val lowStorageAlert: Boolean = true,
 
     // Settings
     val scanSimilar: Boolean = true,
@@ -212,8 +234,22 @@ data class UiState(
         get() = when (tool) {
             Tool.LARGE -> toolFiles.filter { it.size >= largeMinBytes && (toolKind == null || it.kind == toolKind) }
             Tool.WHATSAPP -> toolFiles.filter { waCategory == null || waCategoryOf(it.path) == waCategory }
+            Tool.SCREENSHOTS -> toolFiles
             null -> emptyList()
         }
+
+    /** "Older than" for the OLD quick pick: screenshots go stale faster than chat media. */
+    val oldDays: Int get() = if (tool == Tool.SCREENSHOTS) 30 else 90
+
+    /** The files among [visible] that a quick pick selects. */
+    fun quickPickFiles(pick: QuickPick, visible: List<MediaFile>): List<MediaFile> = when (pick) {
+        QuickPick.DUPLICATES -> visible.filter { it.path in toolDupes }
+        QuickPick.SENT -> if (tool == Tool.WHATSAPP) visible.filter { isWaSent(it.path) } else emptyList()
+        QuickPick.OLD -> {
+            val cutoff = System.currentTimeMillis() - oldDays * 86_400_000L
+            visible.filter { it.dateModified in 1 until cutoff }
+        }
+    }
 
     /** Selected files among the ones shown; filtered-out files are never cleaned. */
     fun toolSummary(visible: List<MediaFile> = toolVisible): SelectionSummary {
@@ -303,7 +339,8 @@ fun folderStats(groups: List<DuplicateGroup>): List<FolderStat> =
 
 class MainViewModel(private val app: Application) : AndroidViewModel(app) {
 
-    private val scanner = DuplicateScanner(FileHashCache(app))
+    private val hashCache = FileHashCache(app)
+    private val scanner = DuplicateScanner(hashCache)
     private val similarScanner = SimilarPhotoScanner(app)
     private val entitlements = Entitlements(app)
     private val billing = BillingManager(app, entitlements)
@@ -333,7 +370,9 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
             freeTotal = entitlements.freeTotal(),
             adsLeftToday = entitlements.adsLeftToday(),
             shareUsage = prefs.shareUsage,
-            weeklyCheck = prefs.weeklyCheck
+            weeklyCheck = prefs.weeklyCheck,
+            lowStorageAlert = prefs.lowStorageAlert,
+            storage = StorageInfo.read()
         )
     )
     val state: StateFlow<UiState> = _state.asStateFlow()
@@ -430,9 +469,10 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
                 phase = Phase.IDLE, groups = emptyList(), selected = emptySet(),
                 smart = emptyMap(), reviewed = emptySet(), reviewOnly = false, typeFilter = null,
                 tool = null, toolRunning = false, toolFiles = emptyList(), toolSelected = emptySet(),
-                toolKind = null, waCategory = null, showPaywall = false
+                toolKind = null, waCategory = null, toolDupes = emptySet(), toolHashing = false, showPaywall = false
             )
         }
+        refreshHome()
     }
 
     private fun resetSimilar() {
@@ -563,6 +603,7 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
             refreshAllowance()
             refreshTrash()
         }
+        refreshHome(force = true)
     }
 
     // ---- Weekly check and prompts ----
@@ -576,6 +617,48 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
         // Turning it on is pointless if notifications are blocked: ask (Android 13+).
         if (on && Build.VERSION.SDK_INT >= 33 && !NotificationManagerCompat.from(app).areNotificationsEnabled()) {
             _events.tryEmit(UiEvent.AskNotifications)
+        }
+    }
+
+    fun setLowStorageAlert(on: Boolean) {
+        Telemetry.event("settings_change", "setting" to "low_storage_alert", "value" to on)
+        prefs.lowStorageAlert = on
+        StorageWatch.sync(app, on)
+        _state.update { it.copy(lowStorageAlert = on) }
+        if (on && Build.VERSION.SDK_INT >= 33 && !NotificationManagerCompat.from(app).areNotificationsEnabled()) {
+            _events.tryEmit(UiEvent.AskNotifications)
+        }
+    }
+
+    // ---- Home ----
+
+    private var homeJob: Job? = null
+
+    /**
+     * Free space, and the sizes on the WhatsApp and Screenshots cards. Counted with the same code the
+     * screens use, so the numbers match what opens. Skipped while a scan or a list is open.
+     */
+    fun refreshHome(force: Boolean = false) {
+        val storage = StorageInfo.read()
+        _state.update { it.copy(storage = storage) }
+        StorageWidget.updateAll(app)
+        val s = _state.value
+        if (s.access == StorageAccess.NONE || s.phase != Phase.IDLE) return
+        if (homeJob?.isActive == true && !force) return
+        homeJob?.cancel()
+        homeJob = viewModelScope.launch {
+            try {
+                val media = s.access == StorageAccess.MEDIA
+                val wa = if (media) FileFinder.findWhatsAppMedia(app) else FileFinder.findWhatsApp()
+                val shots = FileFinder.findScreenshots(app)
+                _state.update {
+                    it.copy(homeCounts = HomeCounts(wa.sumOf { f -> f.size }, wa.size, shots.sumOf { f -> f.size }, shots.size))
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Telemetry.error("home_counts", e)
+            }
         }
     }
 
@@ -631,6 +714,7 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
             return
         }
         scanJob?.cancel()
+        homeJob?.cancel()
         resetSimilar()
         scanStartedAt = SystemClock.elapsedRealtime()
         Telemetry.event(
@@ -703,6 +787,7 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
     fun openTool(tool: Tool) {
         refreshAllowance()
         scanJob?.cancel()
+        homeJob?.cancel()
         resetSimilar()
         val startedAt = SystemClock.elapsedRealtime()
         Telemetry.event("tool_open", "tool" to tool.name.lowercase(), "plan" to plan())
@@ -710,7 +795,7 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
             it.copy(
                 tab = Tab.HOME, phase = Phase.TOOL, tool = tool, toolRunning = true, toolScanned = 0,
                 toolFiles = emptyList(), toolSelected = emptySet(), toolKind = null, waCategory = null,
-                groups = emptyList(), selected = emptySet(), showPaywall = false, message = null, messageAction = null
+                toolDupes = emptySet(), toolHashing = false, groups = emptyList(), selected = emptySet(), showPaywall = false, message = null, messageAction = null
             )
         }
         scanJob = viewModelScope.launch {
@@ -720,20 +805,31 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
                 val files = when (tool) {
                     Tool.LARGE -> if (media) FileFinder.findLargeMedia(app) else FileFinder.findLarge(onProgress = progress)
                     Tool.WHATSAPP -> if (media) FileFinder.findWhatsAppMedia(app) else FileFinder.findWhatsApp(onProgress = progress)
+                    Tool.SCREENSHOTS -> FileFinder.findScreenshots(app)
                 }
+                // WhatsApp keeps a separate copy each time the same photo or video arrives in another
+                // chat. Those extra copies are byte-identical (full SHA-256), so they start selected;
+                // one copy of each always stays.
+                val dupes = if (tool == Tool.WHATSAPP && files.size > 1) {
+                    _state.update { it.copy(toolHashing = true) }
+                    waDuplicateExtras(files)
+                } else emptySet()
                 Telemetry.event(
                     "tool_scan_complete",
                     "tool" to tool.name.lowercase(),
                     "files" to files.size,
                     "total_mb" to (files.sumOf { it.size } shr 20),
+                    "dupes" to dupes.size,
                     "duration_ms" to (SystemClock.elapsedRealtime() - startedAt)
                 )
-                _state.update { it.copy(toolFiles = files, toolRunning = false) }
+                _state.update {
+                    it.copy(toolFiles = files, toolRunning = false, toolHashing = false, toolDupes = dupes, toolSelected = dupes)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Telemetry.error("tool_scan", e)
-                _state.update { it.copy(toolRunning = false) }
+                _state.update { it.copy(toolRunning = false, toolHashing = false) }
                 toast("Couldn't finish looking through your files")
             }
         }
@@ -747,6 +843,26 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
     fun toggleSelectAllTool() = _state.update { s ->
         val paths = s.toolVisible.map { it.path }
         val allOn = paths.isNotEmpty() && paths.all { it in s.toolSelected }
+        s.copy(toolSelected = if (allOn) s.toolSelected - paths.toSet() else s.toolSelected + paths)
+    }
+
+    /** Extra copies among [files]: every byte-identical file but the one Smart keeps. */
+    private suspend fun waDuplicateExtras(files: List<MediaFile>): Set<String> = withContext(Dispatchers.IO) {
+        val known = runCatching { hashCache.loadAll() }.getOrDefault(HashMap())
+        val groups = scanner.findDuplicates(files, known, verify = true)
+        val smart = SmartKeeper.decideAll(groups)
+        groups.flatMapTo(HashSet()) { g ->
+            val keep = g.files.firstNotNullOfOrNull { smart[it.path] }?.keeperPath ?: g.files.first().path
+            g.files.filter { it.path != keep }.map { it.path }
+        }
+    }
+
+    /** Selects the shown files a quick pick matches, or unselects them when they all are already. */
+    fun toggleQuickPick(pick: QuickPick) = _state.update { s ->
+        val paths = s.quickPickFiles(pick, s.toolVisible).map { it.path }
+        if (paths.isEmpty()) return@update s
+        val allOn = paths.all { it in s.toolSelected }
+        Telemetry.event("quick_pick", "pick" to pick.name.lowercase(), "on" to !allOn, "tool" to (s.tool?.name?.lowercase() ?: ""))
         s.copy(toolSelected = if (allOn) s.toolSelected - paths.toSet() else s.toolSelected + paths)
     }
 
@@ -1062,6 +1178,7 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
                 similarSelected = st.similarSelected - gone,
                 toolFiles = st.toolFiles.filter { it.path !in gone },
                 toolSelected = st.toolSelected - gone,
+                toolDupes = st.toolDupes - gone,
                 freeRemaining = entitlements.freeRemaining(),
                 freeTotal = entitlements.freeTotal(),
                 lifetimeFreedBytes = prefs.lifetimeFreedBytes,
@@ -1083,6 +1200,7 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
         val text = summaryText + if (failed > 0) " · $failed failed" else ""
         toast(text, if (lastClean != null) SnackAction.UNDO else null)
         refreshTrash()
+        refreshHome()
         if (gone.isNotEmpty()) afterCleanPrompts(doneBytes)
     }
 
@@ -1108,7 +1226,7 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
                     if (it.phase != b.phase || it.tool != b.tool) it else it.copy(
                         groups = b.groups, selected = b.selected,
                         similarGroups = b.similarGroups, similarSelected = b.similarSelected,
-                        toolFiles = b.toolFiles, toolSelected = b.toolSelected
+                        toolFiles = b.toolFiles, toolSelected = b.toolSelected, toolDupes = b.toolDupes
                     )
                 }
             }
@@ -1164,6 +1282,7 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
             Telemetry.event("trash_delete_forever", "files" to removed, "mb" to (bytes shr 20))
             toast("Deleted $removed files · freed ${formatSize(bytes)}")
             refreshTrash()
+            refreshHome()
         }
     }
 
