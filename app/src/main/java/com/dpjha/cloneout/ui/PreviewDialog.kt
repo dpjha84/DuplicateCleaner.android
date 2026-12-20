@@ -43,6 +43,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.dpjha.cloneout.data.formatDuration
+import kotlinx.coroutines.delay
+import androidx.compose.material3.Slider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -217,24 +221,75 @@ private fun ZoomableImage(file: MediaFile, imageLoader: ImageLoader) {
     )
 }
 
+/**
+ * Video: first frame with a big Play button on top, so it is obvious the file plays. Tapping the
+ * video pauses it (the button comes back). A seek bar with the time sits underneath.
+ */
 @Composable
 private fun VideoPreview(file: MediaFile) {
-    AndroidView(
-        factory = { ctx ->
-            VideoView(ctx).apply {
-                setVideoPath(file.path)
-                setOnPreparedListener { seekTo(1) } // show the first frame
-                setOnClickListener { if (isPlaying) pause() else start() }
+    var video by remember { mutableStateOf<VideoView?>(null) }
+    var playing by remember { mutableStateOf(false) }
+    var duration by remember { mutableIntStateOf(0) }
+    var position by remember { mutableIntStateOf(0) }
+    var failed by remember { mutableStateOf(false) }
+    val toggle: () -> Unit = {
+        video?.let { v ->
+            if (v.isPlaying) v.pause() else v.start()
+            playing = v.isPlaying
+        }
+    }
+    LaunchedEffect(playing) {
+        while (playing) {
+            position = video?.currentPosition ?: position
+            delay(200)
+        }
+    }
+
+    if (failed) {
+        CantPlay(FileKind.VIDEO, "Can't play this video here. Try \"Open in another app\".")
+        return
+    }
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            AndroidView(
+                factory = { ctx ->
+                    VideoView(ctx).apply {
+                        setVideoPath(file.path)
+                        setOnPreparedListener { mp ->
+                            duration = mp.duration
+                            seekTo(1) // show the first frame
+                        }
+                        setOnCompletionListener {
+                            playing = false
+                            position = duration
+                        }
+                        setOnErrorListener { _, _, _ ->
+                            playing = false
+                            failed = true
+                            true
+                        }
+                        setOnClickListener { toggle() }
+                        video = this
+                    }
+                },
+                onRelease = { it.stopPlayback() },
+                modifier = Modifier.fillMaxSize()
+            )
+            if (!playing) PlayButton(playing = false, onClick = toggle, size = 80.dp)
+        }
+        if (duration > 0) {
+            PlaybackBar(position, duration) { ms ->
+                video?.seekTo(ms)
+                position = ms
             }
-        },
-        onRelease = { it.stopPlayback() },
-        modifier = Modifier.fillMaxSize()
-    )
+        }
+    }
 }
 
 @Composable
 private fun AudioPreview(file: MediaFile) {
     var playing by remember { mutableStateOf(false) }
+    var position by remember { mutableIntStateOf(0) }
     val player = remember(file.path) {
         try {
             MediaPlayer().apply {
@@ -246,37 +301,83 @@ private fun AudioPreview(file: MediaFile) {
         }
     }
     DisposableEffect(player) {
-        player?.setOnCompletionListener { playing = false }
+        player?.setOnCompletionListener {
+            playing = false
+            position = it.duration
+        }
         onDispose { player?.release() }
     }
+    LaunchedEffect(playing) {
+        while (playing) {
+            position = runCatching { player?.currentPosition }.getOrNull() ?: position
+            delay(200)
+        }
+    }
 
+    if (player == null) {
+        CantPlay(FileKind.AUDIO, "Can't play this audio file")
+        return
+    }
     Column(
         Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        if (player == null) {
-            IconCircle(FileKind.AUDIO.icon, tint = FileKind.AUDIO.tint, background = FileKind.AUDIO.tint.copy(alpha = 0.14f), size = 96.dp)
-            Spacer(Modifier.height(12.dp))
-            Text("Can't play this audio file", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else {
-            FilledIconButton(
-                onClick = {
-                    if (playing) player.pause() else player.start()
-                    playing = !playing
-                },
-                modifier = Modifier.size(96.dp)
-            ) {
-                Icon(
-                    if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    if (playing) "Pause" else "Play",
-                    Modifier.size(48.dp)
-                )
-            }
-            Spacer(Modifier.height(12.dp))
-            val seconds = player.duration / 1000
-            Text("%d:%02d".format(seconds / 60, seconds % 60), style = MaterialTheme.typography.titleMedium)
+        PlayButton(
+            playing = playing,
+            onClick = {
+                if (playing) player.pause() else player.start()
+                playing = !playing
+            },
+            size = 96.dp
+        )
+        Spacer(Modifier.height(24.dp))
+        PlaybackBar(position, player.duration) { ms ->
+            player.seekTo(ms)
+            position = ms
         }
+    }
+}
+
+/** The one Play / Pause button for videos and audio. */
+@Composable
+private fun PlayButton(playing: Boolean, onClick: () -> Unit, size: androidx.compose.ui.unit.Dp) {
+    FilledIconButton(onClick = onClick, modifier = Modifier.size(size)) {
+        Icon(
+            if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+            if (playing) "Pause" else "Play",
+            Modifier.size(size / 2)
+        )
+    }
+}
+
+/** Seek bar with "elapsed" and "total" underneath, the same for videos and audio. */
+@Composable
+private fun PlaybackBar(position: Int, duration: Int, onSeek: (Int) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        Slider(
+            value = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f,
+            onValueChange = { onSeek((it * duration).toInt()) },
+            enabled = duration > 0
+        )
+        Row(Modifier.fillMaxWidth()) {
+            Text(formatDuration(position.toLong()), style = MaterialTheme.typography.labelMedium)
+            Spacer(Modifier.weight(1f))
+            Text(formatDuration(duration.toLong()), style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
+@Composable
+private fun CantPlay(kind: FileKind, message: String) {
+    Column(
+        Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        IconCircle(kind.icon, tint = kind.tint, background = kind.tint.copy(alpha = 0.14f), size = 96.dp)
+        Spacer(Modifier.height(12.dp))
+        Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
     }
 }
 

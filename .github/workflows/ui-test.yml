@@ -16,6 +16,9 @@ on:
       app_ref:
         description: "Test the app code (app/src/main) of this commit instead, with the full-app test only"
         required: false
+      keep_tests:
+        description: "With app_ref: extra androidTest files to keep (space-separated names, e.g. VideoPreviewTest.kt TestVideo.kt)"
+        required: false
         default: ""
 
 jobs:
@@ -35,7 +38,10 @@ jobs:
         if: inputs.app_ref != ''
         run: |
           git checkout "${{ inputs.app_ref }}" -- app/src/main
-          find app/src/androidTest -name '*.kt' ! -name 'FullAppPreviewTest.kt' -delete
+          keep="FullAppPreviewTest.kt ${{ inputs.keep_tests }}"
+          for f in $(find app/src/androidTest -name '*.kt'); do
+            case " $keep " in *" $(basename "$f") "*) ;; *) rm "$f" ;; esac
+          done
           git status --short
 
       - uses: actions/setup-java@v4

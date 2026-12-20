@@ -58,6 +58,14 @@ import com.dpjha.cloneout.data.FileKind
 import com.dpjha.cloneout.data.MediaFile
 import com.dpjha.cloneout.ui.theme.brandGradient
 import java.io.File
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import com.dpjha.cloneout.data.FileDetails
+import com.dpjha.cloneout.data.FileDetailsLoader
+import com.dpjha.cloneout.data.formatDuration
 
 // ---- File kinds: one label, icon and colour everywhere ----
 
@@ -110,7 +118,28 @@ fun rememberImageLoader(): ImageLoader {
     }
 }
 
-/** Square thumbnail: real preview for photos and videos, a coloured type icon for everything else. */
+/**
+ * Facts read from the file (video/audio length, PDF pages and first page, APK name and icon), loaded
+ * in the background for files on screen. Null for photos and other types, and until loaded.
+ */
+@Composable
+fun rememberFileDetails(file: MediaFile, size: Dp = 48.dp): FileDetails? {
+    if (file.kind != FileKind.VIDEO && file.kind != FileKind.AUDIO &&
+        file.kind != FileKind.DOCUMENT && file.kind != FileKind.APP
+    ) return null
+    val context = LocalContext.current.applicationContext
+    val px = with(LocalDensity.current) { size.roundToPx() }
+    val details by produceState(FileDetailsLoader.cached(file), file.path, file.size, file.dateModified) {
+        if (value == null) value = FileDetailsLoader.load(context, file, px)
+    }
+    return details
+}
+
+/**
+ * Square thumbnail. Photos and videos show the picture; videos get a Play badge and their length;
+ * audio shows its length; PDFs show their first page; APKs show the app's icon; anything else shows
+ * its type icon and extension.
+ */
 @Composable
 fun FileThumb(
     file: MediaFile,
@@ -118,6 +147,7 @@ fun FileThumb(
     modifier: Modifier = Modifier,
     size: Dp = 48.dp
 ) {
+    val details = rememberFileDetails(file, size)
     Box(
         modifier
             .size(size)
@@ -125,27 +155,75 @@ fun FileThumb(
             .background(file.kind.tint.copy(alpha = 0.14f)),
         contentAlignment = Alignment.Center
     ) {
-        if (file.kind == FileKind.IMAGE || file.kind == FileKind.VIDEO) {
-            val context = LocalContext.current
-            val px = with(LocalDensity.current) { size.roundToPx() }
-            AsyncImage(
-                model = ImageRequest.Builder(context).data(File(file.path)).size(px).crossfade(true).build(),
-                imageLoader = imageLoader,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
+        val picture = details?.picture
+        when {
+            file.kind == FileKind.IMAGE || file.kind == FileKind.VIDEO -> {
+                val context = LocalContext.current
+                val px = with(LocalDensity.current) { size.roundToPx() }
+                AsyncImage(
+                    model = ImageRequest.Builder(context).data(File(file.path)).size(px).crossfade(true).build(),
+                    imageLoader = imageLoader,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            picture != null && file.kind == FileKind.APP -> Image(
+                picture.asImageBitmap(), null, Modifier.size(size * 0.72f)
             )
-            if (file.kind == FileKind.VIDEO) {
-                Box(
-                    Modifier.size(size * 0.42f).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(size * 0.3f))
+            picture != null -> Image(
+                picture.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
+                alignment = Alignment.TopCenter
+            )
+            else -> {
+                val ext = file.name.substringAfterLast('.', "").uppercase().takeIf { it.length in 1..4 }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(file.kind.icon, null, tint = file.kind.tint, modifier = Modifier.size(size * if (ext != null) 0.42f else 0.5f))
+                    if (ext != null && file.kind != FileKind.AUDIO) {
+                        Text(
+                            ext,
+                            color = file.kind.tint,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            lineHeight = 10.sp
+                        )
+                    }
                 }
             }
-        } else {
-            Icon(file.kind.icon, null, tint = file.kind.tint, modifier = Modifier.size(size * 0.5f))
         }
+        if (file.kind == FileKind.VIDEO) PlayBadge(size * 0.5f)
+        val duration = details?.durationMs
+        if (duration != null) {
+            Text(
+                formatDuration(duration),
+                color = Color.White,
+                fontSize = 9.sp,
+                lineHeight = 10.sp,
+                maxLines = 1,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 2.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color.Black.copy(alpha = 0.6f))
+                    .padding(horizontal = 3.dp)
+            )
+        }
+        if (file.kind == FileKind.DOCUMENT && picture != null) {
+            // Page thumbnails are mostly white: a hairline keeps the tile's edge visible.
+            Box(Modifier.fillMaxSize().border(1.dp, file.kind.tint.copy(alpha = 0.25f), RoundedCornerShape(12.dp)))
+        }
+    }
+}
+
+/** Round "this plays" badge, the same on list thumbnails and photo tiles. */
+@Composable
+fun PlayBadge(size: Dp, modifier: Modifier = Modifier) {
+    Box(
+        modifier.size(size).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(size * 0.7f))
     }
 }
 

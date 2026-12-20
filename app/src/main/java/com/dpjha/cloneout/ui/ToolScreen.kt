@@ -399,6 +399,9 @@ private fun ToolRow(
     onToggle: () -> Unit
 ) {
     val date = remember(file.dateModified) { DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(file.dateModified)) }
+    // "12 pages", "WhatsApp 2.24.1": shown under the name (lengths are on the thumbnail).
+    val details = rememberFileDetails(file)
+    val fact = if (file.kind == FileKind.DOCUMENT || file.kind == FileKind.APP) details?.summary else null
     Card(
         Modifier.fillMaxWidth().clickable(onClick = onPreview),
         shape = MaterialTheme.shapes.large,
@@ -411,6 +414,7 @@ private fun ToolRow(
                 Text(file.name, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(
                     "${formatSize(file.size)} · $date" +
+                        (if (fact != null) " · $fact" else "") +
                         (if (duplicate) " · Extra copy" else "") +
                         (if (tool == Tool.WHATSAPP && isWaSent(file.path)) " · Sent by you" else ""),
                     style = MaterialTheme.typography.labelMedium,

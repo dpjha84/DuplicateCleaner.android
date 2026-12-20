@@ -22,7 +22,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
@@ -48,6 +47,7 @@ import coil.ImageLoader
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.dpjha.cloneout.data.FileKind
+import com.dpjha.cloneout.data.formatDuration
 import com.dpjha.cloneout.data.MediaFile
 import java.io.File
 
@@ -181,14 +181,7 @@ fun MediaTile(
             }
             return@Box
         }
-        if (file.kind == FileKind.VIDEO) {
-            Box(
-                Modifier.align(Alignment.Center).size(36.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(22.dp))
-            }
-        }
+        if (file.kind == FileKind.VIDEO) PlayBadge(44.dp, Modifier.align(Alignment.Center))
         // Caption
         Box(
             Modifier
@@ -197,7 +190,9 @@ fun MediaTile(
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f))))
                 .padding(start = 8.dp, end = 8.dp, top = 14.dp, bottom = 6.dp)
         ) {
-            Text(caption, style = MaterialTheme.typography.labelSmall, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Videos lead with their length: it is what tells two takes apart.
+            val length = rememberFileDetails(file)?.durationMs?.let { formatDuration(it) + " · " } ?: ""
+            Text(length + caption, style = MaterialTheme.typography.labelSmall, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         // "Keep" badge on what stays
         if (!checked) {
