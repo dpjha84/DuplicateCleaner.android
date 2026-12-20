@@ -153,6 +153,26 @@ Two list tools on the Home screen, next to the duplicate scan (`data/FileFinder.
 - Nothing is pre-selected (these are not duplicates). Cleaning uses the same Trash, free allowance, rewarded-ad top-ups and Pro rules as duplicates, and only acts on files that are currently shown.
 - Events: `tool_open`, `tool_scan_complete`, and the usual `clean_*` / `paywall_view` with `tool` or `tab` = `large` / `whatsapp`.
 
+## WhatsApp & photo cleaner (1.4.0)
+Repositioned around what built-in cleaners do badly: WhatsApp junk, duplicate photos and screenshots.
+- **Home** (`ui/HomeScreen.kt`): free space from `StatFs` (`data/StorageInfo.kt`, no permission), the
+  "Find duplicates" scan, and Quick cleanups (WhatsApp, Screenshots, Large files) with live sizes. Sizes come
+  from the same finders the screens use, so the numbers match; counted at most once a minute, off the main thread.
+- **WhatsApp**: byte-identical copies (the same photo or video received in several chats; full SHA-256 via
+  `DuplicateScanner.findDuplicates`, hash cache reused) are pre-selected, one copy of each kept by `SmartKeeper`.
+  Quick select chips: Extra copies, Older than 3 months, Sent by you. Each selects the matching files shown;
+  tapping again unselects them.
+- **Screenshots** (`FileFinder.findScreenshots`): images in any folder named like "Screenshots" (one MediaStore
+  query, works in both access modes), newest first. Nothing pre-selected; quick select "Older than 30 days".
+- **Low storage alert** (`work/StorageWatch.kt`): every 12 h reads free space; when under 10% (capped at 5 GB)
+  posts one notification, at most every 3 days. Settings → Reminders turns it off.
+- **Widget** (`widget/StorageWidget.kt`): free space and a bar; tap opens the app. Updated hourly, on app
+  resume and after cleans.
+- **Share** (`ui/ShareCard.kt`): Home's "Freed so far" card has Share: a 1080² picture drawn on the device plus
+  a Play link, through the system share sheet.
+- Events: `quick_pick` (pick, on, tool), `share_tap` (mb), `tool_scan_complete` gains `dupes`,
+  `settings_change` setting `low_storage_alert`, `notification_open` open = `home` (low storage alert).
+
 ## Free allowance and reinstalls
 The used/bonus counters are kept in app preferences, in Android Auto Backup (restored on reinstall or a new
 phone) and in a signed hidden marker file `.cloneout_state` in shared storage (survives uninstall and clear

@@ -663,6 +663,8 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
                 throw e
             } catch (e: Exception) {
                 Telemetry.error("home_counts", e)
+                // No sizes rather than a spinner that never stops.
+                _state.update { if (it.homeCounts == null) it.copy(homeCounts = HomeCounts(0, 0, 0, 0)) else it }
             }
         }
     }
