@@ -1,57 +1,112 @@
-# Play Store listing (copy/paste)
+# Play Store listing (copy/paste), 1.4.0
 
-**App name (30 chars max):** Cloneout: Duplicate Photos
-(Was "Cloneout: Duplicate Cleaner". The new name says what we do better than the built-in cleaner.)
+Positioning: **the cleaner for what the built-in one misses**: WhatsApp junk, duplicate photos, old screenshots.
+Every claim below is something the app really does in 1.4.0. Don't add claims the app can't back up.
+
+**App name (30 max):** Cloneout: Photo & Chat Cleaner
+(Was "Cloneout: Duplicate Photos". "WhatsApp" stays out of the name: Google rejects third-party trademarks
+in app titles. Mentioning it in the descriptions to say what the app works with is normal.)
 **Package:** com.dpjha.cloneout
 
 **Short description (80 max):**
-Remove duplicate & blurry photos, bursts and WhatsApp forwards. Keeps the best.
+Clean WhatsApp junk, duplicate photos & old screenshots. Free up space safely.
 
 **Full description:**
-Your gallery is full of almost-the-same photos: 6 shots of the same pose, a blurry one next to the sharp one, and every picture that came in through 3 WhatsApp groups. Most cleaners only find exact copies. Cloneout finds the look-alikes too, picks the best photo in each group, and cleans the rest in one tap.
+Phone storage full again? The built-in cleaner clears cache. Cloneout goes after what really fills your phone: the same WhatsApp photo saved five times, 40 near-identical shots of one moment, and screenshots you took once and forgot.
 
-PICKS YOUR BEST SHOT
-Cloneout compares sharpness, exposure and resolution, and prefers the original from your camera over chat downloads. Each group shows why that photo was kept, and blurry shots are marked.
+WHATSAPP CLEANUP
+When the same photo or video arrives in several chats, WhatsApp saves a copy every time. Cloneout finds those extra copies and selects them for you, keeping one of each. One tap also selects media older than 3 months, or the copies WhatsApp keeps of what you sent. Your chats stay untouched.
 
-BURSTS AND SIMILAR PHOTOS
-Burst shots, retakes, resized and edited copies are grouped together. Keep the best, or keep the whole group with one tap.
+DUPLICATE AND SIMILAR PHOTOS
+Exact copies of any file are found by content, so renamed copies are caught too. Similar photos (bursts, retakes, blurry shots, edits and forwards) are grouped, and Cloneout keeps the best one: sharpest, best exposed, original from your camera.
 
-WHATSAPP FORWARDS
-The same photo forwarded through different groups, saved again at lower quality, and the copies WhatsApp keeps of photos you sent. Cloneout finds them and keeps your original.
+OLD SCREENSHOTS
+All your screenshots in one list, newest first. Select everything older than 30 days in one tap.
 
-EXACT DUPLICATES OF ANY FILE
-Duplicate videos, documents, downloads, music and APKs are found by content, so renamed copies are caught too.
+KNOW WHEN SPACE RUNS OUT
+- See free space on the home screen of the app, or add the widget to your phone's home screen
+- Get one alert when storage is almost full (at most every 3 days, turn it off any time)
+- A weekly check tells you when new duplicates pile up
 
 SAFE BY DESIGN
 - Nothing is deleted straight away: cleaned files go to Trash, and Undo puts them back
-- Preview any photo or video before you decide
+- Preview photos, play videos and audio, and read PDFs before you decide
 - Everything is checked on your phone. No account, nothing uploaded
-- A weekly check tells you when new duplicates pile up (turn it off any time)
 
 ALSO INSIDE
-Large files finder and a WhatsApp media cleaner, sorted by size.
+Large files finder, sorted by size. Video and audio lengths, PDF page counts and APK app names shown in the lists.
 
 FREE AND PRO
 FREE: unlimited scanning and previews, plus 500 MB of cleanup. Watch a short ad for 50 MB more (up to 2 a day).
 PRO: one-time purchase, no subscription. Unlimited cleanup, similar-photo cleanup and no ads.
 
 PERMISSION
-Cloneout works best with "All files access" so it can check every folder. Prefer not to? Choose "Photos & videos only" and it still finds duplicate photos, videos and music.
+Cloneout works best with "All files access" so it can check every folder, including WhatsApp's. Prefer not to? Choose "Photos & videos only" and it still finds duplicate photos, videos and music.
 
-**Screenshots (order matters, the first two decide most installs):**
-1. A similar-photo group with the "Best" badge and a "Sharpest shot" reason. Caption: "Keeps your best shot"
-2. A burst group. Caption: "6 shots of the same moment? Keep one"
-3. A WhatsApp copies group. Caption: "WhatsApp forwards, found and cleaned"
-4. Results hero with the total size. Caption: "Free up GBs in one tap"
-5. Trash with Undo. Caption: "Nothing is lost by mistake"
-Use a test phone with no private photos or file names: the listing is public.
+**Screenshots (order matters: the first two decide most installs):**
+Take them on a test phone with no private photos, faces, names or chat file names: the listing is public.
+1. WhatsApp screen with "Extra copies" selected and the size in the header. Caption: "Clear WhatsApp junk in one tap"
+2. A similar-photo group with the Best badge. Caption: "Keeps your best shot, cleans the rest"
+3. Home with free space and the Quick cleanups sizes. Caption: "See what's filling your phone"
+4. Screenshots list with "Older than 30 days" on. Caption: "Old screenshots, gone"
+5. Low-storage notification and the widget. Caption: "Know before storage runs out"
+6. Trash with Undo. Caption: "Nothing is lost by mistake"
+Caption style: big white text on the brand indigo-violet gradient above the phone frame, max 6 words.
 
 **Category:** Tools   **Tags:** cleaner, storage, files
 **Content rating:** answer the questionnaire honestly (no violence, no user-generated content). **Audience:** 18+.
 
+## 1.4.0 release notes (What's new, 500 max)
+- New Home: free space at a glance, and what WhatsApp, screenshots and large files take up
+- WhatsApp: extra copies of forwarded photos and videos are selected for you, one of each kept
+- One-tap select: older than 3 months, sent by you, screenshots older than 30 days
+- Screenshots cleanup
+- Alert when storage is almost full, and a home-screen widget
+- Videos in preview now have a Play button and seek bar
+- Share how much space you freed
 
+### Hindi (hi-IN) listing
+Play Console → Store presence → Main store listing → Manage translations → Add Hindi.
+Have a native speaker read it once before publishing. App name stays in English.
+
+**Short description (80 max):**
+WhatsApp का कचरा, डुप्लीकेट फ़ोटो और पुराने स्क्रीनशॉट हटाकर जगह खाली करें।
+
+**Full description:**
+फ़ोन की स्टोरेज फिर भर गई? फ़ोन का अपना क्लीनर सिर्फ़ कैश साफ़ करता है। Cloneout वह ढूंढता है जो सच में जगह घेरता है: WhatsApp पर पांच बार सेव हुई एक ही फ़ोटो, एक ही पल की ढेर सारी मिलती-जुलती फ़ोटो, और भूले हुए स्क्रीनशॉट।
+
+WHATSAPP सफ़ाई
+जब एक ही फ़ोटो या वीडियो कई चैट में आता है, WhatsApp हर बार उसकी नई कॉपी सेव करता है। Cloneout ये अतिरिक्त कॉपी ढूंढकर चुन देता है, और हर फ़ाइल की एक कॉपी रखता है। एक टैप में 3 महीने से पुरानी मीडिया या आपकी भेजी हुई फ़ाइलों की कॉपी भी चुनें। आपकी चैट सुरक्षित रहती हैं।
+
+डुप्लीकेट और मिलती-जुलती फ़ोटो
+एक जैसी फ़ाइलें उनकी सामग्री से पहचानी जाती हैं, इसलिए नाम बदली कॉपी भी मिल जाती हैं। मिलती-जुलती फ़ोटो (बर्स्ट, दोबारा ली गई, धुंधली, एडिट की हुई) एक साथ दिखती हैं, और Cloneout सबसे अच्छी फ़ोटो रखता है।
+
+पुराने स्क्रीनशॉट
+सारे स्क्रीनशॉट एक जगह। 30 दिन से पुराने सब एक टैप में चुनें।
+
+जगह ख़त्म होने से पहले पता चले
+- ऐप और होम-स्क्रीन विजेट में खाली जगह देखें
+- स्टोरेज लगभग भर जाने पर एक सूचना (3 दिन में ज़्यादा से ज़्यादा एक बार, कभी भी बंद करें)
+
+सुरक्षित और निजी
+- कुछ भी तुरंत डिलीट नहीं होता: फ़ाइलें ट्रैश में जाती हैं, और Undo से वापस आती हैं
+- हटाने से पहले फ़ोटो देखें, वीडियो और ऑडियो चलाएं, PDF पढ़ें
+- सारी जांच आपके फ़ोन पर होती है। कोई अकाउंट नहीं, कुछ अपलोड नहीं होता
+
+फ़्री और प्रो
+फ़्री: असीमित स्कैन, और 500 MB तक सफ़ाई। छोटा विज्ञापन देखकर 50 MB और पाएं (दिन में 2 बार तक)।
+प्रो: एक बार की ख़रीद, कोई सब्सक्रिप्शन नहीं। असीमित सफ़ाई, मिलती-जुलती फ़ोटो की सफ़ाई और कोई विज्ञापन नहीं।
+
+**Hindi release notes:**
+- नया होम: खाली जगह, और WhatsApp, स्क्रीनशॉट व बड़ी फ़ाइलें कितनी जगह ले रही हैं
+- WhatsApp: फ़ॉरवर्ड हुई फ़ोटो और वीडियो की अतिरिक्त कॉपी अपने आप चुनी जाती हैं
+- एक टैप में चुनें: 3 महीने से पुरानी, आपकी भेजी हुई, 30 दिन से पुराने स्क्रीनशॉट
+- स्टोरेज भरने पर सूचना, और होम-स्क्रीन विजेट
+- प्रीव्यू में वीडियो के लिए Play बटन
 
 ---
+
+# History
 
 ## 1.3.0 updates
 
@@ -62,29 +117,3 @@ Use a test phone with no private photos or file names: the listing is public.
 - "Photos & videos only" mode if you'd rather not give All files access
 - Weekly check tells you when new duplicates pile up (turn off in Settings)
 - Faster rescans and a fixed preview screen
-
-### Hindi (hi-IN) listing draft
-Add under Play Console → Store presence → Main store listing → Manage translations → Hindi.
-Have a native speaker read it once before publishing.
-
-**Short description:**
-डुप्लीकेट फ़ोटो और WhatsApp का कचरा हटाएं। स्टोरेज सुरक्षित रूप से खाली करें।
-
-**Full description (short version):**
-फ़ोन की स्टोरेज भर गई है? Cloneout आपके फ़ोन में एक जैसी (डुप्लीकेट) फ़ाइलें, मिलती-जुलती फ़ोटो, बड़ी फ़ाइलें और WhatsApp मीडिया ढूंढता है, ताकि आप कुछ ही मिनटों में जगह खाली कर सकें।
-
-डुप्लीकेट फ़ाइल क्लीनर
-Cloneout फ़ाइलों को नाम से नहीं, उनकी सामग्री से पहचानता है, इसलिए नाम बदली हुई कॉपी भी मिल जाती हैं। फ़ोटो, वीडियो, डॉक्यूमेंट, डाउनलोड और ऑडियो सब पर काम करता है। असली कॉपी अपने आप रखी जाती है।
-
-WHATSAPP मीडिया क्लीनर
-WhatsApp हर मिली फ़ोटो, वीडियो और वॉइस नोट सेव करता है। Cloneout उन्हें प्रकार और आकार के अनुसार दिखाता है, ताकि आप भारी फ़ाइलें हटा सकें। आपकी चैट सुरक्षित रहती हैं।
-
-सुरक्षित और निजी
-- सुरक्षित ट्रैश: कुछ भी तुरंत डिलीट नहीं होता, एक टैप में वापस लाएं
-- हटाने से पहले फ़ोटो और वीडियो देखें
-- कोई अकाउंट नहीं चाहिए
-- आपकी फ़ाइलें आपके फ़ोन से बाहर नहीं जातीं
-
-फ़्री और प्रो
-फ़्री: असीमित स्कैन, और 500 MB तक सफ़ाई। छोटा विज्ञापन देखकर 50 MB और पाएं (दिन में 2 बार तक)।
-प्रो: एक बार की ख़रीद, कोई सब्सक्रिप्शन नहीं। असीमित सफ़ाई और कोई विज्ञापन नहीं।
