@@ -85,15 +85,23 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Sends the user to the system page for All files access (Android 11+). As soon as the switch is
-     * turned on, that page is closed for them (no Back press needed) and onResume carries on: the scan
-     * or list they asked for starts.
+     * Sends the user to the system page for All files access (Android 11+). Where Android allows it
+     * (up to Android 13), the page closes by itself as soon as the switch is on; on 14+ the user presses
+     * Back. Either way onResume carries on: the scan or list they asked for starts.
      */
     @Suppress("DEPRECATION") // startActivityForResult: finishActivity() needs our own request code.
     private fun openAllFilesSettings(runAfter: Boolean = true) {
         scanAfterSettings = true
         runAfterSettings = runAfter
         Telemetry.event("storage_permission_request")
+        // Android 14+ won't let an app close the Settings page or come back by itself (tested on
+        // emulators: 11 returns on its own, 14-16 don't), so say what to do there. The scan starts as
+        // soon as the user is back either way.
+        android.widget.Toast.makeText(
+            this,
+            if (Build.VERSION.SDK_INT >= 34) "Turn on Cloneout, then press Back" else "Turn on Cloneout to continue",
+            android.widget.Toast.LENGTH_LONG
+        ).show()
         try {
             startActivityForResult(
                 Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")),

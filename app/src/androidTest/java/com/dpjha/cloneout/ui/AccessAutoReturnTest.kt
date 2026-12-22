@@ -51,7 +51,7 @@ class AccessAutoReturnTest {
      * watcher sees access on, closes the system page, and the scan starts.
      */
     @Test
-    fun allFilesAccessPageClosesByItselfAndTheScanStarts() {
+    fun afterAllFilesAccessTheAppReturnsAndTheScanStarts() {
         shell("appops set --uid $pkg MANAGE_EXTERNAL_STORAGE allow")
         scenario = ActivityScenario.launch(MainActivity::class.java)
         rule.waitUntilAtLeastOneExists(SCAN_BUTTON, 20_000)
@@ -63,7 +63,13 @@ class AccessAutoReturnTest {
         }
         // The system page opens over the app (Cloneout leaves the foreground)…
         waitFor("Settings to open", 5_000) { scenario!!.state != Lifecycle.State.RESUMED }
-        // …and closes without a Back press: Cloneout is back in front…
+        if (android.os.Build.VERSION.SDK_INT >= 34) {
+            // Android 14+ doesn't let an app close Settings or come back by itself: the user presses Back.
+            Thread.sleep(1_500)
+            check(scenario!!.state != Lifecycle.State.RESUMED) { "Settings closed unexpectedly" }
+            shell("input keyevent 4")
+        }
+        // Up to Android 13 the page closes without a Back press. Either way Cloneout is back in front…
         waitFor("Cloneout to come back", 15_000) { scenario!!.state == Lifecycle.State.RESUMED }
         // …and the scan has started (Home's button goes away).
         rule.waitUntilDoesNotExist(SCAN_BUTTON, 10_000)
