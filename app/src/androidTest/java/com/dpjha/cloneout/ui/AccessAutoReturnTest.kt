@@ -2,6 +2,7 @@ package com.dpjha.cloneout.ui
 
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -29,6 +30,15 @@ class AccessAutoReturnTest {
         Thread.sleep(300)
     }
 
+    /** Polls [ok] without touching the UI (Compose can't be queried while another app's page is in front). */
+    private fun waitFor(what: String, timeoutMs: Long, ok: () -> Boolean) {
+        val end = System.currentTimeMillis() + timeoutMs
+        while (!ok()) {
+            check(System.currentTimeMillis() < end) { "Timed out waiting for $what" }
+            Thread.sleep(50)
+        }
+    }
+
     @After
     fun tearDown() {
         scenario?.close()
@@ -51,12 +61,11 @@ class AccessAutoReturnTest {
             open.isAccessible = true
             open.invoke(a, true)
         }
-        // The system page opened over the app…
-        Thread.sleep(300)
-        // …and closes without a Back press; the app resumes and starts the scan (Home's button goes away).
-        rule.waitUntilDoesNotExist(SCAN_BUTTON, 15_000)
-        var resumed = false
-        scenario!!.onActivity { a -> resumed = a.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) }
-        check(resumed) { "Cloneout is not in front" }
+        // The system page opens over the app (Cloneout leaves the foreground)…
+        waitFor("Settings to open", 5_000) { scenario!!.state != Lifecycle.State.RESUMED }
+        // …and closes without a Back press: Cloneout is back in front…
+        waitFor("Cloneout to come back", 15_000) { scenario!!.state == Lifecycle.State.RESUMED }
+        // …and the scan has started (Home's button goes away).
+        rule.waitUntilDoesNotExist(SCAN_BUTTON, 10_000)
     }
 }
