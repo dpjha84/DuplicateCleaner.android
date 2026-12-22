@@ -84,19 +84,47 @@ class MainActivity : ComponentActivity() {
         return access
     }
 
-    /** Sends the user to the system page for All files access (Android 11+). */
+    /**
+     * Sends the user to the system page for All files access (Android 11+). As soon as the switch is
+     * turned on, that page is closed for them (no Back press needed) and onResume carries on: the scan
+     * or list they asked for starts.
+     */
+    @Suppress("DEPRECATION") // startActivityForResult: finishActivity() needs our own request code.
     private fun openAllFilesSettings(runAfter: Boolean = true) {
         scanAfterSettings = true
         runAfterSettings = runAfter
         Telemetry.event("storage_permission_request")
         try {
-            startActivity(
-                Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName"))
+            startActivityForResult(
+                Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")),
+                REQ_ALL_FILES
             )
         } catch (e: Exception) {
             // Some phones lack the per-app page; fall back to the general list.
-            startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+            startActivityForResult(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION), REQ_ALL_FILES)
         }
+        watchForAllFilesAccess()
+    }
+
+    private val accessWatch = android.os.Handler(android.os.Looper.getMainLooper())
+    private var accessWatchUntil = 0L
+
+    /** Checks twice a second (for up to 3 minutes) whether access was granted, then closes the settings page. */
+    private fun watchForAllFilesAccess() {
+        accessWatch.removeCallbacksAndMessages(null)
+        accessWatchUntil = android.os.SystemClock.uptimeMillis() + 3 * 60_000L
+        val tick = object : Runnable {
+            override fun run() {
+                if (StorageAccessCheck.hasFull(this@MainActivity)) {
+                    Telemetry.event("storage_permission_auto_return")
+                    // Closes only the page we opened; we come back to the front and onResume starts the scan.
+                    finishActivity(REQ_ALL_FILES)
+                } else if (android.os.SystemClock.uptimeMillis() < accessWatchUntil && !isFinishing) {
+                    accessWatch.postDelayed(this, 500)
+                }
+            }
+        }
+        accessWatch.postDelayed(tick, 500)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -223,6 +251,10 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) handleOpenIntent(intent)
     }
 
+    private companion object {
+        const val REQ_ALL_FILES = 4101
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleOpenIntent(intent)
@@ -258,6 +290,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Back from the settings page (by itself or by the user): stop watching.
+        accessWatch.removeCallbacksAndMessages(null)
         val access = refreshAccess()
         gatherConsent()
         Telemetry.setUserProperty(
