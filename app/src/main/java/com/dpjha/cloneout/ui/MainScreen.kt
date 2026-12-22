@@ -113,8 +113,6 @@ fun MainScreen(
     }
     }
 
-    if (state.showNotifPrompt) NotifPromptDialog(vm::answerNotifPrompt)
-
     if (state.showPaywall) {
         PaywallDialog(state, if (state.tab == Tab.SETTINGS) 0L else state.activeSummary().bytes, pro)
     }

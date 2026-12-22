@@ -190,8 +190,6 @@ data class UiState(
     val access: StorageAccess = StorageAccess.NONE,
     /** Weekly "new duplicates" check (notification). */
     val weeklyCheck: Boolean = true,
-    /** Asks whether to turn on the weekly heads-up (shown once, after the first clean). */
-    val showNotifPrompt: Boolean = false,
 
     val message: String? = null,
     val messageAction: SnackAction? = null
@@ -669,11 +667,6 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun answerNotifPrompt(yes: Boolean) {
-        Telemetry.event("notif_prompt_answer", "yes" to yes)
-        _state.update { it.copy(showNotifPrompt = false) }
-        if (yes) _events.tryEmit(UiEvent.AskNotifications)
-    }
 
     /**
      * After a clean that freed something: first time, offer the weekly heads-up (Android 13+ needs
@@ -682,10 +675,13 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
     private fun afterCleanPrompts(bytes: Long) {
         val needsPermission = Build.VERSION.SDK_INT >= 33 &&
             !NotificationManagerCompat.from(app).areNotificationsEnabled()
-        if (needsPermission && prefs.weeklyCheck && !prefs.notificationsAsked) {
+        if (needsPermission && (prefs.weeklyCheck || prefs.lowStorageAlert) && !prefs.notificationsAsked) {
+            // The weekly check and the low-storage alert are on by default (Settings turns them off).
+            // Android 13+ only lets them show once the user allows notifications: ask once, straight
+            // with Android's own prompt, after the first clean.
             prefs.notificationsAsked = true
-            Telemetry.event("notif_prompt_view")
-            _state.update { it.copy(showNotifPrompt = true) }
+            Telemetry.event("notif_prompt_view", "kind" to "system")
+            _events.tryEmit(UiEvent.AskNotifications)
             return
         }
         val now = System.currentTimeMillis()

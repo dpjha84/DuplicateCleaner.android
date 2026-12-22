@@ -105,20 +105,3 @@ fun LimitedAccessBanner(onUpgrade: () -> Unit) {
     }
 }
 
-/** Asked once, after the first clean: the weekly heads-up needs notification permission on Android 13+. */
-@Composable
-fun NotifPromptDialog(onAnswer: (Boolean) -> Unit) {
-    AlertDialog(
-        onDismissRequest = { onAnswer(false) },
-        icon = { Icon(Icons.Rounded.NotificationsActive, null) },
-        title = { Text("Get a weekly heads-up?") },
-        text = {
-            Text(
-                "Once a week Cloneout checks for new duplicates and WhatsApp clutter, and tells you only " +
-                    "when there's something worth cleaning. No other notifications."
-            )
-        },
-        confirmButton = { Button(onClick = { onAnswer(true) }) { Text("Turn on") } },
-        dismissButton = { TextButton(onClick = { onAnswer(false) }) { Text("Not now") } }
-    )
-}
