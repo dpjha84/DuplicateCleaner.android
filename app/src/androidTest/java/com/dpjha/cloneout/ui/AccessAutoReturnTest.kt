@@ -1,10 +1,7 @@
 package com.dpjha.cloneout.ui
 
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -38,23 +35,28 @@ class AccessAutoReturnTest {
         shell("appops set --uid $pkg MANAGE_EXTERNAL_STORAGE allow")
     }
 
+    /**
+     * Revoking All files access from the shell kills the app (and this test with it), so access stays
+     * granted and the app's own "open All files access settings" step is called directly: the
+     * watcher sees access on, closes the system page, and the scan starts.
+     */
     @Test
-    fun grantingAllFilesAccessReturnsAndStartsTheScan() {
-        shell("appops set --uid $pkg MANAGE_EXTERNAL_STORAGE deny")
-        // Media permissions are never granted to the test install (revoking them would kill this process).
-        scenario = ActivityScenario.launch(MainActivity::class.java)
-
-        rule.waitUntilAtLeastOneExists(SCAN_BUTTON, 20_000)
-        rule.onNode(SCAN_BUTTON).performClick()
-        rule.waitUntilAtLeastOneExists(hasText("Allow full access"), 10_000)
-        rule.onNodeWithText("Allow full access").performClick()
-
-        // System Settings is now in front. The user turns the switch on…
-        Thread.sleep(3_000)
+    fun allFilesAccessPageClosesByItselfAndTheScanStarts() {
         shell("appops set --uid $pkg MANAGE_EXTERNAL_STORAGE allow")
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        rule.waitUntilAtLeastOneExists(SCAN_BUTTON, 20_000)
 
-        // …and, with no Back press, the app returns and the scan starts (Home's button goes away).
+        scenario!!.onActivity { a ->
+            val open = MainActivity::class.java.getDeclaredMethod("openAllFilesSettings", Boolean::class.javaPrimitiveType)
+            open.isAccessible = true
+            open.invoke(a, true)
+        }
+        // The system page opened over the app…
+        Thread.sleep(300)
+        // …and closes without a Back press; the app resumes and starts the scan (Home's button goes away).
         rule.waitUntilDoesNotExist(SCAN_BUTTON, 15_000)
-        scenario!!.onActivity { a -> check(a.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) }
+        var resumed = false
+        scenario!!.onActivity { a -> resumed = a.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) }
+        check(resumed) { "Cloneout is not in front" }
     }
 }
