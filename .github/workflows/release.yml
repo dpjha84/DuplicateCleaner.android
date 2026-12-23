@@ -49,6 +49,7 @@ jobs:
             echo "::error::Tag $TAG is on $tagged but run $RUN_ID built $sha"; exit 1
           fi
           echo "SHA=$sha" >> "$GITHUB_ENV"
+          if [ "$tagged" = "$sha" ]; then echo "TAG_EXISTS=1" >> "$GITHUB_ENV"; fi
           echo "Run $RUN_ID built $sha"
 
       - name: Download the files from that run
@@ -71,7 +72,8 @@ jobs:
         run: |
           set -euo pipefail
           body=$(printf '%s\n\nBuilt from commit %s by CI run https://github.com/%s/actions/runs/%s. These are the files from that run, not a rebuild.' "$NOTES" "$SHA" "$GH_REPO" "$RUN_ID")
-          if ! gh release create "$TAG" dist/* --target "$SHA" --title "$TITLE" --notes "$body" --latest; then
+          target=(--target "$SHA"); if [ -n "${TAG_EXISTS:-}" ]; then target=(--verify-tag); fi
+          if ! gh release create "$TAG" dist/* "${target[@]}" --title "$TITLE" --notes "$body" --latest; then
             # GitHub refuses to let this token tag an older commit if a workflow file has changed since.
             echo "::error::If this is HTTP 403, push the tag yourself and run this again: git tag $TAG $SHA && git push origin $TAG"
             exit 1
