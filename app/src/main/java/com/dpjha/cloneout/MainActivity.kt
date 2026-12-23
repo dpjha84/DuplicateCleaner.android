@@ -11,6 +11,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
@@ -48,6 +49,9 @@ class MainActivity : ComponentActivity() {
     /** False when they went there from the "Allow" banner: just refresh, don't start a scan. */
     private var runAfterSettings = true
 
+    /** The settings page we sent them to is for photos & videos (the prompt is blocked), not All files access. */
+    private var settingsForMedia = false
+
     /** What to open once access is granted: null = the duplicate scan. */
     private var pendingTool: Tool? = null
 
@@ -84,6 +88,95 @@ class MainActivity : ComponentActivity() {
         return access
     }
 
+    /** "scan" or the list the user asked for: goes on the access events. */
+    private fun pendingName() = pendingTool?.name?.lowercase() ?: "scan"
+
+    /** Whether Android offered to explain just before the prompt was shown (tells a no from a blocked prompt). */
+    private var rationaleBefore = false
+
+    private fun canExplain() = shouldShowRequestPermissionRationale(
+        if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE
+    )
+
+    /** Android's own prompt: photos & videos on 11+, storage (everything) on 8-10. */
+    private fun askForFiles(launcher: ActivityResultLauncher<Array<String>>) {
+        rationaleBefore = canExplain()
+        if (StorageAccessCheck.mediaModeSupported) {
+            Telemetry.event("media_permission_request", "for" to pendingName())
+            launcher.launch(StorageAccessCheck.mediaPermissions())
+        } else {
+            Telemetry.event("storage_permission_request", "for" to pendingName())
+            launcher.launch(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE))
+        }
+    }
+
+    /** The answer to [askForFiles]: carry on with what they tapped, or say calmly what is missing. */
+    private fun onFilesAnswer() {
+        val media = StorageAccessCheck.mediaModeSupported
+        val ok = refreshAccess() != StorageAccess.NONE
+        val partial = StorageAccessCheck.onlySelectedPhotos(this)
+        Telemetry.event(
+            if (media) "media_permission_result" else "storage_permission_result",
+            "granted" to ok, "partial" to partial, "for" to pendingName()
+        )
+        if (ok) {
+            runPending()
+            return
+        }
+        if (partial) {
+            viewModel.showMessage("Choose \"Allow all\" so Cloneout can compare all your photos")
+            return
+        }
+        val prefs = Prefs(this)
+        val after = canExplain()
+        // After a second no Android answers for the user without showing anything: their settings page is
+        // the only way left.
+        val blocked = !rationaleBefore && !after && prefs.storageDenied
+        if (rationaleBefore || after) prefs.storageDenied = true
+        if (blocked) openAppSettings()
+        else viewModel.showMessage(
+            if (media) "Cloneout needs your photos and videos to look for copies"
+            else "Cloneout needs storage access to look for copies"
+        )
+    }
+
+    private fun openAppSettings() {
+        Telemetry.event("app_settings_open", "for" to pendingName())
+        android.widget.Toast.makeText(
+            this,
+            if (StorageAccessCheck.mediaModeSupported) "Tap Permissions, then allow photos and videos"
+            else "Tap Permissions, then allow Storage",
+            android.widget.Toast.LENGTH_LONG
+        ).show()
+        try {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+            scanAfterSettings = true
+            runAfterSettings = true
+            settingsForMedia = true
+        } catch (e: Exception) {
+            Telemetry.error("app_settings", e)
+        }
+    }
+
+    /** Android may drop the activity while its settings page is in front: remember what was asked for. */
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean("scanAfterSettings", scanAfterSettings)
+        outState.putBoolean("runAfterSettings", runAfterSettings)
+        outState.putBoolean("settingsForMedia", settingsForMedia)
+        outState.putBoolean("rationaleBefore", rationaleBefore)
+        outState.putString("pendingTool", pendingTool?.name)
+    }
+
+    private fun restoreAsked(saved: Bundle?) {
+        if (saved == null) return
+        scanAfterSettings = saved.getBoolean("scanAfterSettings")
+        runAfterSettings = saved.getBoolean("runAfterSettings", true)
+        settingsForMedia = saved.getBoolean("settingsForMedia")
+        rationaleBefore = saved.getBoolean("rationaleBefore")
+        pendingTool = Tool.entries.firstOrNull { it.name == saved.getString("pendingTool") }
+    }
+
     /**
      * Sends the user to the system page for All files access (Android 11+). Where Android allows it
      * (up to Android 13), the page closes by itself as soon as the switch is on; on 14+ the user presses
@@ -93,7 +186,8 @@ class MainActivity : ComponentActivity() {
     private fun openAllFilesSettings(runAfter: Boolean = true) {
         scanAfterSettings = true
         runAfterSettings = runAfter
-        Telemetry.event("storage_permission_request")
+        settingsForMedia = false
+        Telemetry.event("storage_permission_request", "for" to if (runAfter) pendingName() else "upgrade")
         // Android 14+ won't let an app close the Settings page or come back by itself (tested on
         // emulators: 11 returns on its own, 14-16 don't), so say what to do there. The scan starts as
         // soon as the user is back either way.
@@ -139,6 +233,7 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        restoreAsked(savedInstanceState)
         Telemetry.init(application)
         refreshAccess()
         WeeklyCheck.sync(this, Prefs(this).weeklyCheck)
@@ -150,26 +245,9 @@ class MainActivity : ComponentActivity() {
             AppTheme(state.themeMode, state.dynamicColor) {
               Box(Modifier.fillMaxSize()) {
                 Surface(color = MaterialTheme.colorScheme.background) {
-                    // Android 8-10: the classic storage permission gives full access.
-                    val legacyLauncher = rememberLauncherForActivityResult(
+                    val filesLauncher = rememberLauncherForActivityResult(
                         ActivityResultContracts.RequestMultiplePermissions()
-                    ) { grants ->
-                        if (grants.isNotEmpty()) {
-                            val ok = refreshAccess() == StorageAccess.FULL
-                            Telemetry.event("storage_permission_result", "granted" to ok)
-                            if (ok) runPending()
-                        }
-                    }
-                    // Android 11+: photos, videos and audio only.
-                    val mediaLauncher = rememberLauncherForActivityResult(
-                        ActivityResultContracts.RequestMultiplePermissions()
-                    ) { grants ->
-                        if (grants.isNotEmpty()) {
-                            val ok = refreshAccess() != StorageAccess.NONE
-                            Telemetry.event("media_permission_result", "granted" to ok)
-                            if (ok) runPending() else viewModel.showMessage("Cloneout needs access to your photos and videos to look for copies")
-                        }
-                    }
+                    ) { grants -> if (grants.isNotEmpty()) onFilesAnswer() }
                     // Media-only mode: the system's own trash / delete confirmation.
                     val systemCleanLauncher = rememberLauncherForActivityResult(
                         ActivityResultContracts.StartIntentSenderForResult()
@@ -199,21 +277,17 @@ class MainActivity : ComponentActivity() {
                         vm = viewModel,
                         onScan = { tool ->
                             pendingTool = tool
+                            val access = refreshAccess()
+                            Telemetry.event("scan_tap", "for" to pendingName(), "access" to access.name.lowercase())
                             when {
-                                refreshAccess() != StorageAccess.NONE -> runPending()
-                                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> {
+                                access != StorageAccess.NONE -> runPending()
+                                // They said no before: explain, and offer both kinds of access.
+                                StorageAccessCheck.mediaModeSupported && Prefs(this@MainActivity).storageDenied -> {
                                     Telemetry.event("access_explainer_view")
                                     showAccessDialog = true
                                 }
-                                else -> {
-                                    Telemetry.event("storage_permission_request")
-                                    legacyLauncher.launch(
-                                        arrayOf(
-                                            Manifest.permission.READ_EXTERNAL_STORAGE,
-                                            Manifest.permission.WRITE_EXTERNAL_STORAGE
-                                        )
-                                    )
-                                }
+                                // First time: straight to Android's own prompt, then the scan.
+                                else -> askForFiles(filesLauncher)
                             }
                         },
                         pro = ProActions(
@@ -226,15 +300,16 @@ class MainActivity : ComponentActivity() {
                         ),
                         onUpgradeAccess = {
                             Telemetry.event("access_upgrade_tap")
-                            pendingTool = null
-                            // Coming back with full access just refreshes the screen; no surprise scan.
-                            openAllFilesSettings(runAfter = false)
+                            // From Home, coming back just refreshes the screen; no surprise scan. From results or a
+                            // list, the same thing runs again, now over everything.
+                            val s = viewModel.state.value
+                            pendingTool = s.tool
+                            openAllFilesSettings(runAfter = s.phase != Phase.IDLE)
                         }
                     )
 
                     if (showAccessDialog) {
                         AccessExplainerDialog(
-                            mediaAvailable = StorageAccessCheck.mediaModeSupported,
                             onFull = {
                                 Telemetry.event("access_choice", "choice" to "full")
                                 showAccessDialog = false
@@ -243,7 +318,7 @@ class MainActivity : ComponentActivity() {
                             onMedia = {
                                 Telemetry.event("access_choice", "choice" to "media")
                                 showAccessDialog = false
-                                mediaLauncher.launch(StorageAccessCheck.mediaPermissions())
+                                askForFiles(filesLauncher)
                             },
                             onDismiss = {
                                 Telemetry.event("access_choice", "choice" to "dismiss")
@@ -311,8 +386,11 @@ class MainActivity : ComponentActivity() {
         viewModel.refreshHome()
         if (scanAfterSettings) {
             scanAfterSettings = false
-            val granted = access == StorageAccess.FULL
-            Telemetry.event("storage_permission_result", "granted" to granted)
+            val granted = if (settingsForMedia) access != StorageAccess.NONE else access == StorageAccess.FULL
+            Telemetry.event(
+                if (settingsForMedia) "media_permission_result" else "storage_permission_result",
+                "granted" to granted, "for" to if (runAfterSettings) pendingName() else "upgrade", "via" to "settings"
+            )
             if (granted && runAfterSettings) runPending()
         }
     }

@@ -30,41 +30,29 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 
 /**
- * Shown before sending the user to the system's "All files access" page, which otherwise appears
- * with no explanation. On Android 11+ it also offers a photos-and-videos-only mode, so users who
- * don't want to give full access still get something.
+ * Shown when the user turned down Android's photos & videos prompt earlier and taps a scan again: says why
+ * access is needed, and offers both kinds. (The first tap goes straight to Android's own prompt.)
  */
 @Composable
 fun AccessExplainerDialog(
-    mediaAvailable: Boolean,
-    onFull: () -> Unit,
     onMedia: () -> Unit,
+    onFull: () -> Unit,
     onDismiss: () -> Unit
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Rounded.FolderOpen, null) },
-        title = { Text("Let Cloneout look through your files") },
+        icon = { Icon(Icons.Rounded.PhotoLibrary, null) },
+        title = { Text("Cloneout needs to see your files") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Bullet(Icons.Rounded.Search, "Finds copies of any file: photos, videos, documents, downloads and APKs.")
+                Bullet(Icons.Rounded.Search, "It compares them to find copies. \"Photos & videos\" is enough to start.")
                 Bullet(Icons.Rounded.Lock, "Everything is checked on your phone. Nothing is uploaded.")
-                Bullet(Icons.Rounded.RestoreFromTrash, "Cleaned files go to Trash first, so you can undo.")
-                Text(
-                    "On the next screen, turn on \"Allow access to manage all files\" for Cloneout, then come back.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Bullet(Icons.Rounded.RestoreFromTrash, "Nothing is cleaned until you say so.")
+                Bullet(Icons.Rounded.FolderOpen, "\"All files\" also covers documents, downloads and APKs. You turn it on in Android's settings.")
             }
         },
-        confirmButton = { Button(onClick = onFull) { Text("Allow full access") } },
-        dismissButton = {
-            if (mediaAvailable) {
-                TextButton(onClick = onMedia) { Text("Photos & videos only") }
-            } else {
-                TextButton(onClick = onDismiss) { Text("Not now") }
-            }
-        }
+        confirmButton = { Button(onClick = onMedia) { Text("Photos & videos") } },
+        dismissButton = { TextButton(onClick = onFull) { Text("All files") } }
     )
 }
 
@@ -77,11 +65,15 @@ private fun Bullet(icon: ImageVector, text: String) {
     }
 }
 
-/** Home banner in photos-and-videos-only mode: says what's missing and offers full access. */
+/** Photos & videos only: says what is left out and offers full access. */
 @Composable
-fun LimitedAccessBanner(onUpgrade: () -> Unit) {
+fun LimitedAccessBanner(
+    onUpgrade: () -> Unit,
+    modifier: Modifier = Modifier,
+    text: String = "Allow full access to also find duplicate documents, downloads and APKs."
+) {
     Card(
-        Modifier.fillMaxWidth(),
+        modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)
     ) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -89,12 +81,12 @@ fun LimitedAccessBanner(onUpgrade: () -> Unit) {
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    "Photos, videos & audio only",
+                    "Photos & videos only",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onTertiaryContainer
                 )
                 Text(
-                    "Allow full access to also find duplicate documents, downloads and APKs.",
+                    text,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onTertiaryContainer
                 )

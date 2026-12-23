@@ -18,6 +18,9 @@
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <!-- Android 14+: lets the app tell "Select photos" apart from "Allow all". Without it a few picked
+         photos would look like the whole library, and the scan would wrongly say "nothing to clean". -->
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
 
     <!-- Android 13+: the weekly "new duplicates" notification (asked once, after the first clean). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />

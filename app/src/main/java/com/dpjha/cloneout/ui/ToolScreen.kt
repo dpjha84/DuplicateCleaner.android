@@ -23,10 +23,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.DeleteForever
-import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
@@ -54,9 +51,9 @@ import coil.ImageLoader
 import com.dpjha.cloneout.MainViewModel
 import com.dpjha.cloneout.QuickPick
 import com.dpjha.cloneout.UiState
-import com.dpjha.cloneout.data.CleanMode
 import com.dpjha.cloneout.data.FileKind
 import com.dpjha.cloneout.data.MediaFile
+import com.dpjha.cloneout.data.StorageAccess
 import com.dpjha.cloneout.data.Tool
 import com.dpjha.cloneout.data.WaCategory
 import com.dpjha.cloneout.data.isWaSent
@@ -69,7 +66,13 @@ private val LARGE_SIZES = listOf(50L shl 20 to "50 MB+", 100L shl 20 to "100 MB+
 
 /** Large files and WhatsApp media: a plain list of files, nothing selected until the user picks. */
 @Composable
-fun ToolScreen(state: UiState, vm: MainViewModel, imageLoader: ImageLoader, pro: ProActions) {
+fun ToolScreen(
+    state: UiState,
+    vm: MainViewModel,
+    imageLoader: ImageLoader,
+    pro: ProActions,
+    onUpgradeAccess: () -> Unit = {}
+) {
     val tool = state.tool ?: return
     var confirming by remember { mutableStateOf(false) }
     var previewPath by remember { mutableStateOf<String?>(null) }
@@ -78,6 +81,12 @@ fun ToolScreen(state: UiState, vm: MainViewModel, imageLoader: ImageLoader, pro:
         state.toolVisible
     }
     val summary = remember(visible, state.toolSelected) { state.toolSummary(visible) }
+    // Photos & videos only: say what this list leaves out (screenshots are photos, so nothing is missing).
+    val limitedText = if (state.access != StorageAccess.MEDIA) null else when (tool) {
+        Tool.LARGE -> "Allow full access to also list large documents, downloads and other files."
+        Tool.WHATSAPP -> "Allow full access to also check WhatsApp documents, voice notes and files you sent."
+        Tool.SCREENSHOTS -> null
+    }
     val title = when (tool) {
         Tool.LARGE -> "Large files"
         Tool.WHATSAPP -> "WhatsApp"
@@ -126,11 +135,14 @@ fun ToolScreen(state: UiState, vm: MainViewModel, imageLoader: ImageLoader, pro:
             }
 
             state.toolFiles.isEmpty() -> {
+                if (limitedText != null) {
+                    LimitedAccessBanner(onUpgradeAccess, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), limitedText)
+                }
                 EmptyState(
                     icon = Icons.Rounded.Search,
                     title = when (tool) {
-                        Tool.LARGE -> "No large files"
-                        Tool.WHATSAPP -> "No WhatsApp media found"
+                        Tool.LARGE -> if (limitedText != null) "No large photos or videos" else "No large files"
+                        Tool.WHATSAPP -> if (limitedText != null) "No WhatsApp photos or videos" else "No WhatsApp media found"
                         Tool.SCREENSHOTS -> "No screenshots"
                     },
                     subtitle = when (tool) {
@@ -180,7 +192,9 @@ fun ToolScreen(state: UiState, vm: MainViewModel, imageLoader: ImageLoader, pro:
                     if (tool == Tool.WHATSAPP) {
                         item(key = "wa-note") {
                             Text(
-                                "Chats stay. Cleaned photos and videos show as missing inside WhatsApp, and Trash can bring them back.",
+                                "Chats stay. Cleaned photos and videos show as missing inside WhatsApp, and " +
+                                    (if (state.access == StorageAccess.MEDIA) "your phone's trash" else "Trash") +
+                                    " can bring them back.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -222,6 +236,9 @@ fun ToolScreen(state: UiState, vm: MainViewModel, imageLoader: ImageLoader, pro:
                             )
                         }
                     }
+                    if (limitedText != null) {
+                        item(key = "limited") { LimitedAccessBanner(onUpgradeAccess, text = limitedText) }
+                    }
                 }
                 // Always asks: these aren't duplicates, often the only copy.
                 BottomBar(state, summary) {
@@ -257,36 +274,10 @@ fun ToolScreen(state: UiState, vm: MainViewModel, imageLoader: ImageLoader, pro:
 
     // Confirm
     if (confirming) {
-        val toTrash = state.cleanMode == CleanMode.TRASH
-        AlertDialog(
-            onDismissRequest = { confirming = false },
-            icon = { Icon(if (toTrash) Icons.Rounded.DeleteSweep else Icons.Rounded.DeleteForever, null) },
-            title = { Text(if (toTrash) "Move ${summary.count} files to Trash?" else "Delete ${summary.count} files?") },
-            text = {
-                Column {
-                    Text(
-                        formatSize(summary.bytes) + if (toTrash) {
-                            " · you can review and restore them from Trash."
-                        } else {
-                            " · this can't be undone."
-                        }
-                    )
-                    if (tool != Tool.WHATSAPP) {
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            "These are not duplicates: once they're gone there is no other copy. Check they're files you don't need.",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { confirming = false; vm.cleanSelected() }) {
-                    Text(if (toTrash) "Move to Trash" else "Delete")
-                }
-            },
-            dismissButton = { TextButton(onClick = { confirming = false }) { Text("Cancel") } }
+        CleanConfirmDialog(
+            state, summary,
+            onConfirm = { confirming = false; vm.cleanSelected() },
+            onDismiss = { confirming = false }
         )
     }
 }

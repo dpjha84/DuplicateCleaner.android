@@ -17,8 +17,8 @@ import kotlinx.coroutines.withContext
 /**
  * How much of shared storage the app can see.
  *  - FULL: every file ("All files access" on Android 11+, classic storage permission below).
- *  - MEDIA: photos, videos and audio only, through the media permissions (Android 11+ only). Used when
- *    the user doesn't want to give All files access, so they still get something useful.
+ *  - MEDIA: photos and videos only, through Android's normal permission prompt (Android 11+). What new users
+ *    are asked for first; All files access is offered later, where it adds something.
  *  - NONE: nothing yet.
  */
 enum class StorageAccess { NONE, MEDIA, FULL }
@@ -42,19 +42,27 @@ object StorageAccessCheck {
     /** Media-only mode exists on Android 11+ (below that, the classic permission already gives everything). */
     val mediaModeSupported: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
 
-    /** The runtime permissions behind media-only mode. */
-    fun mediaPermissions(): Array<String> =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            arrayOf(
-                Manifest.permission.READ_MEDIA_IMAGES,
-                Manifest.permission.READ_MEDIA_VIDEO,
-                Manifest.permission.READ_MEDIA_AUDIO
-            )
-        } else {
-            arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
-        }
+    /**
+     * The runtime permissions behind media-only mode: one Android prompt. Audio is left out on 13+, where it
+     * would be a second prompt in front of the first scan (music needs All files access there).
+     */
+    fun mediaPermissions(): Array<String> = when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> arrayOf(
+            Manifest.permission.READ_MEDIA_IMAGES,
+            Manifest.permission.READ_MEDIA_VIDEO,
+            Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+        )
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> arrayOf(
+            Manifest.permission.READ_MEDIA_IMAGES,
+            Manifest.permission.READ_MEDIA_VIDEO
+        )
+        else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+    }
 
-    /** Photos or videos readable in full (a "selected photos only" grant on Android 14 does not count). */
+    /**
+     * Photos or videos readable in full. "Select photos" on Android 14+ does not count: comparing a handful of
+     * hand-picked photos would only report "nothing to clean".
+     */
     private fun hasMedia(context: Context): Boolean {
         if (!mediaModeSupported) return false
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -63,6 +71,11 @@ object StorageAccessCheck {
             granted(context, Manifest.permission.READ_EXTERNAL_STORAGE)
         }
     }
+
+    /** Android 14+: the user picked "Select photos" instead of allowing all of them. */
+    fun onlySelectedPhotos(context: Context): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && !hasMedia(context) &&
+            granted(context, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
 
     private fun granted(context: Context, permission: String) =
         ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED

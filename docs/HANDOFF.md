@@ -2,6 +2,13 @@
 
 Read CLAUDE.md first (rules: commit format, CI, UI tests, owner preferences).
 
+## 1.5.0 (on branch `claude/1-5-first-scan-and-buying-1cd090`, not merged or published)
+- Scope agreed with the owner: faster first scan (photos & videos first), buying that survives a slow store, "clean what
+  fits free", tracking. Nothing else until the installs campaign (after 15 Jan 2027) and the decision at the end of February.
+- Details: README "First scan and buying (1.5.0)"; events and the 50% target: docs/RETENTION_ANALYTICS.md.
+- Before publishing: PERMISSION paragraph and release notes in docs/store/LISTING.md, and re-read the two permission
+  declarations in Play Console (photos & videos is now asked first).
+
 ## State
 - 1.4.0 published on Play (build #51). `main` == `1.4` (fast-forwarded). Next work: new branch from `main`.
 - 1.4.0 shipped: WhatsApp-first Home with storage meter, WhatsApp extra copies preselected + quick picks

@@ -20,6 +20,29 @@ Limits: Analytics only counts users who accepted the consent form (EEA/UK) and k
 "Share anonymous usage data" on, and debug builds send nothing. **Play Console is the complete count**
 (see 4); use Firebase for the "why".
 
+### First open to first scan (from 1.5.0)
+| Event | Params | Meaning |
+|---|---|---|
+| `first_open` | (Firebase) | New install |
+| `scan_tap` | `for`, `access` | Tapped a scan or a list, before any permission question |
+| `media_permission_request` / `_result` | `for`, `granted`, `partial`, `via` | Android's photos & videos prompt. `partial` = "Select photos". `via=settings` = came back from the app's settings page |
+| `storage_permission_request` / `_result` | `for`, `granted` | All files access (11+) or the classic storage prompt (8–10). `for=upgrade` = from Home's banner |
+| `access_explainer_view`, `access_choice` | `choice` | Our explainer. From 1.5.0 only after an earlier no |
+| `app_settings_open` | `for` | Android no longer shows the prompt, so we opened the app's settings page |
+| `first_scan` | `what`, `access` | Once per new install: the first duplicate scan or list. Not sent for people who updated |
+
+`for` / `what`: `scan` or `duplicates`, `whatsapp`, `screenshots`, `large`.
+**The 1.5.0 target:** `first_scan` users / `first_open` users ≥ 50%, app version 1.5.0 only.
+Funnel: `first_open` → `scan_tap` → `media_permission_result` (granted = 1) → `first_scan` → `clean_complete`.
+Don't compare `access_explainer_view` with older versions: it used to come before every first scan.
+
+### Buying (from 1.5.0)
+`from` (`results`, `similar`, `whatsapp`, `screenshots`, `large`, `settings`) is on `paywall_view`, `paywall_dismiss`,
+`paywall_clean_free`, `purchase_blocked`, `purchase_wait_failed`, `begin_checkout`, `purchase_cancel`, `purchase_pending`,
+`purchase_error` and `purchase`. `begin_checkout` has `waited` = 1 when the store was not ready at the tap and checkout
+followed by itself. `clean_start` has `free_portion` = 1 for "clean what fits free".
+Register `from`, `for` and `what` as event-scoped custom dimensions to use them in reports.
+
 ## 2. One-time setup in the console (5 minutes)
 Firebase console → Analytics opens Google Analytics (GA4) for the project.
 1. **Register the user properties**: GA4 → Admin → Custom definitions → Create custom dimension →
@@ -38,7 +61,7 @@ Firebase console → Analytics opens Google Analytics (GA4) for the project.
     a new scan is)
   - Granularity: Weekly (daily is too noisy at this volume)
   - Breakdown: `access`, then `weekly_check`, then `cleans`
-- **Funnel exploration** (first-week funnel): `first_open` → `access_explainer_view` → `access_choice`
+- **Funnel exploration** (first-week funnel): `first_open` → `scan_tap` → `media_permission_result`
   → `scan_complete` → `clean_complete` → `notification_open`. The biggest drop is where to work next.
 
 ## 4. Play Console (the complete numbers)

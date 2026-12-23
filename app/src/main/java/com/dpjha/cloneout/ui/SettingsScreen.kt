@@ -259,7 +259,7 @@ private fun PlanCard(state: UiState, pro: ProActions) {
                 Column(Modifier.weight(1f)) {
                     Text("Free plan", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "${formatSize(state.freeRemaining)} of ${formatSize(state.freeTotal)} left",
+                        "${formatSize(state.freeRemaining)} of ${formatSize(state.freeTotal)} free cleanup left. One-time, not monthly.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

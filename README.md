@@ -51,14 +51,18 @@ phone. The app must stay open during a scan; there is no background service yet.
   Permission declaration text: `docs/ALL_FILES_ACCESS_DECLARATION.md`. Future features: `ROADMAP.md`.
 
 ## Permissions
-- Android 11+: **All files access** (`MANAGE_EXTERNAL_STORAGE`), granted by the user in Settings. A short
-  explainer (`ui/AccessUi.kt`) is shown first.
-- Android 11+ fallback, **"Photos & videos only"**: `READ_MEDIA_IMAGES/VIDEO/AUDIO` (13+) or
-  `READ_EXTERNAL_STORAGE` (11–12). Files are listed through MediaStore (`data/MediaAccess.kt`) and cleaned
+- Android 11+, asked first (since 1.5.0): **"Photos & videos only"** through Android's normal prompt,
+  `READ_MEDIA_IMAGES/VIDEO` (13+) or `READ_EXTERNAL_STORAGE` (11–12, which also covers audio). "Select photos" (14+)
+  does not count as access: the app asks for "Allow all" instead of reporting on a few picked photos. Files are listed through MediaStore (`data/MediaAccess.kt`) and cleaned
   through Android's own trash / delete confirmation (kept 30 days by the system), not the app's Trash.
   Needs the Play declaration in `docs/PHOTO_VIDEO_PERMISSION_DECLARATION.md`. The allowance marker can't
   be written in this mode, so the allowance relies on app data and Auto Backup only.
-- Android 8–10: `READ/WRITE_EXTERNAL_STORAGE`.
+- Android 11+, offered later: **All files access** (`MANAGE_EXTERNAL_STORAGE`), granted by the user in Settings, from
+  the "Photos & videos only" banner on Home, after the results, and on the lists that leave something out. After a
+  no to the first prompt, the next tap shows a short explainer (`ui/AccessUi.kt`) with both choices.
+- What photos & videos mode leaves out: documents, downloads, APKs, music (13+), and in WhatsApp its documents,
+  voice notes and "Sent" copies. There is no in-app Undo: restore from the phone's trash.
+- Android 8–10: `READ/WRITE_EXTERNAL_STORAGE`, which gives everything.
 - Android 13+: `POST_NOTIFICATIONS`, asked once after the first clean, for the weekly check.
 
 ## Similar photos and fewer taps (1.3.0)
@@ -91,7 +95,8 @@ phone. The app must stay open during a scan; there is no background service yet.
 > a MediaStore-only scan (media files, no special permission).
 
 ## Build locally
-Open in Android Studio (JDK 17) and run. CI installs Gradle 8.7 itself; no wrapper is committed.
+Open in Android Studio (JDK 17) and run, or use any Gradle 8.11+ with `ANDROID_HOME` set:
+`gradle assembleDebug`. CI installs Gradle itself; no wrapper is committed.
 
 ## CI: APK and AAB (`.github/workflows/build.yml`)
 Runs on every push to `main`, on `v*` tags, on PRs, and manually.
@@ -172,6 +177,17 @@ Repositioned around what built-in cleaners do badly: WhatsApp junk, duplicate ph
   a Play link, through the system share sheet.
 - Events: `quick_pick` (pick, on, tool), `share_tap` (mb), `tool_scan_complete` gains `dupes`,
   `settings_change` setting `low_storage_alert`, `notification_open` open = `home` (low storage alert).
+
+## First scan and buying (1.5.0)
+- **First scan**: tap → Android's prompt → scan. See Permissions above.
+- **Buying** (`billing/BillingManager.kt`): opening the Pro screen reconnects and reloads the price. A Buy or Retry tap
+  while the store isn't ready waits up to 15 s and then opens checkout by itself, unless the Pro screen was
+  closed. Only one checkout can open at a time. Play's calls sit behind `billing/StoreClient.kt`, so tests use a fake.
+- **Messages** from the store and ads show inside the Pro screen while it is open, otherwise in the snackbar.
+- **Over the allowance** the button still says "Clean up"; the Pro screen offers "Clean all X with Pro · price" and
+  "Clean Y free" (biggest files that fit, cleaned in one tap with Undo). Deleting for good and removing every copy
+  still ask, and so does Android in photos & videos mode. Similar photos stay Pro-only ("Unlock").
+- Events are listed in `docs/RETENTION_ANALYTICS.md`.
 
 ## Free allowance and reinstalls
 The used/bonus counters are kept in app preferences, in Android Auto Backup (restored on reinstall or a new

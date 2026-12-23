@@ -182,7 +182,8 @@ fun HomeScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit, onUpg
                     SectionTitle("Duplicate scan settings")
                     Text(
                         when {
-                            state.scanKinds.size == FileKind.entries.size -> "All file types"
+                            state.scanKinds.size == FileKind.entries.size ->
+                                if (state.access == StorageAccess.MEDIA) "Photos and videos" else "All file types"
                             state.scanKinds.isEmpty() -> "Nothing selected"
                             else -> FileKind.entries.filter { it in state.scanKinds }.joinToString(", ") { it.label }
                         } + if (FileKind.IMAGE in state.scanKinds && state.scanSimilar) " · similar photos" else "",

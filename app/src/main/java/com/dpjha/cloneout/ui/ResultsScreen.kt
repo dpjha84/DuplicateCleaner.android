@@ -31,7 +31,6 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Folder
@@ -43,7 +42,6 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Update
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -80,10 +78,10 @@ import com.dpjha.cloneout.KeepRule
 import com.dpjha.cloneout.MainViewModel
 import com.dpjha.cloneout.ResultsTab
 import com.dpjha.cloneout.UiState
-import com.dpjha.cloneout.data.CleanMode
 import com.dpjha.cloneout.data.DuplicateGroup
 import com.dpjha.cloneout.data.FileKind
 import com.dpjha.cloneout.data.MediaFile
+import com.dpjha.cloneout.data.StorageAccess
 import com.dpjha.cloneout.folderStats
 import com.dpjha.cloneout.formatSize
 
@@ -92,7 +90,8 @@ fun ResultsScreen(
     state: UiState,
     vm: MainViewModel,
     imageLoader: ImageLoader,
-    pro: ProActions
+    pro: ProActions,
+    onUpgradeAccess: () -> Unit = {}
 ) {
     var confirming by remember { mutableStateOf(false) }
     var showSheet by remember { mutableStateOf(false) }
@@ -129,10 +128,15 @@ fun ResultsScreen(
     if (nothingAtAll) {
         Column(Modifier.fillMaxSize()) {
             TopRow(onBack = vm::leaveResults, onTune = null)
+            val limited = state.access == StorageAccess.MEDIA
+            if (limited) {
+                LimitedAccessBanner(onUpgradeAccess, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            }
             EmptyState(
                 icon = Icons.Rounded.AutoAwesome,
                 title = "Nothing to clean",
-                subtitle = "No duplicates here. Your storage is tidy.",
+                subtitle = if (limited) "No duplicate photos or videos." else "No duplicates here. Your storage is tidy.",
+                modifier = Modifier.weight(1f),
                 actionLabel = "Back to Home",
                 onAction = vm::leaveResults
             )
@@ -181,6 +185,10 @@ fun ResultsScreen(
                 items(visible, key = { it.files.first().path }) { group ->
                     GroupCard(group, state, imageLoader, vm) { previewPath = it.path }
                 }
+            }
+            // After the results, not before: they came for these, and the rest is an extra.
+            if (state.access == StorageAccess.MEDIA && !similarTab) {
+                item(key = "limited") { LimitedAccessBanner(onUpgradeAccess) }
             }
         }
 
@@ -246,47 +254,10 @@ fun ResultsScreen(
 
     // Confirm
     if (confirming) {
-        val toTrash = state.cleanMode == CleanMode.TRASH
-        AlertDialog(
-            onDismissRequest = { confirming = false },
-            icon = { Icon(if (toTrash) Icons.Rounded.DeleteSweep else Icons.Rounded.DeleteForever, null) },
-            title = {
-                Text(if (toTrash) "Move ${summary.count} files to Trash?" else "Delete ${summary.count} files?")
-            },
-            text = {
-                Column {
-                    Text(
-                        formatSize(summary.bytes) + if (toTrash) {
-                            " · you can undo, or restore them from Trash later."
-                        } else {
-                            " · this can't be undone."
-                        }
-                    )
-                    if (!state.isPro) {
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            "Uses ${formatSize(summary.bytes)} of your ${formatSize(state.freeRemaining)} free cleanup.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    if (summary.fullyRemovedGroups > 0) {
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            if (summary.fullyRemovedGroups == 1) "1 group will lose every copy."
-                            else "${summary.fullyRemovedGroups} groups will lose every copy.",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { confirming = false; vm.cleanSelected() }) {
-                    Text(if (toTrash) "Move to Trash" else "Delete")
-                }
-            },
-            dismissButton = { TextButton(onClick = { confirming = false }) { Text("Cancel") } }
+        CleanConfirmDialog(
+            state, summary,
+            onConfirm = { confirming = false; vm.cleanSelected() },
+            onDismiss = { confirming = false }
         )
     }
 
@@ -552,6 +523,14 @@ internal fun BottomBar(
     Surface(tonalElevation = 3.dp, shadowElevation = 8.dp) {
         Column {
             if (!state.isPro && state.adsAllowed) BannerAd(Modifier.fillMaxWidth())
+            if (state.freeCleanLeftovers && !fits && !state.similarLocked) {
+                Text(
+                    "Pro would clean the other ${formatSize(summary.bytes)} too.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp)
+                )
+            }
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -574,9 +553,11 @@ internal fun BottomBar(
                     enabled = summary.count > 0,
                     modifier = Modifier.height(48.dp)
                 ) {
-                    Icon(if (fits) Icons.Rounded.DeleteSweep else Icons.Rounded.Lock, null, Modifier.size(20.dp))
+                    // Over the free allowance it is still "Clean up": the Pro screen offers what fits free.
+                    val locked = state.similarLocked
+                    Icon(if (locked) Icons.Rounded.Lock else Icons.Rounded.DeleteSweep, null, Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(if (fits) "Clean up" else "Unlock")
+                    Text(if (locked) "Unlock" else "Clean up")
                 }
             }
         }

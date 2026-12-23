@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -16,19 +17,26 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import com.dpjha.cloneout.BuildConfig
+import com.dpjha.cloneout.SelectionSummary
 import com.dpjha.cloneout.UiState
 import com.dpjha.cloneout.billing.Entitlements
 import com.dpjha.cloneout.formatSize
@@ -61,9 +69,15 @@ fun BannerAd(modifier: Modifier = Modifier) {
     )
 }
 
-/** Shown only when the selection is larger than the free allowance. Honest, one-time price. */
+/**
+ * The Pro screen. Over the free allowance it offers two choices: clean what fits free, or clean all of it
+ * with Pro. Opened from elsewhere (Settings, the "free cleanup left" chip) it just offers Pro.
+ */
 @Composable
-fun PaywallDialog(state: UiState, selectedBytes: Long, actions: ProActions) {
+fun PaywallDialog(state: UiState, selected: SelectionSummary?, actions: ProActions) {
+    val bytes = selected?.bytes ?: 0L
+    val over = bytes > 0 && !state.fits(bytes)
+    val free = remember(selected, state.freeRemaining) { if (over) state.freeSummary() else null }
     Dialog(onDismissRequest = actions.closePaywall) {
         androidx.compose.material3.Card(Modifier.fillMaxWidth().padding(8.dp), shape = MaterialTheme.shapes.extraLarge) {
             Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -72,39 +86,69 @@ fun PaywallDialog(state: UiState, selectedBytes: Long, actions: ProActions) {
                         Icon(Icons.Rounded.WorkspacePremium, null, tint = Color.White, modifier = Modifier.size(36.dp))
                         Spacer(Modifier.height(10.dp))
                         Text(
-                            if (selectedBytes > 0) "Free up ${formatSize(selectedBytes)}" else "Go Pro",
+                            if (over) "Free up ${formatSize(bytes)}" else "Go Pro",
                             style = MaterialTheme.typography.headlineSmall,
                             color = Color.White
                         )
                         Text(
-                            if (state.similarLocked) "Cleaning similar photos is a Pro feature"
-                            else "${formatSize(state.freeRemaining)} of free cleanup left",
+                            when {
+                                state.similarLocked -> "Cleaning similar photos is a Pro feature"
+                                state.freeRemaining <= 0 -> "Your one-time free cleanup is used up"
+                                else -> "${formatSize(state.freeRemaining)} of your one-time free cleanup left"
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             color = Color.White.copy(alpha = 0.85f)
                         )
                     }
                 }
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Always tappable: if the store isn't ready, the tap connects and then opens checkout.
+                    Button(
+                        onClick = actions.buy,
+                        enabled = !state.buyWaiting,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)
+                    ) {
+                        Text(
+                            when {
+                                state.buyWaiting -> "Connecting to Google Play…"
+                                state.proPrice != null && over -> "Clean all ${formatSize(bytes)} with Pro · ${state.proPrice}"
+                                state.proPrice != null -> "Unlock Pro · ${state.proPrice}"
+                                state.storeUnavailable -> "Store unavailable · Retry"
+                                else -> "Loading price…"
+                            },
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                    if (free != null && free.count > 0) {
+                        FilledTonalButton(
+                            onClick = actions.cleanFree,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)
+                        ) {
+                            Text(
+                                "Clean ${formatSize(free.bytes)} free · " + if (free.count == 1) "1 file" else "${free.count} files",
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                    // Store and ad messages: the snackbar would be hidden behind this dialog.
+                    state.paywallNotice?.let { notice ->
+                        Text(
+                            notice,
+                            style = MaterialTheme.typography.bodyMedium,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                                .semantics { liveRegion = LiveRegionMode.Polite }
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
                     Perk("Clean similar photos")
                     Perk("Unlimited cleanup")
                     Perk("No ads")
                     Perk("One payment, no subscription")
-                    Perk("Restore on any device")
+                    Perk("Works on any phone with your Google account")
                     Spacer(Modifier.height(4.dp))
-                    // Stays tappable when the store can't be reached: a tap retries and explains why.
-                    Button(
-                        onClick = actions.buy,
-                        enabled = state.proPrice != null || state.storeUnavailable,
-                        modifier = Modifier.fillMaxWidth().height(50.dp)
-                    ) {
-                        Text(
-                            when {
-                                state.proPrice != null -> "Unlock Pro · ${state.proPrice}"
-                                state.storeUnavailable -> "Store unavailable · Retry"
-                                else -> "Loading price…"
-                            }
-                        )
-                    }
                     // Ads and the free allowance only apply to exact duplicates.
                     if (!state.similarLocked) OutlinedButton(
                         onClick = actions.watchAd,
@@ -126,13 +170,8 @@ fun PaywallDialog(state: UiState, selectedBytes: Long, actions: ProActions) {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.fillMaxWidth(),
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        textAlign = TextAlign.Center
                     )
-                    if (!state.similarLocked && state.freeRemaining > 0 && selectedBytes > 0) {
-                        TextButton(onClick = actions.cleanFree, modifier = Modifier.fillMaxWidth()) {
-                            Text("Clean only what fits free (${formatSize(state.freeRemaining)})")
-                        }
-                    }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         TextButton(onClick = actions.restore) { Text("Restore purchase", maxLines = 1) }
                         TextButton(onClick = actions.closePaywall) { Text("Not now", maxLines = 1, softWrap = false) }

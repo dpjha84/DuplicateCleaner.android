@@ -103,8 +103,8 @@ fun MainScreen(
                 Tab.HOME -> when (state.phase) {
                     Phase.IDLE -> HomeScreen(state, vm, onScan, onUpgradeAccess)
                     Phase.SCANNING -> ScanningScreen(state, vm)
-                    Phase.RESULTS -> ResultsScreen(state, vm, imageLoader, pro)
-                    Phase.TOOL -> ToolScreen(state, vm, imageLoader, pro)
+                    Phase.RESULTS -> ResultsScreen(state, vm, imageLoader, pro, onUpgradeAccess)
+                    Phase.TOOL -> ToolScreen(state, vm, imageLoader, pro, onUpgradeAccess)
                 }
                 Tab.TRASH -> TrashScreen(state, vm, imageLoader)
                 Tab.SETTINGS -> SettingsScreen(state, vm, pro)
@@ -113,7 +113,18 @@ fun MainScreen(
     }
     }
 
+    if (state.confirmFreeClean) {
+        CleanConfirmDialog(
+            state, remember(state.selected, state.toolSelected, state.freeRemaining) { state.freeSummary() },
+            onConfirm = { vm.answerFreeClean(true) },
+            onDismiss = { vm.answerFreeClean(false) }
+        )
+    }
+
     if (state.showPaywall) {
-        PaywallDialog(state, if (state.tab == Tab.SETTINGS) 0L else state.activeSummary().bytes, pro)
+        val selected = remember(state.tab, state.groups, state.selected, state.similarSelected, state.toolFiles, state.toolSelected) {
+            if (state.tab == Tab.SETTINGS) null else state.activeSummary()
+        }
+        PaywallDialog(state, selected, pro)
     }
 }

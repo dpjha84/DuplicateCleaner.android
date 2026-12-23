@@ -62,6 +62,19 @@ class Prefs(context: Context) {
         get() = p.getInt(KEY_CLEAN_COUNT, 0)
         set(v) = p.edit().putInt(KEY_CLEAN_COUNT, v).apply()
 
+    /** The first scan of this install has happened (its event is sent once). */
+    var firstScanLogged: Boolean
+        get() = p.getBoolean(KEY_FIRST_SCAN, false)
+        set(v) = p.edit().putBoolean(KEY_FIRST_SCAN, v).apply()
+
+    /**
+     * The user turned down the photos & videos (or storage) prompt at least once. Android stops showing it
+     * after a second no, so the next step has to be explained instead.
+     */
+    var storageDenied: Boolean
+        get() = p.getBoolean(KEY_STORAGE_DENIED, false)
+        set(v) = p.edit().putBoolean(KEY_STORAGE_DENIED, v).apply()
+
     /** Records space that was really freed (permanent deletes and emptied trash). */
     fun addFreed(bytes: Long, files: Int) {
         lifetimeFreedBytes += bytes
@@ -103,6 +116,8 @@ class Prefs(context: Context) {
         set(v) = p.edit().putInt(KEY_REVIEW_COUNT, v).apply()
 
     private companion object {
+        const val KEY_FIRST_SCAN = "first_scan_logged"
+        const val KEY_STORAGE_DENIED = "storage_denied"
         const val KEY_CLEAN_COUNT = "clean_count"
         const val KEY_LOW_ALERT = "low_storage_alert"
         const val KEY_LOW_ALERT_AT = "low_storage_alert_at"

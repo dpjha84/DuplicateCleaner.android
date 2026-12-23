@@ -25,5 +25,9 @@ Play Console → App content → Photo and video permissions.
 > trash / delete confirmation dialog, and trashed items stay restorable for 30 days.
 
 ## Note for the All files access declaration
+**Since 1.5.0 photos & videos is asked first** and All files access is offered later, for documents, downloads, APKs
+and all of WhatsApp's folders. `READ_MEDIA_VISUAL_USER_SELECTED` was added only to recognise "Select photos". Check
+that the answers in Play Console still describe the app before 1.5.0 goes out. The text below is from 1.3.0.
+
 Unchanged. All files access stays the main mode (it also covers documents, downloads and APKs);
 the media permissions are only the fallback for users who decline it.

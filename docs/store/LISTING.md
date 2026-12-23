@@ -80,6 +80,21 @@ Caption style: big white text on the brand indigo-violet gradient above the phon
 - Videos in preview now have a Play button and seek bar
 - Share how much space you freed
 
+## 1.5.0 release notes (What's new, 500 max): use when 1.5.0 goes out, not before
+- Start faster: allow photos and videos, and the scan begins. Full access is optional and can wait
+- Over your free cleanup? Clean what fits in one tap, or everything with Pro
+- Buying Pro is more reliable when Google Play is slow to connect
+- Clearer messages on the Pro screen
+
+**Change in the full description together with 1.5.0** (the app now asks for photos and videos first, and that mode
+no longer includes music on Android 13+). Replace the PERMISSION paragraph with:
+> Cloneout starts with access to your photos and videos. To also check documents, downloads, music and everything WhatsApp saves, turn on "All files access" whenever you like.
+
+**Hindi release notes (1.5.0):** have a native speaker read them once.
+- जल्दी शुरू करें: फ़ोटो और वीडियो की अनुमति दें, और स्कैन शुरू। पूरी अनुमति ज़रूरी नहीं, बाद में भी दे सकते हैं
+- फ़्री सफ़ाई से ज़्यादा चुना है? जितना फ़्री में हो सके एक टैप में साफ़ करें, या Pro से सब कुछ
+- Google Play धीरे जुड़े तब भी Pro ख़रीदना आसान
+
 ### Hindi (hi-IN) listing
 Play Console → Store presence → Main store listing → Manage translations → Add Hindi.
 Have a native speaker read it once before publishing. App name stays in English.

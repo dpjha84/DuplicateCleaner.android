@@ -1,0 +1,98 @@
+package com.dpjha.cloneout.ui
+
+import android.graphics.Bitmap
+import android.os.Build
+import android.os.Environment
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.dpjha.cloneout.MainActivity
+import com.dpjha.cloneout.data.StorageAccess
+import com.dpjha.cloneout.data.StorageAccessCheck
+import org.junit.After
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import kotlin.random.Random
+
+/**
+ * A new user's first scan on Android 11+: "Find duplicates" goes straight to Android's photos & videos prompt,
+ * and Allow starts the scan. Saying no first is not a dead end.
+ *
+ * Needs a fresh install (taking access away again would kill the app and the test), so CI runs it on its own
+ * first; in the full run it is skipped when another test already got All files access.
+ */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+class FirstScanTest {
+    @get:Rule val rule = createEmptyComposeRule()
+
+    private val instr = InstrumentationRegistry.getInstrumentation()
+    private val dir = File(Environment.getExternalStorageDirectory(), "Pictures/CloneoutFirst")
+    private var scenario: ActivityScenario<MainActivity>? = null
+
+    @Before
+    fun setUp() {
+        assumeTrue("needs a fresh install", StorageAccessCheck.current(instr.targetContext) == StorageAccess.NONE)
+        val rnd = Random(11)
+        val bmp = Bitmap.createBitmap(320, 240, Bitmap.Config.ARGB_8888)
+        for (y in 0 until 240) for (x in 0 until 320) bmp.setPixel(x, y, (0xFF shl 24) or rnd.nextInt(0xFFFFFF))
+        val png = java.io.ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        listOf("One", "Two").forEach { File(dir, "$it/E2E_first.png").apply { parentFile!!.mkdirs(); writeBytes(png) } }
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+    }
+
+    @After
+    fun tearDown() {
+        scenario?.close()
+        dir.deleteRecursively()
+    }
+
+    /** Presses a button of Android's permission prompt, by its resource name. */
+    private fun pressPrompt(vararg ids: String) {
+        val end = System.currentTimeMillis() + 15_000
+        while (System.currentTimeMillis() < end) {
+            val window = instr.uiAutomation.rootInActiveWindow
+            for (id in ids) {
+                val node = window?.findAccessibilityNodeInfosByViewId("com.android.permissioncontroller:id/$id")?.firstOrNull()
+                if (node != null && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return
+            }
+            Thread.sleep(100)
+        }
+        error("Android's permission prompt didn't show ${ids.toList()}")
+    }
+
+    @Test
+    fun firstTapAsksAndroid_noIsNotADeadEnd_allowStartsTheScan() {
+        rule.waitUntilAtLeastOneExists(SCAN_BUTTON, 20_000)
+        rule.onNode(SCAN_BUTTON).performClick()
+        // No dialog of ours in between: Android's prompt is the first thing they see.
+        pressPrompt("permission_deny_button")
+        rule.waitUntilAtLeastOneExists(hasText("needs your photos and videos", substring = true), 10_000)
+
+        // Second try explains, and offers the same prompt again.
+        rule.onNode(SCAN_BUTTON).performClick()
+        rule.onNodeWithText("All files").assertExists()
+        rule.onNodeWithText("Photos & videos").performClick()
+        if (Build.VERSION.SDK_INT >= 34) pressPrompt("permission_allow_all_button") else pressPrompt("permission_allow_button")
+
+        rule.waitUntilAtLeastOneExists(hasContentDescription("E2E_first.png"), 120_000)
+        // What this mode leaves out is offered now, after the results.
+        val banner = hasText("Photos & videos only")
+        rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(banner)
+        rule.onNode(banner).assertExists()
+    }
+}

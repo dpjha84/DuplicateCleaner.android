@@ -1,6 +1,7 @@
 package com.dpjha.cloneout
 
 import android.app.Activity
+import androidx.activity.ComponentActivity
 import android.app.Application
 import android.content.IntentSender
 import android.media.MediaScannerConnection
@@ -54,6 +55,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -90,6 +93,9 @@ enum class QuickPick { DUPLICATES, OLD, SENT }
 
 /** Sizes shown on the Home cards; null while (or until) they are counted. */
 data class HomeCounts(val waBytes: Long, val waFiles: Int, val shotsBytes: Long, val shotsCount: Int)
+
+/** Android accepts only so many files in one trash / delete request; the rest stay selected. */
+const val SYSTEM_CLEAN_MAX = 2000
 
 /** Optional button on a snackbar message. */
 enum class SnackAction { VIEW_TRASH, UNDO }
@@ -185,6 +191,14 @@ data class UiState(
     /** Ad top-ups still available today (daily cap). */
     val adsLeftToday: Int = Entitlements.MAX_ADS_PER_DAY,
     val showPaywall: Boolean = false,
+    /** Buy was tapped and the store is still connecting; checkout follows by itself. */
+    val buyWaiting: Boolean = false,
+    /** Store and ad messages while the Pro screen is open (the snackbar would sit behind it). */
+    val paywallNotice: String? = null,
+    /** "Clean what fits free" was chosen, but it deletes for good or removes every copy: ask first. */
+    val confirmFreeClean: Boolean = false,
+    /** A free clean just ran and left files over the allowance (one line says what Pro would clean). */
+    val freeCleanLeftovers: Boolean = false,
     /** "Share anonymous usage data" setting. */
     val shareUsage: Boolean = true,
 
@@ -226,6 +240,21 @@ data class UiState(
             }
             if (all) fully++
         }
+        return SelectionSummary(files, files.sumOf { it.size }, fully)
+    }
+
+    /**
+     * The part of the selection the free allowance covers: biggest files first, as many as fit. Empty when
+     * nothing fits, and on the similar photos tab (Pro only).
+     */
+    fun freeSummary(): SelectionSummary {
+        if (isPro || similarLocked) return SelectionSummary(emptyList(), 0L, 0)
+        var budget = freeRemaining
+        val files = activeSummary().files.sortedByDescending { it.size }.filter { f ->
+            (f.size <= budget).also { if (it) budget -= f.size }
+        }
+        val paths = files.mapTo(HashSet()) { it.path }
+        val fully = if (tool != null) 0 else scopedGroups.count { g -> g.files.all { it.path in paths } }
         return SelectionSummary(files, files.sumOf { it.size }, fully)
     }
 
@@ -292,6 +321,13 @@ data class UiState(
         cleanMode == CleanMode.DELETE -> true
         else -> !isPro
     }
+
+    /**
+     * Whether "Clean what fits free" asks once more. The tap itself is the go-ahead for a clean that can
+     * be undone, so only deleting for good and removing every copy ask.
+     */
+    fun freeCleanNeedsConfirm(summary: SelectionSummary): Boolean =
+        summary.fullyRemovedGroups > 0 || (access != StorageAccess.MEDIA && cleanMode == CleanMode.DELETE)
 
     /** Cleaning similar photos is a Pro feature (finding and previewing them stays free). */
     val similarLocked: Boolean get() = tool == null && resultsTab == ResultsTab.SIMILAR && !isPro
@@ -403,6 +439,8 @@ class MainViewModel internal constructor(
     private var scanStartedAt = 0L
     /** True while a clean is running, so a double tap can't start a second one against the same allowance. */
     private var cleaning = false
+    /** The running clean is "what fits free" out of a bigger selection. */
+    private var cleaningFreePortion = false
     private var similarStartedAt = 0L
 
     /** Signatures of this scan's photos, kept so changing the match level doesn't rescan. */
@@ -421,13 +459,27 @@ class MainViewModel internal constructor(
                 Telemetry.setPlan(pro)
                 _state.update {
                     val shown = pro && !it.testFree
-                    it.copy(isPro = shown, showPaywall = it.showPaywall && !shown)
+                    it.copy(
+                        isPro = shown, showPaywall = it.showPaywall && !shown,
+                        message = if (shown) it.message ?: it.paywallNotice else it.message,
+                        paywallNotice = if (shown) null else it.paywallNotice
+                    )
                 }
             }
         }
         viewModelScope.launch { billing.price.collect { p -> _state.update { it.copy(proPrice = p) } } }
         viewModelScope.launch { billing.storeUnavailable.collect { u -> _state.update { it.copy(storeUnavailable = u) } } }
         viewModelScope.launch { billing.events.collect { m -> toast(m) } }
+        viewModelScope.launch { billing.buyWaiting.collect { w -> _state.update { it.copy(buyWaiting = w) } } }
+        // However the Pro screen went away, a purchase still waiting for the store must not open later.
+        viewModelScope.launch {
+            _state.map { it.showPaywall }.distinctUntilChanged().collect { open ->
+                if (!open) {
+                    billing.cancelPendingBuy()
+                    _state.update { if (it.paywallNotice == null) it else it.copy(paywallNotice = null) }
+                }
+            }
+        }
         viewModelScope.launch { ads.rewardReady.collect { r -> _state.update { it.copy(rewardReady = r) } } }
     }
 
@@ -444,7 +496,9 @@ class MainViewModel internal constructor(
     }
 
     private fun toast(text: String, action: SnackAction? = null) =
-        _state.update { it.copy(message = text, messageAction = action) }
+        _state.update {
+            if (it.showPaywall && action == null) it.copy(paywallNotice = text) else it.copy(message = text, messageAction = action)
+        }
 
     fun showMessage(text: String) = toast(text)
 
@@ -474,7 +528,8 @@ class MainViewModel internal constructor(
                 phase = Phase.IDLE, groups = emptyList(), selected = emptySet(),
                 smart = emptyMap(), reviewed = emptySet(), reviewOnly = false, typeFilter = null,
                 tool = null, toolRunning = false, toolFiles = emptyList(), toolSelected = emptySet(),
-                toolKind = null, waCategory = null, toolDupes = emptySet(), toolHashing = false, showPaywall = false
+                toolKind = null, waCategory = null, toolDupes = emptySet(), toolHashing = false, showPaywall = false,
+                confirmFreeClean = false, freeCleanLeftovers = false
             )
         }
         // Something may have been cleaned: count again.
@@ -738,9 +793,10 @@ class MainViewModel internal constructor(
             it.copy(
                 tab = Tab.HOME, phase = Phase.SCANNING, progress = ScanProgress(), groups = emptyList(),
                 selected = emptySet(), typeFilter = null, showPaywall = false, message = null, messageAction = null,
-                tool = null, toolFiles = emptyList(), toolSelected = emptySet()
+                tool = null, toolFiles = emptyList(), toolSelected = emptySet(), freeCleanLeftovers = false
             )
         }
+        logFirstScan("duplicates")
         scanJob = viewModelScope.launch {
             try {
                 // Photos & videos mode can't walk folders; MediaStore lists what it may see.
@@ -784,6 +840,26 @@ class MainViewModel internal constructor(
         }
     }
 
+    /**
+     * The first scan of a new install (duplicates or any list), once: together with Firebase's first_open
+     * this gives the share of new users who ever start one, whatever they opened first.
+     */
+    private fun logFirstScan(what: String) {
+        if (prefs.firstScanLogged) return
+        prefs.firstScanLogged = true
+        // People who updated from an older version had their first scan long ago.
+        if (!newInstall) return
+        Telemetry.event("first_scan", "what" to what, "access" to _state.value.access.name.lowercase())
+    }
+
+    private val newInstall: Boolean by lazy {
+        try {
+            app.packageManager.getPackageInfo(app.packageName, 0).let { it.firstInstallTime == it.lastUpdateTime }
+        } catch (e: Exception) {
+            false
+        }
+    }
+
     fun cancelScan() {
         Telemetry.event("scan_cancel", "elapsed_ms" to (SystemClock.elapsedRealtime() - scanStartedAt))
         scanJob?.cancel()
@@ -805,9 +881,11 @@ class MainViewModel internal constructor(
             it.copy(
                 tab = Tab.HOME, phase = Phase.TOOL, tool = tool, toolRunning = true, toolScanned = 0,
                 toolFiles = emptyList(), toolSelected = emptySet(), toolKind = null, waCategory = null,
-                toolDupes = emptySet(), toolHashing = false, groups = emptyList(), selected = emptySet(), showPaywall = false, message = null, messageAction = null
+                toolDupes = emptySet(), toolHashing = false, groups = emptyList(), selected = emptySet(), showPaywall = false, message = null, messageAction = null,
+                freeCleanLeftovers = false
             )
         }
+        logFirstScan(tool.name.lowercase())
         scanJob = viewModelScope.launch {
             try {
                 val progress: (Int) -> Unit = { n -> _state.update { st -> st.copy(toolScanned = n) } }
@@ -1025,9 +1103,12 @@ class MainViewModel internal constructor(
     fun cleanSelected() {
         if (cleaning) return
         refreshAllowance()
+        clean(_state.value.activeSummary(), freePortion = false)
+    }
+
+    private fun clean(summary: SelectionSummary, freePortion: Boolean) {
+        if (cleaning || summary.count == 0) return
         val s = _state.value
-        val summary = s.activeSummary()
-        if (summary.count == 0) return
         if (!s.fits(summary.bytes)) {
             openPaywall()
             return
@@ -1040,9 +1121,11 @@ class MainViewModel internal constructor(
         Telemetry.event(
             "clean_start",
             "mode" to mode.name.lowercase(), "tab" to tabName,
-            "files" to summary.count, "mb" to (summary.bytes shr 20), "plan" to plan()
+            "files" to summary.count, "mb" to (summary.bytes shr 20), "plan" to plan(),
+            "free_portion" to freePortion
         )
 
+        cleaningFreePortion = freePortion
         val countsAgainstAllowance = !s.isPro
         cleaning = true
         if (s.access == StorageAccess.MEDIA && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -1102,14 +1185,16 @@ class MainViewModel internal constructor(
                     toast("These files can only be cleaned with full file access")
                     return@launch
                 }
-                val list = uris.values.toList()
+                // Biggest first, so if there are too many for one request the first one frees the most.
+                val picked = uris.keys.sortedByDescending { sizeByPath[it] ?: 0L }.take(SYSTEM_CLEAN_MAX)
+                val list = picked.map { uris.getValue(it) }
                 val sender = if (mode == CleanMode.TRASH) {
                     MediaStore.createTrashRequest(app.contentResolver, list, true).intentSender
                 } else {
                     MediaStore.createDeleteRequest(app.contentResolver, list).intentSender
                 }
                 pendingSystemClean = PendingSystemClean(
-                    uris.keys.toList(), sizeByPath, mode, tabName, startedAt, countsAgainstAllowance,
+                    picked, sizeByPath, mode, tabName, startedAt, countsAgainstAllowance,
                     skipped = paths.size - uris.size
                 )
                 _events.emit(UiEvent.SystemClean(sender))
@@ -1195,6 +1280,8 @@ class MainViewModel internal constructor(
                 lifetimeFiles = prefs.lifetimeFiles
             )
         }
+        val leftovers = cleaningFreePortion && gone.isNotEmpty() && _state.value.let { !it.fits(it.activeSummary().bytes) }
+        _state.update { it.copy(freeCleanLeftovers = leftovers) }
         Telemetry.event(
             "clean_complete",
             "mode" to mode.name.lowercase(), "tab" to tabName,
@@ -1236,7 +1323,8 @@ class MainViewModel internal constructor(
                     if (it.phase != b.phase || it.tool != b.tool) it else it.copy(
                         groups = b.groups, selected = b.selected,
                         similarGroups = b.similarGroups, similarSelected = b.similarSelected,
-                        toolFiles = b.toolFiles, toolSelected = b.toolSelected, toolDupes = b.toolDupes
+                        toolFiles = b.toolFiles, toolSelected = b.toolSelected, toolDupes = b.toolDupes,
+                        freeCleanLeftovers = false
                     )
                 }
             }
@@ -1298,37 +1386,46 @@ class MainViewModel internal constructor(
 
     // ---- Pro / allowance ----
 
+    /** Where the open Pro screen was opened from; goes on every event up to the purchase. */
+    private var paywallFrom = "unknown"
+
     fun openPaywall() {
         refreshAllowance()
         val s = _state.value
         if (s.showPaywall || s.isPro) return
+        paywallFrom = when {
+            s.tab == Tab.SETTINGS -> "settings"
+            s.tool != null -> s.tool.name.lowercase()
+            s.resultsTab == ResultsTab.SIMILAR -> "similar"
+            else -> "results"
+        }
         Telemetry.event(
             "paywall_view",
-            "from" to when {
-                s.tab == Tab.SETTINGS -> "settings"
-                s.tool != null -> s.tool.name.lowercase()
-                s.resultsTab == ResultsTab.SIMILAR -> "similar"
-                else -> "results"
-            },
+            "from" to paywallFrom,
             "selected_mb" to (s.activeSummary().bytes shr 20),
             "free_left_mb" to (s.freeRemaining shr 20),
             "ads_left" to s.adsLeftToday
         )
         ads.loadRewarded()
-        _state.update { it.copy(showPaywall = true) }
+        // The connection may have dropped since the app started: get the price (again) now.
+        billing.prepare()
+        _state.update { it.copy(showPaywall = true, paywallNotice = null) }
     }
 
     fun closePaywall() {
-        if (_state.value.showPaywall) Telemetry.event("paywall_dismiss")
+        if (_state.value.showPaywall) Telemetry.event("paywall_dismiss", "from" to paywallFrom)
         _state.update { it.copy(showPaywall = false) }
     }
 
-    fun buyPro(activity: Activity) = billing.launchPurchase(activity)
+    fun buyPro(activity: ComponentActivity) {
+        _state.update { it.copy(paywallNotice = null) }
+        billing.buy(activity, paywallFrom)
+    }
 
     fun restorePurchase() {
         Telemetry.event("restore_purchase_tap")
-        billing.refresh(userInitiated = true)
         toast("Checking your purchases…")
+        billing.refresh(userInitiated = true)
     }
 
     fun watchAd(activity: Activity) {
@@ -1349,55 +1446,46 @@ class MainViewModel internal constructor(
                 "mb" to (Entitlements.REWARD_BYTES shr 20)
             )
             _state.update {
+                val more = it.copy(freeRemaining = entitlements.freeRemaining())
+                val bytes = if (it.tab == Tab.SETTINGS) 0L else it.activeSummary().bytes
                 it.copy(
-                    freeRemaining = entitlements.freeRemaining(),
+                    // The top-up was all that was missing: back to the list, where Clean up now just works.
+                    showPaywall = it.showPaywall && !(!it.fits(bytes) && more.fits(bytes)),
+                    freeRemaining = more.freeRemaining,
                     freeTotal = entitlements.freeTotal(),
-                    adsLeftToday = entitlements.adsLeftToday(),
-                    message = if (added) "Added ${formatSize(Entitlements.REWARD_BYTES)} of free cleanup"
-                    else "You've used today's ad top-ups. Come back tomorrow.",
-                    messageAction = null
+                    adsLeftToday = entitlements.adsLeftToday()
                 )
             }
+            toast(
+                if (added) "Added ${formatSize(Entitlements.REWARD_BYTES)} of free cleanup"
+                else "You've used today's ad top-ups. Come back tomorrow."
+            )
         }
         if (!started) toast("The ad isn't ready yet. Try again in a moment.")
     }
 
-    /** Shrinks the selection to the largest files that fit in what's left of the free allowance. */
+    /**
+     * "Clean what fits free" on the Pro screen: cleans the part of the selection the allowance covers, in
+     * one tap with the usual Undo. The rest stays selected.
+     */
     fun cleanFreePortion() {
-        // The free allowance never covers similar photos.
-        if (_state.value.similarLocked) return
-        _state.update { s ->
-            var budget = s.freeRemaining
-            val keep = mutableSetOf<String>()
-            s.activeSummary().files
-                .sortedByDescending { it.size }
-                .forEach { f ->
-                    if (f.size <= budget) {
-                        keep += f.path
-                        budget -= f.size
-                    }
-                }
-            val msg = if (keep.isEmpty()) "No selected file fits your free allowance" else null
-            if (s.tool != null) {
-                val inScope = s.toolVisible.map { it.path }.toSet()
-                s.copy(
-                    toolSelected = keep + (s.toolSelected - inScope),
-                    showPaywall = false, message = msg, messageAction = null
-                )
-            } else if (s.resultsTab == ResultsTab.SIMILAR) {
-                val inScope = s.similarGroups.flatMap { g -> g.files.map { it.path } }.toSet()
-                s.copy(
-                    similarSelected = keep + (s.similarSelected - inScope),
-                    showPaywall = false, message = msg, messageAction = null
-                )
-            } else {
-                val outsideScope = s.selected - s.scopedGroups.flatMap { g -> g.files.map { it.path } }.toSet()
-                s.copy(
-                    selected = keep + outsideScope,
-                    showPaywall = false, message = msg, messageAction = null
-                )
-            }
-        }
+        if (cleaning) return
+        refreshAllowance()
+        val s = _state.value
+        if (!s.showPaywall) return
+        val part = s.freeSummary()
+        if (part.count == 0) return
+        val confirm = s.freeCleanNeedsConfirm(part)
+        Telemetry.event("paywall_clean_free", "from" to paywallFrom, "mb" to (part.bytes shr 20), "files" to part.count)
+        _state.update { it.copy(showPaywall = false, confirmFreeClean = confirm) }
+        if (!confirm) clean(part, freePortion = true)
+    }
+
+    /** The answer to the extra question for a free clean that can't simply be undone. */
+    fun answerFreeClean(yes: Boolean) {
+        if (!_state.value.confirmFreeClean) return
+        _state.update { it.copy(confirmFreeClean = false) }
+        if (yes) clean(_state.value.freeSummary(), freePortion = true)
     }
 
     /** Coarse bucket, so the property stays useful as a retention filter. */
