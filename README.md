@@ -94,15 +94,15 @@ phone. The app must stay open during a scan; there is no background service yet.
 Open in Android Studio (JDK 17) and run. CI installs Gradle 8.7 itself; no wrapper is committed.
 
 ## CI: APK and AAB (`.github/workflows/build.yml`)
-Runs on every push to `main`, on `v*` tags, on PRs, and manually.
+Runs on every push to every branch, and manually. `<v>` is `Cloneout-<versionName>-<versionCode>`.
 
 | Artifact | Use |
 |---|---|
-| `app-debug-apk` | Install on a device for testing |
-| `app-release-aab` | Upload to Play Console (signed if secrets below are set) |
-| `app-release-apk` | Signed release APK (only when secrets are set) |
+| `<v>-debug-apk` | Install on a device for testing |
+| `<v>-release-aab` | Upload to Play Console (signed if secrets below are set) |
+| `<v>-release-apk` | Signed release APK (only when secrets are set) |
 
-Tagging `v1.0.0` also attaches the debug APK and AAB to a GitHub Release.
+Once a version is live on Play, run **Publish GitHub release** (`release.yml`) with the ID of the CI run whose AAB was uploaded: it tags that commit and attaches those exact files.
 `versionCode` is the workflow run number, so each upload to Play is higher than the last.
 
 ### Signing secrets (Settings → Secrets and variables → Actions)

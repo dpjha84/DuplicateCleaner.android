@@ -12,19 +12,17 @@
 
 ## Owner preferences
 - Short, to-the-point answers. Careful about payment, ads and free-allowance regressions.
-- Don't sit blocked on CI: push, trigger the workflow on the branch, check the result separately.
+- Don't sit blocked on CI: push (every push builds), check the result separately.
 - Price stays ₹99 one-time unless the owner says otherwise.
 
 ## Build and release
 - No Android SDK in cloud sessions: CI (`.github/workflows/build.yml`) is the compile check. It runs on
-  pushes to `main`; for other branches trigger it with
-  `gh api -X POST repos/dpjha84/DuplicateCleaner.android/actions/workflows/build.yml/dispatches -f ref=<branch>`.
+  every push to every branch, so don't also trigger it by hand. Never rename or delete that file: the version code would restart at 1.
 - versionCode = CI run number; versionName in `app/build.gradle.kts`. CI names outputs `Cloneout-<versionName>-<code>-debug.apk` / `-release.aab` / `-release.apk`.
 - Every commit message starts with the version name and the expected version code, then what changed:
   `1.3.0 (43): Preview arrows now switch files`. The code is the next CI run number
-  (`gh api 'repos/dpjha84/DuplicateCleaner.android/actions/runs?per_page=1' --jq '.workflow_runs[0].run_number'` + 1).
-  When triggering CI by hand, pass the same subject as the run title so the Actions list shows it:
-  `gh api -X POST .../actions/workflows/build.yml/dispatches -f ref=<branch> -f 'inputs[title]=<subject>'`.
+  (`gh api 'repos/dpjha84/DuplicateCleaner.android/actions/workflows/build.yml/runs?per_page=1' --jq '.workflow_runs[0].run_number'` + 1).
+- Once a version is live on Play, run **Publish GitHub release** (`release.yml`) with the ID of the CI run whose AAB was uploaded: it tags that commit and attaches those exact files.
 - UI tests: `app/src/androidTest` runs on API 30/33/34/35/36 emulators via `.github/workflows/ui-test.yml` (every push).
   `FullAppPreviewTest` drives the real app (scan, preview, arrows). Never call a UI bug fixed without a test
   that failed on the old code and passes on the new; dispatch with `-f 'inputs[app_ref]=<sha>'` to run the

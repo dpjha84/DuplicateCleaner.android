@@ -1,0 +1,74 @@
+# Same workflow in all of DP's app repos. Run it by hand once a version is live on Play:
+# it tags the commit that was built and attaches the exact files from that CI run (no rebuild),
+# so the GitHub release always matches what is on Play.
+name: Publish GitHub release
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "ID of the CI run whose AAB was uploaded to Play (the number in its URL)"
+        required: true
+      tag:
+        description: "Tag, e.g. v1.4.0"
+        required: true
+      title:
+        description: "Release title, e.g. WatchPilot 5.8.1 (1028)"
+        required: true
+      notes:
+        description: "What changed (optional)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: ${{ inputs.run_id }}
+      TAG: ${{ inputs.tag }}
+      TITLE: ${{ inputs.title }}
+      NOTES: ${{ inputs.notes }}
+    steps:
+      - name: Find the commit that was built
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::run_id must be a number"; exit 1; }
+          [[ "$TAG" =~ ^v[0-9]+(\.[0-9]+)+$ ]] || { echo "::error::tag must look like v1.4.0"; exit 1; }
+          read -r sha result < <(gh api "repos/$GH_REPO/actions/runs/$RUN_ID" --jq '.head_sha + " " + (.conclusion // "unfinished")')
+          [ "$result" = success ] || { echo "::error::Run $RUN_ID is $result, not success"; exit 1; }
+          # An existing tag is never moved: it must already be on the commit that was built.
+          tagged=$(gh api "repos/$GH_REPO/commits/tags/$TAG" --jq .sha 2>/dev/null || true)
+          if [[ "$tagged" =~ ^[0-9a-f]{40}$ ]] && [ "$tagged" != "$sha" ]; then
+            echo "::error::Tag $TAG is on $tagged but run $RUN_ID built $sha"; exit 1
+          fi
+          echo "SHA=$sha" >> "$GITHUB_ENV"
+          echo "Run $RUN_ID built $sha"
+
+      - name: Download the files from that run
+        run: |
+          set -euo pipefail
+          gh run download "$RUN_ID" --dir artifacts
+          mkdir dist
+          # Release files, plus the debug APK only when the run has no release APK.
+          find artifacts -type f \( -name '*.apk' -o -name '*.aab' \) | while read -r f; do
+            artifact=$(basename "$(dirname "$f")"); ext="${f##*.}"
+            case "$artifact" in
+              *-apk|*-aab) cp "$f" "dist/${artifact%-*}.$ext" ;;
+            esac
+          done
+          if ls dist/*release*.apk >/dev/null 2>&1; then rm -f dist/*debug*.apk; fi
+          ls dist/*.aab >/dev/null || { echo "::error::Run $RUN_ID has no AAB"; exit 1; }
+          (cd dist && sha256sum * | tee SHA256SUMS.txt)
+
+      - name: Create the release
+        run: |
+          set -euo pipefail
+          body=$(printf '%s\n\nBuilt from commit %s by CI run https://github.com/%s/actions/runs/%s. These are the files from that run, not a rebuild.' "$NOTES" "$SHA" "$GH_REPO" "$RUN_ID")
+          gh release create "$TAG" dist/* --target "$SHA" --title "$TITLE" --notes "$body" --latest
