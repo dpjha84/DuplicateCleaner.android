@@ -1,28 +1,33 @@
-name: Build APK and AAB
-# Run title in the Actions list: the commit subject ("1.3.0 (43): what changed"), or the title passed when
-# triggered by hand, plus the run number, which is the build's versionCode.
-run-name: "${{ inputs.title || github.event.head_commit.message || github.event.pull_request.title || github.workflow }} · code ${{ github.run_number }}"
+# Same workflow in all of DP's app repos: every push to any branch builds a debug APK, a signed
+# release AAB for Play and a signed release APK. Only the app-specific steps differ.
+# After a version goes live on Play, run "Publish GitHub release" (release.yml) with this run's ID.
+# versionCode is this workflow's run number, so NEVER rename or delete this file: a new file starts again at 1
+# and Play rejects codes lower than the last upload.
+name: Build
+run-name: ${{ inputs.title }}
 
 on:
   push:
-    branches: [main]
-    tags: ["v*"]
-  pull_request:
+    branches: ["**"]
+  pull_request: # forks only; branches in this repo are already built on push
   workflow_dispatch:
     inputs:
       title:
-        description: "Run title, e.g. 1.3.0 (43): what changed"
+        description: "Run title (optional)"
         required: false
         default: ""
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
+    name: APK and AAB
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     env:
-      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+      KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
       KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
       KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
       KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
@@ -33,24 +38,23 @@ jobs:
       # Public privacy-policy URL shown in Settings (set as a repository variable or secret).
       PRIVACY_URL: ${{ vars.PRIVACY_URL || secrets.PRIVACY_URL }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: "17"
-
-      - uses: gradle/actions/setup-gradle@v4
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: "8.11.1"
 
-      # Firebase config (Analytics + Crashlytics). Optional: without it the app builds with telemetry off.
-      - name: Write Firebase config
+      # Firebase config from the GOOGLE_SERVICES_JSON secret (raw JSON or base64).
+      - name: Write google-services.json
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
           if [ -z "$GOOGLE_SERVICES_JSON" ]; then
-            echo "::warning::GOOGLE_SERVICES_JSON secret is empty, so this build has NO analytics or crash reporting."
+            echo "::warning::GOOGLE_SERVICES_JSON secret is empty, building without Firebase config."
             exit 0
           fi
           if printf '%s' "$GOOGLE_SERVICES_JSON" | head -c1 | grep -q '{'; then
@@ -58,84 +62,69 @@ jobs:
           else
             printf '%s' "$GOOGLE_SERVICES_JSON" | base64 --decode > app/google-services.json
           fi
-          python3 - <<'PY'
-          import json, sys
-          d = json.load(open("app/google-services.json"))
-          pkgs = [c["client_info"]["android_client_info"]["package_name"] for c in d["client"]]
-          if "com.dpjha.cloneout" not in pkgs:
-              print("::error::google-services.json is not for com.dpjha.cloneout (found: %s). Register that package in Firebase and download the file again." % pkgs)
-              sys.exit(1)
-          print("Firebase config OK for com.dpjha.cloneout")
-          PY
+          grep -q '"com.dpjha.cloneout"' app/google-services.json || { echo "::error::google-services.json is not for com.dpjha.cloneout"; exit 1; }
 
-      - name: Decode signing keystore
-        if: env.KEYSTORE_BASE64 != ''
+      # The upload key.
+      - name: Restore signing key
+        if: env.KEYSTORE_B64 != ''
         run: |
-          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
-          echo "KEYSTORE_PATH=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
-
-      - name: Require signing secrets (pushes and tags)
-        if: github.event_name != 'pull_request' && env.KEYSTORE_BASE64 == ''
+          echo "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/upload.jks"
+          echo "KEYSTORE_PATH=$RUNNER_TEMP/upload.jks" >> "$GITHUB_ENV"
+      - name: Check signing key
+        if: env.KEYSTORE_B64 == '' && github.event_name != 'pull_request'
         run: |
-          echo "::error::KEYSTORE_BASE64 secret is empty or missing, so the AAB would be unsigned. Add the 4 signing secrets under Settings > Secrets and variables > Actions > Repository secrets."
+          echo "::error::The KEYSTORE_BASE64 secret is missing, so there is no signed AAB for Play."
           exit 1
 
-      # Debug APK: always built, installable for testing.
       - name: Build debug APK
         run: gradle assembleDebug --stacktrace
 
-      # Release AAB for Play Store. Signed with your upload key when secrets are set.
-      - name: Build release AAB
+      - name: Build release AAB (for Play)
+        if: env.KEYSTORE_B64 != ''
         run: gradle bundleRelease --stacktrace
 
-      - name: Verify AAB is signed
-        if: env.KEYSTORE_BASE64 != ''
-        run: |
-          jarsigner -verify -certs app/build/outputs/bundle/release/*.aab | head -20
-          keytool -list -v -keystore "$KEYSTORE_PATH" -alias "$KEY_ALIAS" -storepass "$KEYSTORE_PASSWORD" | grep -E "SHA1|SHA256|Owner"
-
-      # Release APK is only installable when signed, so build it only with the keystore.
-      - name: Build signed release APK
-        if: env.KEYSTORE_BASE64 != ''
+      # Only installable when signed, so it needs the upload key.
+      - name: Build release APK
+        if: env.KEYSTORE_B64 != ''
         run: gradle assembleRelease --stacktrace
 
-      # Name outputs after the app, version name and version code, e.g. Cloneout-1.3.0-43-release.aab.
-      - name: Rename outputs
+      # Files are named App-versionName-versionCode-type, the same way in every app.
+      - name: Collect outputs
         run: |
-          VER=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
-          BASE="Cloneout-$VER-${{ github.run_number }}"
-          echo "BASE=$BASE" >> "$GITHUB_ENV"
-          mkdir -p out
-          cp app/build/outputs/apk/debug/*.apk "out/$BASE-debug.apk"
-          cp app/build/outputs/bundle/release/*.aab "out/$BASE-release.aab"
-          if ls app/build/outputs/apk/release/*.apk >/dev/null 2>&1; then
-            cp app/build/outputs/apk/release/*.apk "out/$BASE-release.apk"
-          fi
-          ls -l out
-
-      - name: Upload debug APK
-        uses: actions/upload-artifact@v4
+          gradle_file=$(ls app/build.gradle.kts app/build.gradle 2>/dev/null | head -1)
+          name=$(grep -oP 'versionName\s*=?\s*"\K[^"]+' "$gradle_file" | head -1)
+          code=$(grep -oP 'versionCode\s*=?\s*\K[0-9]+' "$gradle_file" | head -1 || true)
+          base="Cloneout-$name-${code:-$GITHUB_RUN_NUMBER}"
+          echo "BASE=$base" >> "$GITHUB_ENV"
+          out=app/build/outputs
+          mkdir -p dist
+          cp $out/apk/debug/*.apk "dist/$base-debug.apk"
+          if ls $out/bundle/release/*.aab >/dev/null 2>&1; then cp $out/bundle/release/*.aab "dist/$base-release.aab"; fi
+          if [ -n "$KEYSTORE_B64" ]; then cp $out/apk/release/*.apk "dist/$base-release.apk"; fi
+          {
+            echo "### $base"
+            ls -l dist | awk 'NR>1 {print "- " $9 " (" int($5/1024) " KB)"}'
+            if [ -f "dist/$base-release.aab" ]; then
+              # Compare SHA1 with "Upload key certificate" under App integrity in Play Console.
+              keytool -printcert -jarfile "dist/$base-release.aab" | grep -E "SHA1:|Not a signed" | sed 's/^\s*/- AAB signer /'
+            fi
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v6
         with:
           name: ${{ env.BASE }}-debug-apk
-          path: out/${{ env.BASE }}-debug.apk
-
-      - name: Upload release AAB
-        uses: actions/upload-artifact@v4
+          path: dist/*-debug.apk
+          if-no-files-found: error
+          retention-days: 90
+      - uses: actions/upload-artifact@v6
         with:
           name: ${{ env.BASE }}-release-aab
-          path: out/${{ env.BASE }}-release.aab
-
-      - name: Upload signed release APK
-        if: env.KEYSTORE_BASE64 != ''
-        uses: actions/upload-artifact@v4
+          path: dist/*-release.aab
+          if-no-files-found: ${{ env.KEYSTORE_B64 != '' && 'error' || 'warn' }}
+          retention-days: 90
+      - uses: actions/upload-artifact@v6
+        if: env.KEYSTORE_B64 != ''
         with:
           name: ${{ env.BASE }}-release-apk
-          path: out/${{ env.BASE }}-release.apk
-
-      - name: Attach files to GitHub release (tags only)
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            out/*.apk
-            out/*.aab
+          path: dist/*-release.apk
+          if-no-files-found: error
+          retention-days: 90
