@@ -32,6 +32,8 @@ Budget: zero to start. Paid ads only once the numbers below show the listing con
 Pro promo codes: in Play Console search "Promo codes" and create codes for the Pro in-app product (one-time products support them).
 
 ## Templates
+**New Year offer line (until Jan 5), add to any post:** "Pro is ₹49 instead of ₹99 until 5 Jan, one-time, no subscription." / "Pro 5 जनवरी तक ₹99 की जगह सिर्फ़ ₹49, एक बार की ख़रीद।"
+
 **WhatsApp forward (English):**
 > My phone was full again. Turned out WhatsApp had saved the same photos and videos over and over. This app found 2.3 GB of extra copies and old screenshots, keeps one of each, and moves the rest to a Trash you can undo. Free: https://play.google.com/store/apps/details?id=com.dpjha.cloneout
 
