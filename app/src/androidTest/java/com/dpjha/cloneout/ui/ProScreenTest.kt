@@ -32,9 +32,11 @@ import com.dpjha.cloneout.data.CleanMode
 import com.dpjha.cloneout.data.DuplicateGroup
 import com.dpjha.cloneout.data.FileKind
 import com.dpjha.cloneout.data.MediaFile
+import com.dpjha.cloneout.data.MediaIndex
 import com.dpjha.cloneout.data.SimilarGroup
 import com.dpjha.cloneout.data.SimilarPhoto
 import com.dpjha.cloneout.data.StorageAccess
+import com.dpjha.cloneout.data.Tool
 import com.dpjha.cloneout.ui.theme.AppTheme
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -62,6 +64,13 @@ class ProScreenTest {
     private val dir = File(root, "Download/CloneoutPro")
     private val store = FakeStore()
     private lateinit var vm: MainViewModel
+    /** What the lists (large files, WhatsApp, screenshots) show. */
+    private var listFiles: List<MediaFile> = emptyList()
+    private val index = object : MediaIndex {
+        override suspend fun scanFiles(minBytes: Long, kinds: Set<FileKind>) = emptyList<MediaFile>()
+        override suspend fun toolFiles(tool: Tool) = listFiles
+        override suspend fun isEmpty() = false
+    }
 
     private fun resetAllowance() {
         app.getSharedPreferences("entitlements", Context.MODE_PRIVATE).edit().clear().commit()
@@ -77,7 +86,7 @@ class ProScreenTest {
         resetAllowance()
         dir.deleteRecursively()
         rule.runOnUiThread {
-            vm = MainViewModel(app, store)
+            vm = MainViewModel(app, store, index)
             vm.setAccess(StorageAccess.FULL)
         }
         val pro = ProActions(
@@ -266,6 +275,45 @@ class ProScreenTest {
         rule.onNodeWithText("Cancel").performClick()
         rule.waitForIdle()
         assertTrue(both[0].files.all { File(it.path).exists() })
+    }
+
+    /** Opens a list with a 300 MB and a 250 MB file ticked, and takes the free choice on the Pro screen. */
+    private fun cleanFreeFromList(tool: Tool) {
+        listFiles = listOf(group("one", 300).files[0], group("two", 250).files[0])
+        rule.runOnIdle { vm.openTool(tool) }
+        rule.waitUntil(10_000) { vm.state.value.run { !toolRunning && toolFiles.size == 2 } }
+        rule.runOnIdle { listFiles.forEach { if (it.path !in vm.state.value.toolSelected) vm.toggleTool(it) } }
+        rule.onNodeWithText("Clean up").performClick()
+        rule.onNode(inDialog("Clean 300.0 MB free · 1 file")).performClick()
+        rule.waitForIdle()
+    }
+
+    /** The lists aren't duplicates: the free choice asks what their own Clean up asks. */
+    @Test
+    fun freeChoiceFromAList_asksFirst() {
+        connectStore()
+        cleanFreeFromList(Tool.SCREENSHOTS)
+        rule.onNodeWithText("Move 1 files to Trash?").assertIsDisplayed()
+        rule.onNode(inDialog("These are not duplicates")).assertIsDisplayed()
+        assertEquals("nothing moved yet", 4, onDisk())
+        rule.onNodeWithText("Move to Trash").performClick()
+        rule.waitUntilAtLeastOneExists(hasText("Moved 1 file", substring = true), 10_000)
+        assertEquals(3, onDisk())
+        rule.runOnIdle { assertEquals(200L shl 20, vm.state.value.freeRemaining) }
+    }
+
+    /** Photos & videos mode: the lists ask there too, before Android does. */
+    @Test
+    fun freeChoiceFromAList_asksInPhotosMode() {
+        connectStore()
+        rule.runOnIdle { vm.setAccess(StorageAccess.MEDIA) }
+        for (tool in listOf(Tool.LARGE, Tool.WHATSAPP)) {
+            cleanFreeFromList(tool)
+            rule.onNodeWithText("Move 1 files to Trash?").assertIsDisplayed()
+            rule.onNodeWithText("Cancel").performClick()
+            rule.waitForIdle()
+        }
+        assertEquals("nothing moved", 4, onDisk())
     }
 
     /** Similar photos stay a Pro feature: no free choice, and the button says so up front. */

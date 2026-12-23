@@ -35,6 +35,8 @@ Limits: Analytics only counts users who accepted the consent form (EEA/UK) and k
 **The 1.5.0 target:** `first_scan` users / `first_open` users ≥ 50%, app version 1.5.0 only.
 Funnel: `first_open` → `scan_tap` → `media_permission_result` (granted = 1) → `first_scan` → `clean_complete`.
 Don't compare `access_explainer_view` with older versions: it used to come before every first scan.
+`scan_complete` has `listed` (files Android's index listed in photos & videos mode, -1 when folders were walked) and
+`relists` (extra tries, at most 5, because the index first listed nothing).
 
 ### Buying (from 1.5.0)
 `from` (`results`, `similar`, `whatsapp`, `screenshots`, `large`, `settings`) is on `paywall_view`, `paywall_dismiss`,

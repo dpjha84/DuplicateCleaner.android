@@ -81,6 +81,29 @@ object StorageAccessCheck {
         ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 }
 
+/** What the scan and the lists read from Android's media index. Tests stand in for it. */
+interface MediaIndex {
+    /** Photos & videos mode: the files a duplicate scan compares. */
+    suspend fun scanFiles(minBytes: Long, kinds: Set<FileKind>): List<MediaFile>
+    /** The files of a list that is read from the index. */
+    suspend fun toolFiles(tool: Tool): List<MediaFile>
+    /** True when Android shows the app no photo or video at all, whatever the list. */
+    suspend fun isEmpty(): Boolean
+}
+
+class AndroidMediaIndex(private val context: Context) : MediaIndex {
+    override suspend fun scanFiles(minBytes: Long, kinds: Set<FileKind>) =
+        MediaLister.list(context, minBytes, kinds = kinds).map { it.file }
+
+    override suspend fun toolFiles(tool: Tool) = when (tool) {
+        Tool.LARGE -> FileFinder.findLargeMedia(context)
+        Tool.WHATSAPP -> FileFinder.findWhatsAppMedia(context)
+        Tool.SCREENSHOTS -> FileFinder.findScreenshots(context)
+    }
+
+    override suspend fun isEmpty() = !MediaLister.hasPhotosOrVideos(context)
+}
+
 /**
  * Lists files through MediaStore instead of walking folders. Used in media-only mode (where walking
  * folders shows nothing useful) and by the weekly background check (one fast query instead of a walk).
@@ -150,6 +173,13 @@ object MediaLister {
             }
         }
         out
+    }
+
+    /** Whether the index shows the app any photo or video. */
+    suspend fun hasPhotosOrVideos(context: Context): Boolean = withContext(Dispatchers.IO) {
+        listOf(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, MediaStore.Video.Media.EXTERNAL_CONTENT_URI).any { uri ->
+            context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns._ID), null, null, null)?.use { it.moveToFirst() } == true
+        }
     }
 
     /**

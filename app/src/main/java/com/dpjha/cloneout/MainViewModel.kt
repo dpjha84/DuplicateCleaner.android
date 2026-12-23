@@ -22,6 +22,8 @@ import com.dpjha.cloneout.data.DuplicateScanner
 import com.dpjha.cloneout.data.FileKind
 import com.dpjha.cloneout.data.FileFinder
 import com.dpjha.cloneout.data.FileHashCache
+import com.dpjha.cloneout.data.AndroidMediaIndex
+import com.dpjha.cloneout.data.MediaIndex
 import com.dpjha.cloneout.data.MediaLister
 import com.dpjha.cloneout.data.MediaFile
 import com.dpjha.cloneout.data.Prefs
@@ -50,6 +52,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -96,6 +99,10 @@ data class HomeCounts(val waBytes: Long, val waFiles: Int, val shotsBytes: Long,
 
 /** Android accepts only so many files in one trash / delete request; the rest stay selected. */
 const val SYSTEM_CLEAN_MAX = 2000
+
+/** An empty answer from Android's index is asked again this often, this far apart (2.5 s in total). */
+internal const val RELIST_TRIES = 5
+private const val RELIST_WAIT_MS = 500L
 
 /** Optional button on a snackbar message. */
 enum class SnackAction { VIEW_TRASH, UNDO }
@@ -195,7 +202,7 @@ data class UiState(
     val buyWaiting: Boolean = false,
     /** Store and ad messages while the Pro screen is open (the snackbar would sit behind it). */
     val paywallNotice: String? = null,
-    /** "Clean what fits free" was chosen, but it deletes for good or removes every copy: ask first. */
+    /** "Clean what fits free" was chosen, but it deletes for good, removes every copy or cleans a list: ask first. */
     val confirmFreeClean: Boolean = false,
     /** A free clean just ran and left files over the allowance (one line says what Pro would clean). */
     val freeCleanLeftovers: Boolean = false,
@@ -323,11 +330,12 @@ data class UiState(
     }
 
     /**
-     * Whether "Clean what fits free" asks once more. The tap itself is the go-ahead for a clean that can
-     * be undone, so only deleting for good and removing every copy ask.
+     * Whether "Clean what fits free" asks once more. For duplicates the tap itself is the go-ahead for a
+     * clean that can be undone, so only deleting for good and removing every copy ask. The lists always
+     * ask, as their own Clean up does: those files are often the only copy.
      */
     fun freeCleanNeedsConfirm(summary: SelectionSummary): Boolean =
-        summary.fullyRemovedGroups > 0 || (access != StorageAccess.MEDIA && cleanMode == CleanMode.DELETE)
+        tool != null || summary.fullyRemovedGroups > 0 || (access != StorageAccess.MEDIA && cleanMode == CleanMode.DELETE)
 
     /** Cleaning similar photos is a Pro feature (finding and previewing them stays free). */
     val similarLocked: Boolean get() = tool == null && resultsTab == ResultsTab.SIMILAR && !isPro
@@ -375,7 +383,8 @@ fun folderStats(groups: List<DuplicateGroup>): List<FolderStat> =
 
 class MainViewModel internal constructor(
     private val app: Application,
-    store: StoreClient
+    store: StoreClient,
+    private val mediaIndex: MediaIndex = AndroidMediaIndex(app)
 ) : AndroidViewModel(app) {
 
     constructor(app: Application) : this(app, PlayStoreClient(app))
@@ -437,6 +446,8 @@ class MainViewModel internal constructor(
     private var similarJob: Job? = null
     private var regroupJob: Job? = null
     private var scanStartedAt = 0L
+    /** Android's index has answered since access last changed, so an empty list is simply empty. */
+    private var indexSettled = false
     /** True while a clean is running, so a double tap can't start a second one against the same allowance. */
     private var cleaning = false
     /** The running clean is "what fits free" out of a bigger selection. */
@@ -659,6 +670,7 @@ class MainViewModel internal constructor(
         val before = _state.value.access
         if (access == before) return
         _state.update { it.copy(access = access) }
+        indexSettled = false
         if (access == StorageAccess.FULL) {
             // The allowance marker and our Trash folder are readable now.
             refreshAllowance()
@@ -799,9 +811,21 @@ class MainViewModel internal constructor(
         logFirstScan("duplicates")
         scanJob = viewModelScope.launch {
             try {
-                // Photos & videos mode can't walk folders; MediaStore lists what it may see.
+                // Photos & videos mode can't walk folders; MediaStore lists what it may see. Right after access was
+                // given it once listed nothing at all, so an empty answer is asked again before it is believed.
+                var listed = -1
+                var relists = 0
                 val lister: (suspend () -> List<MediaFile>)? = if (s.access == StorageAccess.MEDIA) {
-                    { MediaLister.list(app, s.minSizeBytes, kinds = s.scanKinds).map { it.file } }
+                    {
+                        var files = mediaIndex.scanFiles(s.minSizeBytes, s.scanKinds)
+                        while (files.isEmpty() && relists < RELIST_TRIES) {
+                            delay(RELIST_WAIT_MS)
+                            relists++
+                            files = mediaIndex.scanFiles(s.minSizeBytes, s.scanKinds)
+                        }
+                        listed = files.size
+                        files
+                    }
                 } else null
                 val result = scanner.scan(s.scanKinds, s.minSizeBytes, lister) { p ->
                     _state.update { it.copy(progress = p) }
@@ -815,7 +839,10 @@ class MainViewModel internal constructor(
                     "files" to groups.sumOf { it.files.size },
                     "reclaimable_mb" to (groups.sumOf { it.reclaimable } shr 20),
                     "photos" to result.images.size,
-                    "access" to s.access.name.lowercase()
+                    "access" to s.access.name.lowercase(),
+                    // Photos & videos mode only: files Android listed (-1 = folders were walked), and extra tries it took.
+                    "listed" to listed,
+                    "relists" to relists
                 )
                 _state.update {
                     it.copy(
@@ -891,9 +918,9 @@ class MainViewModel internal constructor(
                 val progress: (Int) -> Unit = { n -> _state.update { st -> st.copy(toolScanned = n) } }
                 val media = _state.value.access == StorageAccess.MEDIA
                 val files = when (tool) {
-                    Tool.LARGE -> if (media) FileFinder.findLargeMedia(app) else FileFinder.findLarge(onProgress = progress)
-                    Tool.WHATSAPP -> if (media) FileFinder.findWhatsAppMedia(app) else FileFinder.findWhatsApp(onProgress = progress)
-                    Tool.SCREENSHOTS -> FileFinder.findScreenshots(app)
+                    Tool.LARGE -> if (media) listTool(tool) else FileFinder.findLarge(onProgress = progress)
+                    Tool.WHATSAPP -> if (media) listTool(tool) else FileFinder.findWhatsApp(onProgress = progress)
+                    Tool.SCREENSHOTS -> listTool(tool)
                 }
                 // WhatsApp keeps a separate copy each time the same photo or video arrives in another
                 // chat. Those extra copies are byte-identical (full SHA-256), so they start selected;
@@ -921,6 +948,20 @@ class MainViewModel internal constructor(
                 toast("Couldn't finish looking through your files")
             }
         }
+    }
+
+    /**
+     * A list read from Android's index. Many are rightly empty (no WhatsApp, no large files), so it only waits
+     * when the index shows no photo or video at all, and only once after access changed.
+     */
+    private suspend fun listTool(tool: Tool): List<MediaFile> {
+        var files = mediaIndex.toolFiles(tool)
+        var tries = 0
+        while (files.isEmpty() && !indexSettled) {
+            if (!mediaIndex.isEmpty() || tries++ == RELIST_TRIES) indexSettled = true else delay(RELIST_WAIT_MS)
+            files = mediaIndex.toolFiles(tool)
+        }
+        return files
     }
 
     fun toggleTool(file: MediaFile) = _state.update {
@@ -1466,7 +1507,7 @@ class MainViewModel internal constructor(
 
     /**
      * "Clean what fits free" on the Pro screen: cleans the part of the selection the allowance covers, in
-     * one tap with the usual Undo. The rest stays selected.
+     * one tap with the usual Undo (see [UiState.freeCleanNeedsConfirm] for when it asks). The rest stays selected.
      */
     fun cleanFreePortion() {
         if (cleaning) return

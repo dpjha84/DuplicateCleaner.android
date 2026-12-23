@@ -186,7 +186,7 @@ Repositioned around what built-in cleaners do badly: WhatsApp junk, duplicate ph
 - **Messages** from the store and ads show inside the Pro screen while it is open, otherwise in the snackbar.
 - **Over the allowance** the button still says "Clean up"; the Pro screen offers "Clean all X with Pro · price" and
   "Clean Y free" (biggest files that fit, cleaned in one tap with Undo). Deleting for good and removing every copy
-  still ask, and so does Android in photos & videos mode. Similar photos stay Pro-only ("Unlock").
+  still ask, the lists (large files, WhatsApp, screenshots) always ask, and so does Android in photos & videos mode. Similar photos stay Pro-only ("Unlock").
 - Events are listed in `docs/RETENTION_ANALYTICS.md`.
 
 ## Free allowance and reinstalls

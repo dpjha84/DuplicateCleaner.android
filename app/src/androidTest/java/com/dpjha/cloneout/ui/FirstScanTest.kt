@@ -3,12 +3,12 @@ package com.dpjha.cloneout.ui
 import android.Manifest
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
-import android.graphics.Bitmap
-import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.Environment
+import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -25,15 +25,13 @@ import com.dpjha.cloneout.MainActivity
 import com.dpjha.cloneout.data.StorageAccess
 import com.dpjha.cloneout.data.StorageAccessCheck
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import kotlin.random.Random
 
 /**
  * A new user's first scan on Android 11+: "Find duplicates" goes straight to Android's photos & videos prompt,
@@ -54,16 +52,21 @@ class FirstScanTest {
     @Before
     fun setUp() {
         assumeTrue("needs a fresh install", StorageAccessCheck.current(instr.targetContext) == StorageAccess.NONE)
-        val rnd = Random(11)
-        val bmp = Bitmap.createBitmap(320, 240, Bitmap.Config.ARGB_8888)
-        for (y in 0 until 240) for (x in 0 until 320) bmp.setPixel(x, y, (0xFF shl 24) or rnd.nextInt(0xFFFFFF))
-        val png = java.io.ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
-        val photos = listOf("One", "Two").map { File(dir, "$it/E2E_first.png") }
-        photos.forEach { it.parentFile!!.mkdirs(); it.writeBytes(png) }
+        // Made by the shell, not by the app: Android shows an app the photos it wrote itself without any access,
+        // and a new user's photos all come from other apps.
+        val photos = listOf("One", "Two").map { File(dir, "$it/E2E_first.png").path }
+        shell("rm -rf $dir")
+        shell("mkdir -p $dir/One $dir/Two")
+        shell("screencap -p ${photos[0]}")
+        shell("cp ${photos[0]} ${photos[1]}")
         // Photos mode lists what Android has indexed, as the camera and chat apps make sure of.
-        val indexed = CountDownLatch(photos.size)
-        MediaScannerConnection.scanFile(instr.targetContext, photos.map { it.path }.toTypedArray(), null) { _, _ -> indexed.countDown() }
-        indexed.await(20, TimeUnit.SECONDS)
+        photos.forEach { shell("content call --uri content://media --method scan_file --arg $it") }
+        val end = System.currentTimeMillis() + 20_000
+        while (indexed().size < 2) {
+            check(System.currentTimeMillis() < end) { "Android didn't index the test photos: ${indexed()}" }
+            Thread.sleep(200)
+        }
+        assertEquals("the app sees no photo before it has access", 0, photosListed())
         // Without this flag UiAutomation leaves out the resource names pressPrompt() looks for.
         instr.uiAutomation.serviceInfo = instr.uiAutomation.serviceInfo.apply {
             flags = flags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
@@ -75,7 +78,27 @@ class FirstScanTest {
     @After
     fun tearDown() {
         scenario?.close()
-        dir.deleteRecursively()
+        shell("rm -rf $dir")
+    }
+
+    private fun shell(cmd: String): String =
+        ParcelFileDescriptor.AutoCloseInputStream(instr.uiAutomation.executeShellCommand(cmd)).use { it.readBytes().decodeToString() }
+
+    /** This test's photos in Android's index, as the shell sees them: size, owner and path. */
+    private fun indexed(): List<String> =
+        shell("content query --uri content://media/external/images/media --projection _size:owner_package_name:_data")
+            .lines().filter { "CloneoutFirst" in it }
+
+    /** Waits for the photos in the results; if they don't show, says what Android had and what it showed the app. */
+    private fun waitForResults(timeoutMs: Long) {
+        try {
+            rule.waitUntilAtLeastOneExists(hasContentDescription("E2E_first.png"), timeoutMs)
+        } catch (e: ComposeTimeoutException) {
+            // The log's scan_complete line has what the scan listed, and how often it asked.
+            throw AssertionError(
+                "No results. Access: ${StorageAccessCheck.current(instr.targetContext)}, the app now sees ${photosListed()} of 2, index: ${indexed()}", e
+            )
+        }
     }
 
     /** Presses a button of Android's permission prompt, by its resource name. */
@@ -113,7 +136,7 @@ class FirstScanTest {
         rule.onNodeWithText("Photos & videos").performClick()
         if (Build.VERSION.SDK_INT >= 34) pressPrompt("permission_allow_all_button") else pressPrompt("permission_allow_button")
 
-        rule.waitUntilAtLeastOneExists(hasContentDescription("E2E_first.png"), 120_000)
+        waitForResults(120_000)
         // What this mode leaves out is offered now, after the results.
         val banner = hasText("Photos & videos only")
         rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(banner)
@@ -146,14 +169,8 @@ class FirstScanTest {
         val wanted = if (Build.VERSION.SDK_INT >= 33) listOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
         else listOf(Manifest.permission.READ_EXTERNAL_STORAGE)
         wanted.forEach { instr.uiAutomation.grantRuntimePermission(instr.targetContext.packageName, it) }
-        // Android's photo index takes a moment to follow a grant made this way, longer than a person needs to come back.
-        val listed = System.currentTimeMillis() + 20_000
-        while (photosListed() < 2) {
-            check(System.currentTimeMillis() < listed) { "Android doesn't list the test photos (${photosListed()} of 2)" }
-            Thread.sleep(200)
-        }
         instr.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
 
-        rule.waitUntilAtLeastOneExists(hasContentDescription("E2E_first.png"), 60_000)
+        waitForResults(60_000)
     }
 }
