@@ -6,11 +6,14 @@ import android.os.Environment
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performScrollToNode
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.test.core.app.ActivityScenario
@@ -121,8 +124,12 @@ class AccessAutoReturnTest {
         // …and the scan has started: Home's button goes away and the two copies turn up.
         rule.waitUntilDoesNotExist(SCAN_BUTTON, 10_000)
         try {
-            rule.waitUntilAtLeastOneExists(hasContentDescription("E2E_return.png"), 60_000)
-        } catch (e: ComposeTimeoutException) {
+            rule.waitUntilAtLeastOneExists(hasText("can be reclaimed", substring = true), 60_000)
+            // Duplicates left on the phone by other tests may be listed above ours: scroll to it.
+            val copy = hasContentDescription("E2E_return.png")
+            rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(copy)
+            rule.onAllNodes(copy).onFirst().assertExists()
+        } catch (e: Throwable) { // a wait that times out, or a scroll that finds nothing
             throw AssertionError("The two copies never turned up. Steps: $steps. On screen: ${onScreen()}", e)
         }
     }
