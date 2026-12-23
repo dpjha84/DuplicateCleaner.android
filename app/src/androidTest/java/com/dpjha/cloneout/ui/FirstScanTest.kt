@@ -1,6 +1,8 @@
 package com.dpjha.cloneout.ui
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.graphics.Bitmap
+import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.Environment
 import android.view.accessibility.AccessibilityNodeInfo
@@ -26,6 +28,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 
 /**
@@ -51,7 +55,17 @@ class FirstScanTest {
         val bmp = Bitmap.createBitmap(320, 240, Bitmap.Config.ARGB_8888)
         for (y in 0 until 240) for (x in 0 until 320) bmp.setPixel(x, y, (0xFF shl 24) or rnd.nextInt(0xFFFFFF))
         val png = java.io.ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
-        listOf("One", "Two").forEach { File(dir, "$it/E2E_first.png").apply { parentFile!!.mkdirs(); writeBytes(png) } }
+        val photos = listOf("One", "Two").map { File(dir, "$it/E2E_first.png") }
+        photos.forEach { it.parentFile!!.mkdirs(); it.writeBytes(png) }
+        // Photos mode lists what Android has indexed, as the camera and chat apps make sure of.
+        val indexed = CountDownLatch(photos.size)
+        MediaScannerConnection.scanFile(instr.targetContext, photos.map { it.path }.toTypedArray(), null) { _, _ -> indexed.countDown() }
+        indexed.await(20, TimeUnit.SECONDS)
+        // Without this flag UiAutomation leaves out the resource names pressPrompt() looks for.
+        instr.uiAutomation.serviceInfo = instr.uiAutomation.serviceInfo.apply {
+            flags = flags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
+                AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        }
         scenario = ActivityScenario.launch(MainActivity::class.java)
     }
 
@@ -65,9 +79,10 @@ class FirstScanTest {
     private fun pressPrompt(vararg ids: String) {
         val end = System.currentTimeMillis() + 15_000
         while (System.currentTimeMillis() < end) {
-            val window = instr.uiAutomation.rootInActiveWindow
-            for (id in ids) {
-                val node = window?.findAccessibilityNodeInfosByViewId("com.android.permissioncontroller:id/$id")?.firstOrNull()
+            // Every window: a busy emulator may put an unrelated "isn't responding" box on top.
+            val roots = instr.uiAutomation.windows.mapNotNull { it.root }
+            for (id in ids) for (root in roots) {
+                val node = root.findAccessibilityNodeInfosByViewId("com.android.permissioncontroller:id/$id")?.firstOrNull()
                 if (node != null && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return
             }
             Thread.sleep(100)
