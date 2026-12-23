@@ -522,7 +522,13 @@ internal fun BottomBar(
     val fits = state.fits(summary.bytes)
     Surface(tonalElevation = 3.dp, shadowElevation = 8.dp) {
         Column {
-            if (!state.isPro && state.adsAllowed) BannerAd(Modifier.fillMaxWidth())
+            // The banner arrives after the results do. Its space is kept from the start, or it would push the
+            // list up and put the ad under a finger that was going for a file.
+            if (!state.isPro) {
+                Box(Modifier.fillMaxWidth().height(BANNER_HEIGHT)) {
+                    if (state.adsAllowed) BannerAd(Modifier.fillMaxWidth())
+                }
+            }
             if (state.freeCleanLeftovers && !fits && !state.similarLocked) {
                 Text(
                     "Pro would clean the other ${formatSize(summary.bytes)} too.",

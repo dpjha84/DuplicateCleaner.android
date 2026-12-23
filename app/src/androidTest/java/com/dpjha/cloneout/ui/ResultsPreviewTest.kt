@@ -11,8 +11,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -27,6 +29,7 @@ import com.dpjha.cloneout.data.MediaFile
 import com.dpjha.cloneout.data.SimilarGroup
 import com.dpjha.cloneout.data.SimilarPhoto
 import com.dpjha.cloneout.ui.theme.AppTheme
+import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -111,6 +114,22 @@ class ResultsPreviewTest {
         rule.waitForIdle()
         rule.onAllNodesWithContentDescription("IMG_copy.png")[0].performScrollTo().performClick()
         flipThrough(3)
+    }
+
+    /**
+     * The banner turns up after the results do. If it pushes the list up, a tap meant for a file lands on the
+     * ad (seen on the Android 14 emulator), so its space has to be there from the start.
+     */
+    @Test
+    fun bannerAdArriving_movesNothing() {
+        fun listBottom() = rule.onAllNodes(hasScrollToNodeAction()).onFirst().fetchSemanticsNode().boundsInRoot.bottom
+        val before = listBottom()
+        rule.runOnIdle { vm.startAds() }
+        rule.waitForIdle()
+        assertEquals("the list when the banner is added", before, listBottom(), 0.5f)
+        Thread.sleep(8000) // let the test banner load
+        rule.waitForIdle()
+        assertEquals("the list when the banner has loaded", before, listBottom(), 0.5f)
     }
 
     @Test

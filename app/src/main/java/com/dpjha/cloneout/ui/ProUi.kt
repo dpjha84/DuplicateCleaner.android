@@ -54,6 +54,9 @@ data class ProActions(
     val restore: () -> Unit
 )
 
+/** The height of [AdSize.BANNER] (320 x 50). */
+val BANNER_HEIGHT = 50.dp
+
 @Composable
 fun BannerAd(modifier: Modifier = Modifier) {
     AndroidView(
