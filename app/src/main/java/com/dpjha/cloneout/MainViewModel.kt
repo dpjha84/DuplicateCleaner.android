@@ -13,6 +13,8 @@ import androidx.lifecycle.viewModelScope
 import com.dpjha.cloneout.ads.AdManager
 import com.dpjha.cloneout.billing.BillingManager
 import com.dpjha.cloneout.billing.Entitlements
+import com.dpjha.cloneout.billing.PlayStoreClient
+import com.dpjha.cloneout.billing.StoreClient
 import com.dpjha.cloneout.data.CleanMode
 import com.dpjha.cloneout.data.DuplicateGroup
 import com.dpjha.cloneout.data.DuplicateScanner
@@ -335,13 +337,18 @@ fun folderStats(groups: List<DuplicateGroup>): List<FolderStat> =
         .map { (folder, files) -> FolderStat(folder, files.size, files.sumOf { it.size }) }
         .sortedByDescending { it.bytes }
 
-class MainViewModel(private val app: Application) : AndroidViewModel(app) {
+class MainViewModel internal constructor(
+    private val app: Application,
+    store: StoreClient
+) : AndroidViewModel(app) {
+
+    constructor(app: Application) : this(app, PlayStoreClient(app))
 
     private val hashCache = FileHashCache(app)
     private val scanner = DuplicateScanner(hashCache)
     private val similarScanner = SimilarPhotoScanner(app)
     private val entitlements = Entitlements(app)
-    private val billing = BillingManager(app, entitlements)
+    private val billing = BillingManager(store, entitlements)
     private val ads = AdManager(app)
 
     /** Called once the consent flow says ads may be requested. */

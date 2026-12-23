@@ -1,19 +1,8 @@
 package com.dpjha.cloneout.billing
 
 import android.app.Activity
-import android.content.Context
+import com.android.billingclient.api.BillingClient.BillingResponseCode
 import com.dpjha.cloneout.telemetry.Telemetry
-import com.android.billingclient.api.AcknowledgePurchaseParams
-import com.android.billingclient.api.BillingClient
-import com.android.billingclient.api.BillingClientStateListener
-import com.android.billingclient.api.BillingFlowParams
-import com.android.billingclient.api.BillingResult
-import com.android.billingclient.api.PendingPurchasesParams
-import com.android.billingclient.api.ProductDetails
-import com.android.billingclient.api.Purchase
-import com.android.billingclient.api.PurchasesUpdatedListener
-import com.android.billingclient.api.QueryProductDetailsParams
-import com.android.billingclient.api.QueryPurchasesParams
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -26,9 +15,9 @@ import kotlinx.coroutines.flow.asStateFlow
  * Create an in-app product (not a subscription) with ID [PRO_PRODUCT_ID] in Play Console.
  */
 class BillingManager(
-    context: Context,
+    private val store: StoreClient,
     private val entitlements: Entitlements
-) : PurchasesUpdatedListener {
+) {
 
     private val _isPro = MutableStateFlow(entitlements.isProCached)
     val isPro: StateFlow<Boolean> = _isPro.asStateFlow()
@@ -44,75 +33,55 @@ class BillingManager(
     val events: SharedFlow<String> = _events.asSharedFlow()
 
     /** Bumped when a purchase completes, so an older, slower ownership query can't undo it. */
-    @Volatile private var purchaseEpoch = 0
+    private var purchaseEpoch = 0
     /** The user tapped Restore and is waiting for an answer. */
     private var restorePending = false
     private var connecting = false
 
-    private var productDetails: ProductDetails? = null
-    private var priceMicros = 0L
-    private var currency = ""
+    private var product: StoreProduct? = null
 
-    private val client: BillingClient = BillingClient.newBuilder(context.applicationContext)
-        .setListener(this)
-        .enablePendingPurchases(
-            PendingPurchasesParams.newBuilder().enableOneTimeProducts().build()
-        )
-        .build()
+    init {
+        store.setPurchaseListener(::onPurchasesUpdated)
+    }
 
     fun connect() {
-        if (client.isReady) {
+        if (store.isReady) {
             loadProduct()
             refresh()
             return
         }
         if (connecting) return
         connecting = true
-        client.startConnection(object : BillingClientStateListener {
-            override fun onBillingSetupFinished(result: BillingResult) {
+        store.connect(
+            onResult = { code ->
                 connecting = false
-                if (result.responseCode == BillingClient.BillingResponseCode.OK) {
+                if (code == BillingResponseCode.OK) {
                     loadProduct()
                     refresh()
                 } else {
                     _unavailable.value = true
-                    Telemetry.event("billing_setup_failed", "code" to result.responseCode)
+                    Telemetry.event("billing_setup_failed", "code" to code)
                     if (restorePending) {
                         restorePending = false
                         _events.tryEmit("Couldn't reach Google Play. Check your connection and try again.")
                     }
                 }
-            }
-
-            override fun onBillingServiceDisconnected() {
-                // Reconnects on the next connect() / purchase attempt.
-                connecting = false
-            }
-        })
+            },
+            // Reconnects on the next connect() / purchase attempt.
+            onDisconnected = { connecting = false }
+        )
     }
 
     private fun loadProduct() {
-        val params = QueryProductDetailsParams.newBuilder()
-            .setProductList(
-                listOf(
-                    QueryProductDetailsParams.Product.newBuilder()
-                        .setProductId(PRO_PRODUCT_ID)
-                        .setProductType(BillingClient.ProductType.INAPP)
-                        .build()
-                )
-            )
-            .build()
-        client.queryProductDetailsAsync(params) { result, queryResult ->
-            if (result.responseCode == BillingClient.BillingResponseCode.OK) {
-                productDetails = queryResult.productDetailsList.firstOrNull()
-                _price.value = productDetails?.oneTimePurchaseOfferDetails?.formattedPrice
-                priceMicros = productDetails?.oneTimePurchaseOfferDetails?.priceAmountMicros ?: 0L
-                currency = productDetails?.oneTimePurchaseOfferDetails?.priceCurrencyCode ?: ""
-                _unavailable.value = productDetails == null
-                if (productDetails == null) Telemetry.event("billing_product_missing")
+        store.queryProduct { code, found ->
+            if (code == BillingResponseCode.OK) {
+                product = found
+                _price.value = found?.price
+                _unavailable.value = found == null
+                if (found == null) Telemetry.event("billing_product_missing")
             } else {
                 _unavailable.value = true
-                Telemetry.event("billing_product_failed", "code" to result.responseCode)
+                Telemetry.event("billing_product_failed", "code" to code)
             }
         }
     }
@@ -120,19 +89,16 @@ class BillingManager(
     /** Re-checks what the user owns. Also serves as "Restore purchase". */
     fun refresh(userInitiated: Boolean = false) {
         if (userInitiated) restorePending = true
-        if (!client.isReady) {
+        if (!store.isReady) {
             connect()
             return
         }
         val epoch = purchaseEpoch
-        val params = QueryPurchasesParams.newBuilder()
-            .setProductType(BillingClient.ProductType.INAPP)
-            .build()
-        client.queryPurchasesAsync(params) { result, purchases ->
+        store.queryPurchases { code, purchases ->
             val manual = restorePending
             restorePending = false
-            if (result.responseCode == BillingClient.BillingResponseCode.OK) {
-                val owned = purchases.filter(::isProPurchase)
+            if (code == BillingResponseCode.OK) {
+                val owned = purchases.filter { it.purchased }
                 Telemetry.event(
                     "pro_status_check",
                     "owned" to owned.size,
@@ -151,9 +117,9 @@ class BillingManager(
                     )
                 }
             } else {
-                Telemetry.event("pro_status_check", "code" to result.responseCode, "cached" to entitlements.isProCached, "manual" to manual)
+                Telemetry.event("pro_status_check", "code" to code, "cached" to entitlements.isProCached, "manual" to manual)
                 if (manual) {
-                    Telemetry.event("restore_purchase_result", "found" to false, "code" to result.responseCode)
+                    Telemetry.event("restore_purchase_result", "found" to false, "code" to code)
                     _events.tryEmit("Couldn't reach Google Play. Check your connection and try again.")
                 }
             }
@@ -161,8 +127,8 @@ class BillingManager(
     }
 
     fun launchPurchase(activity: Activity) {
-        val details = productDetails
-        if (!client.isReady || details == null) {
+        val p = product
+        if (!store.isReady || p == null) {
             Telemetry.event("purchase_blocked", "store_unavailable" to _unavailable.value)
             _events.tryEmit(
                 if (_unavailable.value) "Couldn't reach Google Play. Check your connection and try again. Purchases need the Play Store version of Cloneout."
@@ -171,39 +137,28 @@ class BillingManager(
             connect()
             return
         }
-        val flow = BillingFlowParams.newBuilder()
-            .setProductDetailsParamsList(
-                listOf(
-                    BillingFlowParams.ProductDetailsParams.newBuilder()
-                        .setProductDetails(details)
-                        .build()
-                )
-            )
-            .build()
         Telemetry.event(
             "begin_checkout",
-            "item_id" to PRO_PRODUCT_ID, "value" to (priceMicros / 1_000_000.0), "currency" to currency
+            "item_id" to PRO_PRODUCT_ID, "value" to (p.priceMicros / 1_000_000.0), "currency" to p.currency
         )
-        val launchResult = client.launchBillingFlow(activity, flow)
-        when (launchResult.responseCode) {
-            BillingClient.BillingResponseCode.OK -> Unit
-            BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED -> refresh()
+        when (val code = store.launchCheckout(activity, p)) {
+            BillingResponseCode.OK -> Unit
+            BillingResponseCode.ITEM_ALREADY_OWNED -> refresh()
             else -> {
-                Telemetry.event("purchase_error", "code" to launchResult.responseCode, "stage" to "launch")
+                Telemetry.event("purchase_error", "code" to code, "stage" to "launch")
                 _events.tryEmit("Couldn't open the purchase screen. Please try again.")
             }
         }
     }
 
-    override fun onPurchasesUpdated(result: BillingResult, purchases: MutableList<Purchase>?) {
-        when (result.responseCode) {
-            BillingClient.BillingResponseCode.OK -> {
-                val list = purchases.orEmpty()
-                if (list.any { it.products.contains(PRO_PRODUCT_ID) && it.purchaseState == Purchase.PurchaseState.PENDING }) {
+    private fun onPurchasesUpdated(code: Int, purchases: List<StorePurchase>) {
+        when (code) {
+            BillingResponseCode.OK -> {
+                if (purchases.any { it.pending }) {
                     Telemetry.event("purchase_pending")
                     _events.tryEmit("Payment pending. Pro unlocks when it completes.")
                 }
-                val owned = list.filter(::isProPurchase)
+                val owned = purchases.filter { it.purchased }
                 if (owned.isNotEmpty()) {
                     purchaseEpoch++
                     owned.forEach(::acknowledgeIfNeeded)
@@ -211,31 +166,25 @@ class BillingManager(
                     Telemetry.event(
                         "purchase",
                         "item_id" to PRO_PRODUCT_ID,
-                        "value" to (priceMicros / 1_000_000.0),
-                        "currency" to currency,
+                        "value" to ((product?.priceMicros ?: 0L) / 1_000_000.0),
+                        "currency" to (product?.currency ?: ""),
                         "transaction_id" to owned.first().orderId
                     )
                     _events.tryEmit("Thank you! Pro is unlocked.")
                 }
             }
-            BillingClient.BillingResponseCode.USER_CANCELED -> Telemetry.event("purchase_cancel")
-            BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED -> refresh()
+            BillingResponseCode.USER_CANCELED -> Telemetry.event("purchase_cancel")
+            BillingResponseCode.ITEM_ALREADY_OWNED -> refresh()
             else -> {
-                Telemetry.event("purchase_error", "code" to result.responseCode, "stage" to "result")
+                Telemetry.event("purchase_error", "code" to code, "stage" to "result")
                 _events.tryEmit("The purchase didn't complete. If you were charged, tap Restore purchase in Settings.")
                 refresh() // if the payment did go through, Pro unlocks right away
             }
         }
     }
 
-    private fun isProPurchase(p: Purchase): Boolean =
-        p.products.contains(PRO_PRODUCT_ID) && p.purchaseState == Purchase.PurchaseState.PURCHASED
-
-    private fun acknowledgeIfNeeded(p: Purchase) {
-        if (p.isAcknowledged) return
-        client.acknowledgePurchase(
-            AcknowledgePurchaseParams.newBuilder().setPurchaseToken(p.purchaseToken).build()
-        ) { /* Play refunds unacknowledged purchases after 3 days; retried on next refresh(). */ }
+    private fun acknowledgeIfNeeded(p: StorePurchase) {
+        if (!p.acknowledged) store.acknowledge(p.token)
     }
 
     private fun setPro(value: Boolean) {
