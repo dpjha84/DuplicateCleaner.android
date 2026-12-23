@@ -4,7 +4,11 @@ import android.graphics.Bitmap
 import android.os.Build
 import android.os.Environment
 import android.os.ParcelFileDescriptor
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.lifecycle.Lifecycle
@@ -40,7 +44,9 @@ class AccessAutoReturnTest {
 
     private val instr = InstrumentationRegistry.getInstrumentation()
     private val pkg = instr.targetContext.packageName
-    private val dir = File(Environment.getExternalStorageDirectory(), "Pictures/CloneoutReturn")
+
+    /** New for each run: Android 11 won't let a reinstalled app write a path its last install used. */
+    private val dir = File(Environment.getExternalStorageDirectory(), "Pictures/CloneoutReturn${System.currentTimeMillis()}")
     private var scenario: ActivityScenario<MainActivity>? = null
 
     /** Every lifecycle step since Settings was asked for, so a short one can't slip between two looks. */
@@ -114,6 +120,15 @@ class AccessAutoReturnTest {
         waitFor("Cloneout to come back", 15_000) { isBack() && scenario!!.state == Lifecycle.State.RESUMED }
         // …and the scan has started: Home's button goes away and the two copies turn up.
         rule.waitUntilDoesNotExist(SCAN_BUTTON, 10_000)
-        rule.waitUntilAtLeastOneExists(hasContentDescription("E2E_return.png"), 60_000)
+        try {
+            rule.waitUntilAtLeastOneExists(hasContentDescription("E2E_return.png"), 60_000)
+        } catch (e: ComposeTimeoutException) {
+            throw AssertionError("The two copies never turned up. Steps: $steps. On screen: ${onScreen()}", e)
+        }
+    }
+
+    private fun onScreen() = rule.onAllNodes(SemanticsMatcher("any") { true }).fetchSemanticsNodes().flatMap { n ->
+        n.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } +
+            n.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
     }
 }

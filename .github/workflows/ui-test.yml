@@ -83,4 +83,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ui-test-report-api${{ matrix.api-level }}
-          path: app/build/reports/androidTests*/
+          # The device log of each test says why one failed on an emulator we can't reach.
+          path: |
+            app/build/reports/androidTests*/
+            app/build/outputs/androidTest-results/
