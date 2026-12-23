@@ -91,6 +91,8 @@ class FullAppPreviewTest {
         rule.waitUntilAtLeastOneExists(hasContentDescription("E2E_copy.png"), 120_000)
         rule.waitForIdle()
 
+        // On a small screen the first card starts below the fold; performScrollTo alone only moves its row sideways.
+        rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasContentDescription("E2E_copy.png"))
         rule.onAllNodesWithContentDescription("E2E_copy.png")[0].performScrollTo().performClick()
         rule.onNodeWithText("1 of 3", substring = true).assertIsDisplayed()
         rule.onNodeWithContentDescription("Next").performClick()

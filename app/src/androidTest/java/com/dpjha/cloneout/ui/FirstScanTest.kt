@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.Environment
+import android.provider.MediaStore
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasContentDescription
@@ -92,6 +93,12 @@ class FirstScanTest {
         error("Android's permission prompt didn't show ${ids.toList()}")
     }
 
+    /** How many of this test's photos Android's index shows the app. */
+    private fun photosListed(): Int = instr.targetContext.contentResolver.query(
+        MediaStore.Images.Media.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Images.Media._ID),
+        "${MediaStore.Images.Media.DISPLAY_NAME} = ?", arrayOf("E2E_first.png"), null
+    )?.use { it.count } ?: 0
+
     @Test
     fun firstTapAsksAndroid_noIsNotADeadEnd_allowStartsTheScan() {
         rule.waitUntilAtLeastOneExists(SCAN_BUTTON, 20_000)
@@ -139,6 +146,12 @@ class FirstScanTest {
         val wanted = if (Build.VERSION.SDK_INT >= 33) listOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
         else listOf(Manifest.permission.READ_EXTERNAL_STORAGE)
         wanted.forEach { instr.uiAutomation.grantRuntimePermission(instr.targetContext.packageName, it) }
+        // Android's photo index takes a moment to follow a grant made this way, longer than a person needs to come back.
+        val listed = System.currentTimeMillis() + 20_000
+        while (photosListed() < 2) {
+            check(System.currentTimeMillis() < listed) { "Android doesn't list the test photos (${photosListed()} of 2)" }
+            Thread.sleep(200)
+        }
         instr.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
 
         rule.waitUntilAtLeastOneExists(hasContentDescription("E2E_first.png"), 60_000)
