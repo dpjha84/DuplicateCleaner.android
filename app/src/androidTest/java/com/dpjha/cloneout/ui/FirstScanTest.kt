@@ -1,5 +1,7 @@
 package com.dpjha.cloneout.ui
 
+import android.Manifest
+import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.graphics.Bitmap
 import android.media.MediaScannerConnection
@@ -36,8 +38,8 @@ import kotlin.random.Random
  * A new user's first scan on Android 11+: "Find duplicates" goes straight to Android's photos & videos prompt,
  * and Allow starts the scan. Saying no first is not a dead end.
  *
- * Needs a fresh install (taking access away again would kill the app and the test), so CI runs it on its own
- * first; in the full run it is skipped when another test already got All files access.
+ * Each test needs a fresh install (taking access away again would kill the app and the test), so CI runs each
+ * on its own first; in the full run they are skipped once another test got access.
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
@@ -109,5 +111,36 @@ class FirstScanTest {
         val banner = hasText("Photos & videos only")
         rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(banner)
         rule.onNode(banner).assertExists()
+    }
+
+    /** After two noes Android stops asking. Its settings page is the way back in, and the scan carries on from there. */
+    @Test
+    fun blockedPrompt_allowedInSettings_startsTheScan() {
+        rule.waitUntilAtLeastOneExists(SCAN_BUTTON, 20_000)
+        rule.onNode(SCAN_BUTTON).performClick()
+        pressPrompt("permission_deny_button")
+        rule.waitUntilAtLeastOneExists(hasText("needs your photos and videos", substring = true), 10_000)
+        rule.onNode(SCAN_BUTTON).performClick()
+        rule.onNodeWithText("Photos & videos").performClick()
+        pressPrompt("permission_deny_and_dont_ask_again_button", "permission_deny_button")
+
+        // Third try: no prompt can show any more, so the app's page in Android's settings opens.
+        rule.waitUntilAtLeastOneExists(SCAN_BUTTON, 10_000)
+        rule.onNode(SCAN_BUTTON).performClick()
+        rule.onNodeWithText("Photos & videos").performClick()
+        val end = System.currentTimeMillis() + 20_000
+        while (instr.uiAutomation.windows.none { it.root?.packageName == "com.android.settings" }) {
+            check(System.currentTimeMillis() < end) { "Android's settings didn't open" }
+            Thread.sleep(200)
+        }
+        Thread.sleep(1_000)
+
+        // Allow there (the switches differ per Android version, so grant directly) and come back.
+        val wanted = if (Build.VERSION.SDK_INT >= 33) listOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
+        else listOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        wanted.forEach { instr.uiAutomation.grantRuntimePermission(instr.targetContext.packageName, it) }
+        instr.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+
+        rule.waitUntilAtLeastOneExists(hasContentDescription("E2E_first.png"), 60_000)
     }
 }

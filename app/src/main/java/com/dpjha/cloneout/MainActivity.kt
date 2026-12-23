@@ -46,6 +46,12 @@ class MainActivity : ComponentActivity() {
     /** Set when we sent the user to Settings for All files access (checked when they come back). */
     private var scanAfterSettings = false
 
+    /**
+     * They really left for that page. Android hands over the prompt's answer just before onResume, so when a
+     * blocked prompt sends them to Settings, that same onResume must not count as coming back.
+     */
+    private var leftForSettings = false
+
     /** False when they went there from the "Allow" banner: just refresh, don't start a scan. */
     private var runAfterSettings = true
 
@@ -171,6 +177,7 @@ class MainActivity : ComponentActivity() {
     private fun restoreAsked(saved: Bundle?) {
         if (saved == null) return
         scanAfterSettings = saved.getBoolean("scanAfterSettings")
+        leftForSettings = scanAfterSettings
         runAfterSettings = saved.getBoolean("runAfterSettings", true)
         settingsForMedia = saved.getBoolean("settingsForMedia")
         rationaleBefore = saved.getBoolean("rationaleBefore")
@@ -371,6 +378,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onPause() {
+        super.onPause()
+        if (scanAfterSettings) leftForSettings = true
+    }
+
     override fun onResume() {
         super.onResume()
         // Back from the settings page (by itself or by the user): stop watching.
@@ -384,8 +396,9 @@ class MainActivity : ComponentActivity() {
         viewModel.refreshTrash()
         // Free space and the Home card sizes can change while the app is in the background.
         viewModel.refreshHome()
-        if (scanAfterSettings) {
+        if (scanAfterSettings && leftForSettings) {
             scanAfterSettings = false
+            leftForSettings = false
             val granted = if (settingsForMedia) access != StorageAccess.NONE else access == StorageAccess.FULL
             Telemetry.event(
                 if (settingsForMedia) "media_permission_result" else "storage_permission_result",

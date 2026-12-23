@@ -70,10 +70,11 @@ jobs:
           arch: x86_64
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          # FirstScanTest needs a fresh install (no access yet), so it runs on its own first; the plugin
+          # FirstScanTest's tests each need a fresh install (no access yet), so they run one by one first; the plugin
           # uninstalls the app after each run. Each line below is run as a separate command.
           script: |
-            if [ -f app/src/androidTest/java/com/dpjha/cloneout/ui/FirstScanTest.kt ]; then gradle connectedDebugAndroidTest --stacktrace -Pandroid.testInstrumentationRunnerArguments.class=com.dpjha.cloneout.ui.FirstScanTest && mv app/build/reports/androidTests app/build/reports/androidTestsFirstScan; fi
+            if [ -f app/src/androidTest/java/com/dpjha/cloneout/ui/FirstScanTest.kt ]; then gradle connectedDebugAndroidTest --stacktrace -Pandroid.testInstrumentationRunnerArguments.class=com.dpjha.cloneout.ui.FirstScanTest#firstTapAsksAndroid_noIsNotADeadEnd_allowStartsTheScan && mv app/build/reports/androidTests app/build/reports/androidTestsFirstScan; fi
+            if [ -f app/src/androidTest/java/com/dpjha/cloneout/ui/FirstScanTest.kt ]; then gradle connectedDebugAndroidTest --stacktrace -Pandroid.testInstrumentationRunnerArguments.class=com.dpjha.cloneout.ui.FirstScanTest#blockedPrompt_allowedInSettings_startsTheScan && mv app/build/reports/androidTests app/build/reports/androidTestsBlockedPrompt; fi
             gradle connectedDebugAndroidTest --stacktrace
 
       - name: Upload test report
