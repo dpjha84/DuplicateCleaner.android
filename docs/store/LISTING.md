@@ -1,17 +1,17 @@
 # Play Store listing (copy/paste), 1.4.0
 
-## New Year offer: Pro ₹49 (was ₹99) until Jan 5 (temporary edits, undo on Jan 5)
+## New Year offer: Pro ₹49 (was ₹99) until 15 Jan 2027 (temporary edits, undo on 15 Jan)
 Google's listing rules keep prices and "sale" words out of the app name, icon and developer name, so
 the offer goes only at the top of the full description and in the release notes. Short description unchanged.
 
 **Add as the first line of the full description (English):**
-NEW YEAR OFFER: Cloneout Pro for ₹49 instead of ₹99, one-time, until 5 January.
+NEW YEAR OFFER: Cloneout Pro for ₹49 instead of ₹99, one-time, until 15 January 2027.
 
 **Add as the first line of the full description (Hindi):**
-नए साल का ऑफ़र: Cloneout Pro सिर्फ़ ₹49 में (₹99 की जगह), एक बार की ख़रीद, 5 जनवरी तक।
+नए साल का ऑफ़र: Cloneout Pro सिर्फ़ ₹49 में (₹99 की जगह), एक बार की ख़रीद, 15 जनवरी 2027 तक।
 
 **Play Console price change:** Monetize › Products › In-app products › Pro › Price: India ₹49; other
-countries via "convert" from about US$0.59. Note the current prices first and restore them on Jan 5,
+countries via "convert" from about US$0.59. Note the current prices first and restore them on 15 Jan,
 together with removing the lines above.
 
 
