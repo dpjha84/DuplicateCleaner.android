@@ -1,6 +1,6 @@
 # Privacy Policy: Cloneout
 
-_Last updated: 16 November 2026_
+_Last updated: 24 December 2026_
 
 Cloneout: Duplicate Cleaner ("the app") is published by [YOUR NAME OR COMPANY] ("we"). Contact: [CONTACT EMAIL].
 
@@ -13,17 +13,26 @@ File names, contents, hashes and previews are **not uploaded, sold or shared** w
 We do not have accounts, and we do not collect your name, email address, contacts, location or messages.
 
 ## Permissions
-- **All files access / storage:** needed to read files across your storage so duplicates can be found,
-  and to move the copies you select into a trash folder. Nothing is removed without your confirmation.
-- **Internet and network state:** used only for ads and Google Play purchases.
+- **Photos and videos:** asked for first, so the app can compare them and find duplicates.
+- **All files access / storage:** optional on Android 11 and later. It lets the app also check documents, downloads, music
+  and other files, and move the files you choose into a trash folder. On Android 10 and earlier, storage access covers all of this.
+- **Notifications:** optional, for the low-storage alert and the weekly check for new duplicates. You can turn both off in Settings.
+
+Nothing is removed unless you choose to clean it.
+- **Internet and network state:** used for ads, Google Play purchases, and analytics and crash reports.
 - **Advertising ID:** used by the ad provider (see below).
 
-## Trash folder
-Files you remove are moved to a folder named "Cloneout Trash" on your storage. You can restore
-them or delete them permanently from within the app. Uninstalling the app does not delete this folder.
+## Trash
+With All files access (or storage access on Android 10 and earlier), files you clean are moved to a folder named
+"Cloneout Trash" on your storage. You can restore them or delete them permanently from within the app. Uninstalling the
+app does not delete this folder.
+With access to photos and videos only, Android asks you to confirm and moves the files to your phone's own trash, where
+it keeps them for 30 days.
+If you choose permanent deletion in Settings, files are deleted straight away and cannot be restored.
 
 ## Ads (Google AdMob)
-The free version offers optional rewarded ads (you watch a short ad to earn extra free cleanup), served by Google AdMob.
+The free version shows banner ads on the results and list screens, and offers optional rewarded ads (you watch a short ad to earn
+extra free cleanup). Both are served by Google AdMob.
 Where required by law (for example in the EEA and UK), the app first asks for your consent through Google's
 User Messaging Platform, and you can change your choice later in Settings ("Ad privacy choices"). AdMob may collect and use your advertising ID,
 IP address, device and app information, and ad interaction data to show and measure ads.

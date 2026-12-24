@@ -82,18 +82,28 @@ Caption style: big white text on the brand indigo-violet gradient above the phon
 
 ## 1.5.0 release notes (What's new, 500 max): use when 1.5.0 goes out, not before
 - Start faster: allow photos and videos, and the scan begins. Full access is optional and can wait
-- Over your free cleanup? Clean what fits in one tap, or everything with Pro
+- Over your free cleanup? Clean what fits, or everything with Pro
 - Buying Pro is more reliable when Google Play is slow to connect
 - Clearer messages on the Pro screen
+- The results no longer jump when an ad loads
 
-**Change in the full description together with 1.5.0** (the app now asks for photos and videos first, and that mode
+**Change in the full description when 1.5.0 goes to everyone** (not for internal testing: 1.4.0 uses the same listing).
+
+1. PERMISSION paragraph (the app now asks for photos and videos first, and that mode
 no longer includes music on Android 13+). Replace the PERMISSION paragraph with:
 > Cloneout starts with access to your photos and videos. To also check documents, downloads, music and everything WhatsApp saves, turn on "All files access" whenever you like.
 
+2. First bullet of SAFE BY DESIGN (in photos & videos mode files go to the phone's own trash, without Undo in the app):
+> - Cleaned files go to Trash first, so you can bring them back if you change your mind
+
+The same bullet in Hindi (have a native speaker read it once):
+> - साफ़ की गई फ़ाइलें पहले ट्रैश में जाती हैं, इसलिए मन बदलने पर उन्हें वापस ला सकते हैं
+
 **Hindi release notes (1.5.0):** have a native speaker read them once.
 - जल्दी शुरू करें: फ़ोटो और वीडियो की अनुमति दें, और स्कैन शुरू। पूरी अनुमति ज़रूरी नहीं, बाद में भी दे सकते हैं
-- फ़्री सफ़ाई से ज़्यादा चुना है? जितना फ़्री में हो सके एक टैप में साफ़ करें, या Pro से सब कुछ
+- फ़्री सफ़ाई से ज़्यादा चुना है? जितना फ़्री में हो सके साफ़ करें, या Pro से सब कुछ
 - Google Play धीरे जुड़े तब भी Pro ख़रीदना आसान
+- विज्ञापन लोड होने पर नतीजे अब अपनी जगह से नहीं हिलते
 
 ### Hindi (hi-IN) listing
 Play Console → Store presence → Main store listing → Manage translations → Add Hindi.
