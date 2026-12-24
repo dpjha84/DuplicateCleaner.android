@@ -1,4 +1,4 @@
-# Play Store listing (copy/paste), 1.4.0
+# Play Store listing (copy/paste), 1.5.0
 
 ## New Year offer: Pro ₹49 (was ₹99) until 15 Jan 2027 (temporary edits, undo on 15 Jan)
 Google's listing rules keep prices and "sale" words out of the app name, icon and developer name, so
@@ -16,7 +16,7 @@ together with removing the lines above.
 
 
 Positioning: **the cleaner for what the built-in one misses**: WhatsApp junk, duplicate photos, old screenshots.
-Every claim below is something the app really does in 1.4.0. Don't add claims the app can't back up.
+Every claim below is something the app really does in 1.5.0. Don't add claims the app can't back up.
 
 **App name (30 max):** Cloneout: Photo & Chat Cleaner
 (Was "Cloneout: Duplicate Photos". "WhatsApp" stays out of the name: Google rejects third-party trademarks
@@ -44,7 +44,7 @@ KNOW WHEN SPACE RUNS OUT
 - A weekly check tells you when new duplicates pile up
 
 SAFE BY DESIGN
-- Nothing is deleted straight away: cleaned files go to Trash, and Undo puts them back
+- Cleaned files go to Trash first, so you can bring them back if you change your mind
 - Preview photos, play videos and audio, and read PDFs before you decide
 - Everything is checked on your phone. No account, nothing uploaded
 
@@ -56,7 +56,7 @@ FREE: unlimited scanning and previews, plus 500 MB of cleanup. Watch a short ad 
 PRO: one-time purchase, no subscription. Unlimited cleanup, similar-photo cleanup and no ads.
 
 PERMISSION
-Cloneout works best with "All files access" so it can check every folder, including WhatsApp's. Prefer not to? Choose "Photos & videos only" and it still finds duplicate photos, videos and music.
+Cloneout starts with access to your photos and videos. To also check documents, downloads, music and everything WhatsApp saves, turn on "All files access" whenever you like. It is used only to find files and clean the ones you choose.
 
 **Screenshots (order matters: the first two decide most installs):**
 Take them on a test phone with no private photos, faces, names or chat file names: the listing is public.
@@ -80,24 +80,12 @@ Caption style: big white text on the brand indigo-violet gradient above the phon
 - Videos in preview now have a Play button and seek bar
 - Share how much space you freed
 
-## 1.5.0 release notes (What's new, 500 max): use when 1.5.0 goes out, not before
+## 1.5.0 release notes (What's new, 500 max): live since 24 Dec 2026
 - Start faster: allow photos and videos, and the scan begins. Full access is optional and can wait
 - Over your free cleanup? Clean what fits, or everything with Pro
 - Buying Pro is more reliable when Google Play is slow to connect
 - Clearer messages on the Pro screen
 - The results no longer jump when an ad loads
-
-**Change in the full description when 1.5.0 goes to everyone** (not for internal testing: 1.4.0 uses the same listing).
-
-1. PERMISSION paragraph (the app now asks for photos and videos first, and that mode
-no longer includes music on Android 13+). Replace the PERMISSION paragraph with:
-> Cloneout starts with access to your photos and videos. To also check documents, downloads, music and everything WhatsApp saves, turn on "All files access" whenever you like.
-
-2. First bullet of SAFE BY DESIGN (in photos & videos mode files go to the phone's own trash, without Undo in the app):
-> - Cleaned files go to Trash first, so you can bring them back if you change your mind
-
-The same bullet in Hindi (have a native speaker read it once):
-> - साफ़ की गई फ़ाइलें पहले ट्रैश में जाती हैं, इसलिए मन बदलने पर उन्हें वापस ला सकते हैं
 
 **Hindi release notes (1.5.0):** have a native speaker read them once.
 - जल्दी शुरू करें: फ़ोटो और वीडियो की अनुमति दें, और स्कैन शुरू। पूरी अनुमति ज़रूरी नहीं, बाद में भी दे सकते हैं
@@ -129,13 +117,16 @@ WHATSAPP सफ़ाई
 - स्टोरेज लगभग भर जाने पर एक सूचना (3 दिन में ज़्यादा से ज़्यादा एक बार, कभी भी बंद करें)
 
 सुरक्षित और निजी
-- कुछ भी तुरंत डिलीट नहीं होता: फ़ाइलें ट्रैश में जाती हैं, और Undo से वापस आती हैं
+- साफ़ की गई फ़ाइलें पहले ट्रैश में जाती हैं, इसलिए मन बदलने पर उन्हें वापस ला सकते हैं
 - हटाने से पहले फ़ोटो देखें, वीडियो और ऑडियो चलाएं, PDF पढ़ें
 - सारी जांच आपके फ़ोन पर होती है। कोई अकाउंट नहीं, कुछ अपलोड नहीं होता
 
 फ़्री और प्रो
 फ़्री: असीमित स्कैन, और 500 MB तक सफ़ाई। छोटा विज्ञापन देखकर 50 MB और पाएं (दिन में 2 बार तक)।
 प्रो: एक बार की ख़रीद, कोई सब्सक्रिप्शन नहीं। असीमित सफ़ाई, मिलती-जुलती फ़ोटो की सफ़ाई और कोई विज्ञापन नहीं।
+
+अनुमति
+Cloneout आपकी फ़ोटो और वीडियो की अनुमति से शुरू होता है। दस्तावेज़, डाउनलोड, संगीत और WhatsApp की सारी फ़ाइलें भी जांचनी हों, तो जब चाहें "सभी फ़ाइलों का ऐक्सेस" चालू करें। इसका इस्तेमाल सिर्फ़ फ़ाइलें ढूंढने और आपकी चुनी हुई फ़ाइलें साफ़ करने के लिए होता है।
 
 **Hindi release notes:**
 - नया होम: खाली जगह, और WhatsApp, स्क्रीनशॉट व बड़ी फ़ाइलें कितनी जगह ले रही हैं
