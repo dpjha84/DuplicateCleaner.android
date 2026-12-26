@@ -201,8 +201,8 @@ fun WelcomeScreen(
             Modifier.widthIn(max = 560.dp).padding(horizontal = 24.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Above the main button, which stays in the same place on every slide.
-            if (slide.picture == StoryPicture.CLOUD) clouds.take(2).forEach { c ->
+            // Above the main button, which stays in the same place on every slide. Also on the last slide: the story stops there.
+            if (slide.picture == StoryPicture.CLOUD || index == slides.lastIndex) clouds.take(2).forEach { c ->
                 OutlinedButton(
                     onClick = { onCloud(c.info.id, slide.id) },
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),

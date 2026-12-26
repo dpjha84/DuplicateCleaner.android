@@ -42,7 +42,9 @@ data class CloudState(
     val shared: Set<String> = emptySet(),
     /** Files a computer keeps in step with the cloud (see [CloudFile.synced]). Never picked for the user. */
     val synced: Set<String> = emptySet(),
-    /** The groups that are only there because of synced files are folded into one row until opened. */
+    /** Files in code projects (see [CloudMatcher.projectFiles]). Never picked for the user either. */
+    val projects: Set<String> = emptySet(),
+    /** The groups that are only there because of synced or project files are folded into one row until opened. */
     val showSynced: Boolean = false,
     val large: List<MediaFile> = emptyList(),
     /** Ticked files of Duplicates and Large files, by path. Each section only cleans what it shows. */
@@ -115,21 +117,25 @@ data class CloudState(
         return SelectionSummary(files, files.sumOf { it.size }, emptied(selected))
     }
 
-    /** What the extra copies take up, without files synced from a computer. */
+    /** What the extra copies take up, without files synced from a computer or in code projects. */
     val freeable: Long get() = groups.sumOf { it.size * extras(it) }
 
-    /** Copies in [g] beyond the first, without the synced ones. */
-    fun extras(g: DuplicateGroup): Int = (g.files.count { it.path !in synced } - 1).coerceAtLeast(0)
+    /** Copies in [g] beyond the first, without the synced ones and those in code projects. */
+    fun extras(g: DuplicateGroup): Int = (g.files.count { !needed(it.path) } - 1).coerceAtLeast(0)
+
+    /** Something else counts on this copy: a synced computer or a code project. */
+    fun needed(path: String): Boolean = path in synced || path in projects
 
     /** What the scan picked and is still there. */
     fun picks(): Set<String> = groups.flatMapTo(HashSet()) { g -> g.files.filter { it.path in suggested }.map { it.path } }
 
-    /** Groups with extra copies of the user's own, and the ones that only repeat because a computer is synced. */
+    /** Groups with extra copies of the user's own, and the ones that only repeat because of a synced computer or a code project. */
     fun splitGroups(): Pair<List<DuplicateGroup>, List<DuplicateGroup>> = groups.partition { extras(it) > 0 }
 
     /** A few words about a file that make a difference when choosing. */
     fun noteOn(file: MediaFile): String? = when (file.path) {
         in synced -> "Synced from a computer"
+        in projects -> "In a code project"
         in shared -> "Shared with others"
         else -> null
     }

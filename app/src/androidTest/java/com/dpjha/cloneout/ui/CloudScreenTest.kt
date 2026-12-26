@@ -346,6 +346,24 @@ class CloudScreenTest {
     }
 
     @Test
+    fun codeProjectFilesAreNotPicked_butCanBeChosenByHand() {
+        twoPlans()
+        drive.add("sln", "App.sln", 1, "sln", "My Drive/App")
+        drive.add("d1", "lib.dll", 20, "s", "My Drive/App/a")
+        drive.add("d2", "lib.dll", 20, "s", "My Drive/App/b")
+        open()
+        waitText("2 copies")
+        assertEquals("only the spare plan is ticked", setOf("cloud:fake:copy"), vm.state.value.cloud.selected)
+        assertEquals("nothing is promised for the project", 10L shl 20, vm.state.value.cloud.cards.first().reclaimable)
+        scrollTo("1 group in code projects")
+        rule.onNodeWithText("lib.dll").assertDoesNotExist()
+        rule.onNodeWithText("Show").performClick()
+        scrollTo("nothing is picked for you")
+        rule.runOnIdle { vm.cloud.toggle(drive.files.getValue("d2").file) }
+        assertTrue("cloud:fake:d2" in vm.state.value.cloud.selected)
+    }
+
+    @Test
     fun openingAgainBuildsOnTheLastScan_scanAgainStartsOver() {
         twoPlans()
         open()

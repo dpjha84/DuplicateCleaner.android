@@ -97,7 +97,7 @@ class WelcomeStoryTest {
     }
 
     @Test
-    fun everyWayOutNamesItsSlide_andDriveIsOnTheCloudSlide() {
+    fun everyWayOutNamesItsSlide_andDriveIsOnTheCloudAndLastSlide() {
         open(still = true)
         rule.onNodeWithText("Scan my device").performClick()
         rule.onNodeWithText("Scan Google Drive").assertDoesNotExist()
@@ -106,10 +106,12 @@ class WelcomeStoryTest {
         rule.onNodeWithText("Scan Google Drive").assertIsDisplayed().performClick()
         rule.onNodeWithContentDescription("Next slide").performClick()
         rule.onNodeWithText("used on this device", substring = true).assertIsDisplayed()
+        // The story stops here, so every choice is here.
+        rule.onNodeWithText("Scan Google Drive").assertIsDisplayed().performClick()
         rule.onNodeWithContentDescription("Next slide").assertDoesNotExist()
         rule.onNodeWithText("Skip").performClick()
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
-        rule.runOnIdle { assertEquals(listOf("scan:photos", "gdrive:cloud", "skip:control", "back:control"), left) }
+        rule.runOnIdle { assertEquals(listOf("scan:photos", "gdrive:cloud", "gdrive:control", "skip:control", "back:control"), left) }
     }
 
     @Test
@@ -118,6 +120,7 @@ class WelcomeStoryTest {
         repeat(4) { i ->
             rule.onNodeWithText("Skip").assertIsDisplayed()
             rule.onNodeWithText("Scan my device").assertIsDisplayed()
+            if (i > 1) rule.onNodeWithText("Scan Google Drive").assertIsDisplayed()
             if (i < 3) rule.onNodeWithContentDescription("Next slide").performClick()
         }
         rule.onRoot().assertIsDisplayed()

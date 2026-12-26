@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
@@ -231,7 +232,7 @@ private fun ScanStrip(listed: Int) {
 
 @Composable
 private fun Sections(cloud: CloudState, vm: MainViewModel) {
-    val own = remember(cloud.groups, cloud.synced) { cloud.splitGroups().first.size }
+    val own = remember(cloud.groups, cloud.synced, cloud.projects) { cloud.splitGroups().first.size }
     val tabs: List<Triple<CloudSection, String, ImageVector>> = listOf(
         Triple(CloudSection.DUPLICATES, "Copies ${formatCount(own)}", Icons.Rounded.ContentCopy),
         Triple(CloudSection.LARGE, "Large ${formatCount(cloud.large.size)}", Icons.Rounded.Storage),
@@ -266,7 +267,7 @@ private fun CloudResults(
     onPreview: (MediaFile) -> Unit
 ) {
     val cloud = state.cloud
-    val (own, fromComputer) = remember(cloud.groups, cloud.synced) { cloud.splitGroups() }
+    val (own, needed) = remember(cloud.groups, cloud.synced, cloud.projects) { cloud.splitGroups() }
     /** "Only selected" is on: what was selected at that moment. */
     var only by remember(cloud.section, cloud.groups, cloud.large, cloud.phoneFiles) { mutableStateOf<Set<String>?>(null) }
     val toggleOnly = { only = if (only != null) null else if (cloud.section == CloudSection.DUPLICATES) cloud.selected else cloud.listSelected }
@@ -280,7 +281,7 @@ private fun CloudResults(
     AdaptiveList(modifier, spacing = if (cloud.section == CloudSection.DUPLICATES) 12.dp else 8.dp, open = openKey) {
         line("hero") {
             val (bytes, text) = when (cloud.section) {
-                CloudSection.DUPLICATES -> cloud.freeable to if (own.isEmpty()) "in extra copies outside synced folders"
+                CloudSection.DUPLICATES -> cloud.freeable to if (own.isEmpty()) "in extra copies you can clean"
                 else (if (cloud.previewing) "found so far · " else "in extra copies · ") + "${formatCount(own.sumOf { it.files.size })} files in ${countOf(own.size, "group")}"
                 CloudSection.LARGE -> cloud.large.sumOf { it.size } to
                     "in ${countOf(cloud.large.size, "large file")}" + if (cloud.largeSelected.isEmpty()) " · nothing is selected yet" else ""
@@ -298,17 +299,17 @@ private fun CloudResults(
                 SelectAllRow(cloud.selected.size, total, only != null, if (own.size > LONG_LIST) toggleOnly else null) { vm.cloud.toggleAll() }
             }
             items(only?.let { o -> own.filter { g -> g.files.any { it.path in o } } } ?: own, key = { it.files.first().path }) { CloudGroupCard(it, cloud, imageLoader, vm, onPreview) }
-            if (fromComputer.isNotEmpty()) {
+            if (needed.isNotEmpty()) {
                 line("synced") {
                     CloudNote(
-                        Icons.Rounded.Computer,
-                        "${countOf(fromComputer.size, "group")} synced from a computer. Not picked for you: cleaning can remove files from that computer too."
+                        if (needed.any { g -> g.files.any { it.path in cloud.synced } }) Icons.Rounded.Computer else Icons.Rounded.Code,
+                        neededText(needed, cloud)
                     ) {
                         TextButton(onClick = { vm.cloud.toggleSynced() }) { Text(if (cloud.showSynced) "Hide" else "Show") }
                     }
                 }
                 if (cloud.showSynced) {
-                    items(fromComputer, key = { it.files.first().path }) { CloudGroupCard(it, cloud, imageLoader, vm, onPreview) }
+                    items(needed, key = { it.files.first().path }) { CloudGroupCard(it, cloud, imageLoader, vm, onPreview) }
                 }
             }
         } else {
@@ -353,7 +354,7 @@ private fun CloudGroupCard(
     onPreview: (MediaFile) -> Unit
 ) {
     val anySelected = group.files.any { it.path in cloud.selected }
-    // Nothing to offer in one tap when all but one are synced from a computer.
+    // Nothing to offer in one tap when all but one are synced from a computer or in a code project.
     val canPick = anySelected || cloud.extras(group) > 0
     FileGroupCard(
         title = "${group.files.size} copies · ${formatSize(group.size)} each",
@@ -367,7 +368,7 @@ private fun CloudGroupCard(
             TileStrip(group.files, key = { it.path }) { file ->
                 MediaTile(
                     file = file,
-                    caption = (if (file.path in cloud.synced) "Synced · " else if (file.path in cloud.shared) "Shared · " else "") + shortFolder(file.folder),
+                    caption = (if (file.path in cloud.synced) "Synced · " else if (file.path in cloud.projects) "Project · " else if (file.path in cloud.shared) "Shared · " else "") + shortFolder(file.folder),
                     checked = file.path in cloud.selected,
                     imageLoader = imageLoader,
                     onOpen = { onPreview(file) },
@@ -386,6 +387,18 @@ private fun CloudGroupCard(
                 )
             }
         }
+    }
+}
+
+/** Why the folded groups aren't offered for cleaning. */
+private fun neededText(groups: List<DuplicateGroup>, cloud: CloudState): String {
+    val synced = groups.any { g -> g.files.any { it.path in cloud.synced } }
+    val projects = groups.any { g -> g.files.any { it.path in cloud.projects } }
+    val count = countOf(groups.size, "group")
+    return when {
+        synced && projects -> "$count synced from a computer or in code projects. Not picked for you: they may be needed there."
+        projects -> "$count in code projects. Not picked for you: a project can need the same file in several places."
+        else -> "$count synced from a computer. Not picked for you: cleaning can remove files from that computer too."
     }
 }
 

@@ -60,6 +60,34 @@ class CloudMatcherTest {
         assertEquals(setOf("cloud:x:3"), more.preselected)
     }
 
+    private fun picked(vararg files: CloudFile) = CloudMatcher.duplicates(files.toList()).flatMap { it.preselected }
+
+    @Test fun codeProjectsKeepEveryCopy() {
+        val app = "My Drive/Work/App"
+        // A project file marks its folder and everything in it.
+        assertEquals(emptyList<String>(), picked(
+            f("p", "App.sln", app, hash = "sln"),
+            f("1", "Json.dll", "$app/Lib/bin/Debug"), f("2", "Json.dll", "$app/UI/bin/Debug"), f("3", "Json.dll", "$app/packages/Json/lib")
+        ))
+        // So do the folders tools make, also when no project file is there.
+        assertEquals(emptyList<String>(), picked(f("1", "a.js", "$app/node_modules/x"), f("2", "a.js", "$app/node_modules/y")))
+        assertEquals(emptyList<String>(), picked(f("1", "a.dll", "$app/bin/Release"), f("2", "a.dll", "$app/out")))
+        // The spare copies elsewhere still go, down to one there.
+        assertEquals(listOf("cloud:x:3"), picked(
+            f("p", "package.json", app, hash = "p"),
+            f("1", "logo.png", "$app/img", created = 1), f("2", "logo.png", "My Drive/Pictures", created = 2), f("3", "logo.png", "My Drive/Pictures", created = 3)
+        ))
+    }
+
+    @Test fun ordinaryFoldersAreNoProjects() {
+        assertEquals(1, picked(f("1", folder = "My Drive/Work/App"), f("2", folder = "My Drive/Work/App")).size)
+        // Next to a project, or only named a bit like one.
+        assertEquals(1, picked(f("p", "App.sln", "My Drive/Work/App", hash = "s"), f("1", folder = "My Drive/Work/Apples"), f("2", folder = "My Drive/Work")).size)
+        assertEquals(1, picked(f("1", folder = "My Drive/bin"), f("2", folder = "My Drive/Debug")).size)
+        // A stray project file at the top must not switch off the whole Drive.
+        assertEquals(1, picked(f("p", "package.json", "My Drive", hash = "p"), f("1", folder = "My Drive/Trips"), f("2", folder = "My Drive/Trips")).size)
+    }
+
     @Test fun groupsWithSomethingToCleanComeFirst() {
         val groups = CloudMatcher.duplicates(listOf(
             f("1", hash = "big", size = 900, synced = true), f("2", hash = "big", size = 900, synced = true), f("3"), f("4")

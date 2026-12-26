@@ -166,11 +166,14 @@ class CloudController(
                 shownAt = System.currentTimeMillis()
             }
         }
-        val (matches, large) = withContext(Dispatchers.Default) { CloudMatcher.duplicates(all) to CloudMatcher.large(all) }
+        val (projects, matches, large) = withContext(Dispatchers.Default) {
+            val inProjects = CloudMatcher.projectFiles(all)
+            Triple(inProjects, CloudMatcher.duplicates(all, inProjects), CloudMatcher.large(all))
+        }
         files = all.associateBy { it.file.path }
         val synced = all.filter { it.synced }.mapTo(HashSet()) { it.file.path }
         val groups = matches.map { it.group }
-        val freeable = CloudState(groups = groups, synced = synced).freeable
+        val freeable = CloudState(groups = groups, synced = synced, projects = projects).freeable
         prefs.setReclaimable(p.info.id, freeable)
         // Nothing read from a cloud account goes into analytics, not even counts or sizes: the privacy policy says so.
         Telemetry.event(
@@ -185,6 +188,7 @@ class CloudController(
                 section = if (freeable == 0L && large.isNotEmpty()) CloudSection.LARGE else CloudSection.DUPLICATES,
                 shared = all.filter { f -> f.shared }.mapTo(HashSet()) { f -> f.file.path },
                 synced = synced,
+                projects = projects,
                 large = large
             )
         }
@@ -192,15 +196,19 @@ class CloudController(
 
     /** Copies found so far, to look through while the scan goes on. New groups go to the end: nothing on screen moves. */
     private suspend fun showSoFar(p: CloudProvider, order: HashMap<Pair<String?, Long>, Int>, soFar: () -> List<CloudFile>) {
-        val (matches, shared) = withContext(Dispatchers.Default) {
+        val (projects, matches, shared) = withContext(Dispatchers.Default) {
             val files = soFar()
-            val found = CloudMatcher.duplicates(files)
+            val inProjects = CloudMatcher.projectFiles(files)
+            val found = CloudMatcher.duplicates(files, inProjects)
             found.forEach { m -> order.getOrPut(m.hash to m.group.size) { order.size } }
-            found.sortedBy { m -> order.getValue(m.hash to m.group.size) } to
+            Triple(
+                inProjects,
+                found.sortedBy { m -> order.getValue(m.hash to m.group.size) },
                 files.filter { it.shared }.mapTo(HashSet()) { it.file.path }
+            )
         }
         if (matches.isEmpty()) return
-        update { if (it.open?.id == p.info.id && it.phase == CloudPhase.SCANNING) it.withMatches(matches).copy(shared = shared) else it }
+        update { if (it.open?.id == p.info.id && it.phase == CloudPhase.SCANNING) it.withMatches(matches).copy(shared = shared, projects = projects) else it }
     }
 
     /** Looks for phone files whose exact content is in the cloud too. [list] lists the phone's files. */
@@ -266,7 +274,7 @@ class CloudController(
     fun keepAllOrOne(paths: List<String>) = update { before ->
         val s = before.copy(touched = before.touched + paths)
         if (paths.any { it in s.selected }) s.copy(selected = s.selected - paths.toSet())
-        else s.copy(selected = s.selected + paths.filter { it in s.suggested }.ifEmpty { paths.filter { it !in s.synced }.drop(1) })
+        else s.copy(selected = s.selected + paths.filter { it in s.suggested }.ifEmpty { paths.filter { !s.needed(it) }.drop(1) })
     }
 
     // ---- Cleaning (called by the view model) ----
