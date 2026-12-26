@@ -36,7 +36,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,7 +44,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.ImageLoader
@@ -63,6 +61,8 @@ private enum class TrashConfirm { DELETE_SELECTED, EMPTY_ALL }
 fun TrashScreen(state: UiState, vm: MainViewModel, imageLoader: ImageLoader) {
     var confirm by remember { mutableStateOf<TrashConfirm?>(null) }
     var previewing by remember { mutableStateOf<MediaFile?>(null) }
+    /** "Only selected" is on: what was selected at that moment. When files leave, the whole list is back. */
+    var only by remember(state.trashItems) { mutableStateOf<Set<String>?>(null) }
     var menu by remember { mutableStateOf(false) }
     val selecting = state.trashSelected.isNotEmpty()
 
@@ -150,25 +150,13 @@ fun TrashScreen(state: UiState, vm: MainViewModel, imageLoader: ImageLoader) {
                     val total = state.trashItems.size
                     val count = state.trashItems.count { it.path in state.trashSelected }
                     val toggle = { if (count == total) vm.clearTrashSelection() else vm.selectAllTrash() }
-                    Row(
-                        Modifier.fillMaxWidth().clickable(onClick = toggle),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TriStateCheckbox(
-                            state = when (count) {
-                                0 -> ToggleableState.Off
-                                total -> ToggleableState.On
-                                else -> ToggleableState.Indeterminate
-                            },
-                            onClick = toggle
-                        )
-                        Text(
-                            if (count == 0) "Select all" else "${formatCount(count)} of ${formatCount(total)} selected",
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    }
+                    SelectAllRow(
+                        count, total, only != null,
+                        if (total > LONG_LIST) ({ only = if (only == null) state.trashSelected else null }) else null,
+                        toggle
+                    )
                 }
-                items(state.trashItems, key = { it.path }) { file ->
+                items(only?.let { o -> state.trashItems.filter { it.path in o } } ?: state.trashItems, key = { it.path }) { file ->
                     val checked = file.path in state.trashSelected
                     Row(
                         Modifier
