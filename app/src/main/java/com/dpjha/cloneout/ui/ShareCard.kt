@@ -30,7 +30,7 @@ const val PLAY_URL = "https://play.google.com/store/apps/details?id=com.dpjha.cl
 fun shareFreed(context: Context, bytes: Long) {
     Telemetry.event("share_tap", "mb" to (bytes shr 20))
     val size = formatSize(bytes)
-    val text = "I freed $size on my phone with Cloneout. Try it: $PLAY_URL"
+    val text = "I freed $size on my device with Cloneout. Try it: $PLAY_URL"
     val intent = Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_TEXT, text)
     try {
         val file = File(context.cacheDir, "share/cloneout-freed.png")
@@ -83,10 +83,10 @@ private fun drawCard(context: Context, size: String): Bitmap {
     // Long numbers ("1023.5 MB") shrink to fit.
     while (big.measureText(size) > w - 2 * pad && big.textSize > 80f) big.textSize -= 8f
     c.drawText(size, pad, 600f, big)
-    c.drawText("freed on my phone", pad, 700f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = white; textSize = 64f })
+    c.drawText("freed on my device", pad, 700f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = white; textSize = 64f })
 
     val body = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = soft; textSize = 42f }
-    val line = "Duplicate photos, WhatsApp junk and old screenshots, cleaned on the phone. Nothing uploaded."
+    val line = "Duplicate photos, WhatsApp junk and old screenshots, cleaned on the device. Nothing uploaded."
     val layout = StaticLayout.Builder
         .obtain(line, 0, line.length, body, (w - 2 * pad).toInt())
         .setAlignment(Layout.Alignment.ALIGN_NORMAL)

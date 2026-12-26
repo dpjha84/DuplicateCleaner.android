@@ -134,7 +134,7 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, pro: ProActions) {
                 Column(Modifier.weight(1f)) {
                     Text("Low storage alert")
                     Text(
-                        "A notification when your phone is almost full",
+                        "A notification when your device is almost full",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

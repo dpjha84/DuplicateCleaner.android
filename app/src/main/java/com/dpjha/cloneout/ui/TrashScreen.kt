@@ -120,7 +120,7 @@ fun TrashScreen(state: UiState, vm: MainViewModel, imageLoader: ImageLoader) {
                 icon = Icons.Rounded.RestoreFromTrash,
                 title = "Trash is empty",
                 subtitle = if (state.access == StorageAccess.MEDIA) {
-                    "In photos & videos mode, cleaned files go to your phone's own trash for 30 days. " +
+                    "In photos & videos mode, cleaned files go to your device's own trash for 30 days. " +
                         "Restore them from the Files or Google Photos app."
                 } else {
                     "Files you clean up wait here, so you can change your mind."

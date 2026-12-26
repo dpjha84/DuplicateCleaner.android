@@ -136,14 +136,14 @@ fun CloudScreen(
                 when {
                     cloud.section == CloudSection.PHONE && cloud.phoneCheck == PhoneCheck.NOT_YET -> EmptyState(
                         icon = Icons.Rounded.PhoneAndroid,
-                        title = "On your phone too",
-                        subtitle = "Find files that take up space on this phone although the same file is already in ${info.name}. " +
-                            "Everything is compared on your phone.",
-                        actionLabel = "Check this phone",
+                        title = "On your device too",
+                        subtitle = "Find files that take up space on this device although the same file is already in ${info.name}. " +
+                            "Everything is compared on your device.",
+                        actionLabel = "Check this device",
                         onAction = onCheckPhone
                     )
                     cloud.section == CloudSection.PHONE && cloud.phoneCheck == PhoneCheck.RUNNING ->
-                        Working("Comparing this phone with ${info.name}…", null, cloud.phoneProgress, onCancel = null)
+                        Working("Comparing this device with ${info.name}…", null, cloud.phoneProgress, onCancel = null)
                     cloud.section == CloudSection.DUPLICATES && cloud.groups.isEmpty() -> Nothing(
                         "No extra copies", "Every file in your ${info.name} is there only once."
                     )
@@ -154,7 +154,7 @@ fun CloudScreen(
                         if (state.access == StorageAccess.MEDIA) {
                             LimitedAccessBanner(onUpgradeAccess, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), PHONE_LIMITED)
                         }
-                        Nothing("Nothing twice", "No file on this phone is also in your ${info.name}.")
+                        Nothing("Nothing twice", "No file on this device is also in your ${info.name}.")
                     }
                     else -> {
                         val summary = remember(cloud) { cloud.summary() }
@@ -237,7 +237,7 @@ private fun Sections(cloud: CloudState, vm: MainViewModel) {
         Triple(CloudSection.LARGE, "Large ${formatCount(cloud.large.size)}", Icons.Rounded.Storage),
         Triple(
             CloudSection.PHONE,
-            if (cloud.phoneCheck == PhoneCheck.DONE) "On phone ${formatCount(cloud.phoneFiles.size)}" else "On phone",
+            if (cloud.phoneCheck == PhoneCheck.DONE) "Device ${formatCount(cloud.phoneFiles.size)}" else "Device",
             Icons.Rounded.PhoneAndroid
         )
     )
@@ -285,7 +285,7 @@ private fun CloudResults(
                 CloudSection.LARGE -> cloud.large.sumOf { it.size } to
                     "in ${countOf(cloud.large.size, "large file")}" + if (cloud.largeSelected.isEmpty()) " · nothing is selected yet" else ""
                 CloudSection.PHONE -> cloud.phoneFiles.sumOf { it.size } to
-                    "on this phone is also in ${info.name}. The copy there stays."
+                    "on this device is also in ${info.name}. The copy there stays."
             }
             HeroSummary(state, bytes, text, pro)
         }

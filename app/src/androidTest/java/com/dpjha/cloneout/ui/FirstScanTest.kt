@@ -128,14 +128,14 @@ class FirstScanTest {
     @Test
     fun firstTapAsksAndroid_noIsNotADeadEnd_allowStartsTheScan() {
         // The welcome story: one button to the scan on every slide, and this phone's real storage on the last one.
-        rule.waitUntilAtLeastOneExists(hasText("Scan my phone"), 20_000)
+        rule.waitUntilAtLeastOneExists(hasText("Scan my device"), 20_000)
         repeat(3) {
-            rule.onNodeWithText("Scan my phone").assertIsDisplayed()
+            rule.onNodeWithText("Scan my device").assertIsDisplayed()
             val next = rule.onAllNodesWithContentDescription("Next slide").fetchSemanticsNodes()
             if (next.isNotEmpty()) rule.onNodeWithContentDescription("Next slide").performClick()
         }
-        rule.onNodeWithText("used on this phone", substring = true).assertExists()
-        rule.onNodeWithText("Scan my phone").assertIsDisplayed().performClick()
+        rule.onNodeWithText("used on this device", substring = true).assertExists()
+        rule.onNodeWithText("Scan my device").assertIsDisplayed().performClick()
         // No dialog of ours in between: Android's prompt is the first thing they see.
         pressPrompt("permission_deny_button")
         rule.waitUntilAtLeastOneExists(hasText("needs your photos and videos", substring = true), 10_000)

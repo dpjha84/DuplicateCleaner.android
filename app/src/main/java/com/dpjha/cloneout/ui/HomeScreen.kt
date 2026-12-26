@@ -81,7 +81,7 @@ fun HomeScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit, onUpg
                     Spacer(Modifier.width(14.dp))
                     Column {
                         Text(
-                            "Phone storage",
+                            "Device storage",
                             style = MaterialTheme.typography.labelLarge,
                             color = Color.White.copy(alpha = 0.85f)
                         )
@@ -179,7 +179,7 @@ fun HomeScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit, onUpg
             )
             ToolCard(
                 Icons.Rounded.Storage, "Large files",
-                "The biggest videos and files on your phone",
+                "The biggest videos and files on your device",
                 onClick = { onScan(Tool.LARGE) }
             )
         }
