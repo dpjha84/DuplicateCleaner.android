@@ -35,7 +35,24 @@ internal class DriveListing(
 
     fun toFiles(): List<CloudFile> {
         val names = HashMap<String, String>()
-        return files.values.map { e -> e.file.copy(file = e.file.file.copy(folder = folderName(e.parent, names))) }
+        val synced = HashMap<String, Boolean>()
+        return files.values.map { e ->
+            e.file.copy(file = e.file.file.copy(folder = folderName(e.parent, names)), synced = e.parent != null && synced.getOrPut(e.parent) { fromComputer(e.parent) })
+        }
+    }
+
+    /**
+     * Drive's "Computers" section isn't part of My Drive: each computer is a folder of the user's own without a
+     * parent. Drive for desktop keeps what is in it the same on both sides.
+     */
+    private fun fromComputer(folder: String): Boolean {
+        var at = folder
+        repeat(MAX_DEPTH) {
+            if (at == rootId) return false
+            val f = folders[at] ?: return false
+            at = f.parent ?: return true
+        }
+        return false
     }
 
     /** "My Drive/Trips/Goa". Folders the user doesn't own aren't listed, so a path may start further down. */

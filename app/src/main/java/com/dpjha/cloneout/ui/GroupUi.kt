@@ -229,7 +229,9 @@ fun FileCheckRow(
     checked: Boolean,
     imageLoader: ImageLoader,
     onOpen: () -> Unit,
-    onToggle: () -> Unit
+    onToggle: () -> Unit,
+    /** Something to know before choosing, shown before the folder. */
+    note: String? = null
 ) {
     val scheme = MaterialTheme.colorScheme
     Row(
@@ -250,7 +252,7 @@ fun FileCheckRow(
                     Text("Keep · ", style = MaterialTheme.typography.labelSmall, color = scheme.primary)
                 }
                 Text(
-                    folderLabel(file.folder),
+                    (if (note != null) "$note · " else "") + folderLabel(file.folder),
                     style = MaterialTheme.typography.labelSmall,
                     color = scheme.onSurfaceVariant,
                     maxLines = 1,

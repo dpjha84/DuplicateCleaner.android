@@ -247,6 +247,23 @@ class CloudScreenTest {
     }
 
     @Test
+    fun filesSyncedFromAComputerAreNeverPicked_andWarnWhenPickedByHand() {
+        drive.add("s1", "lib.dll", 20, "s", "Google Drive/My Laptop/a", synced = true)
+        drive.add("s2", "lib.dll", 20, "s", "Google Drive/My Laptop/b", synced = true)
+        open()
+        waitText("1 group has files synced from a computer")
+        assertTrue("nothing is ticked", vm.state.value.cloud.selected.isEmpty())
+        assertEquals("nothing is promised on Home", 0L, vm.state.value.cloud.cards.first().reclaimable)
+        rule.onNodeWithText("Keep one").assertDoesNotExist()
+        rule.runOnIdle { vm.cloud.toggle(drive.files.getValue("s2").file) }
+        rule.onNodeWithText("Clean up").performClick()
+        waitText("can remove them from that computer too.")
+        rule.onNodeWithText("1 file synced from a computer", substring = true).assertExists()
+        rule.onNodeWithText("Cancel").performClick()
+        assertTrue(drive.trashed.isEmpty())
+    }
+
+    @Test
     fun openingAgainBuildsOnTheLastScan_scanAgainStartsOver() {
         twoPlans()
         open()

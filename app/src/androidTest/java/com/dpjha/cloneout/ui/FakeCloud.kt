@@ -29,11 +29,11 @@ class FakeCloud(override val info: CloudInfo = CloudInfo("fake", "Test Drive", 3
 
     fun add(
         id: String, name: String, mb: Long, hash: String, folder: String = "My Drive", kind: FileKind = FileKind.DOCUMENT,
-        shared: Boolean = false, bytes: Long = mb shl 20
+        shared: Boolean = false, bytes: Long = mb shl 20, synced: Boolean = false
     ) {
         files[id] = CloudFile(
             MediaFile("cloud:${info.id}:$id", name, bytes, kind, 1_700_000_000_000L + files.size, folder, RemoteFile(info.id, id, null, null)),
-            hash, shared
+            hash, shared, synced = synced
         )
     }
 

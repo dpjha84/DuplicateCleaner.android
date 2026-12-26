@@ -346,7 +346,7 @@ data class UiState(
      * In photos & videos mode Android shows its own confirmation.
      */
     fun cleanNeedsConfirm(summary: SelectionSummary): Boolean = when {
-        summary.fullyRemovedGroups > 0 -> true
+        summary.fullyRemovedGroups > 0 || syncedIn(summary) > 0 -> true
         cleansCloud -> cloud.section != CloudSection.DUPLICATES || !isPro
         access == StorageAccess.MEDIA -> false
         cleanMode == CleanMode.DELETE -> true
@@ -359,9 +359,12 @@ data class UiState(
      * ask, as their own Clean up does: those files are often the only copy.
      */
     fun freeCleanNeedsConfirm(summary: SelectionSummary): Boolean =
-        tool != null || summary.fullyRemovedGroups > 0 ||
+        tool != null || summary.fullyRemovedGroups > 0 || syncedIn(summary) > 0 ||
             (phase == Phase.CLOUD && cloud.section != CloudSection.DUPLICATES) ||
             (!cleansCloud && access != StorageAccess.MEDIA && cleanMode == CleanMode.DELETE)
+
+    /** Files to clean in the cloud that a computer may lose as well. */
+    fun syncedIn(summary: SelectionSummary): Int = if (cleansCloud) summary.files.count { it.path in cloud.synced } else 0
 
     /** Clean up moves files to a cloud provider's trash, not the phone's. */
     val cleansCloud: Boolean get() = phase == Phase.CLOUD && cloud.section != CloudSection.PHONE

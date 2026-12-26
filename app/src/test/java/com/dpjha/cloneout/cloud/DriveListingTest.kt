@@ -104,6 +104,16 @@ class DriveListingTest {
         assertTrue(lists.isEmpty())
     }
 
+    @Test fun aFolderWithoutAParentIsAComputer_alsoAfterSaving() {
+        pages["p2"] = """{"files":[${file("c", "sub")},${folder("sub", "code").replace("root0", "pc")},${file("x", "unknown")},
+            {"id":"pc","name":"My Laptop","mimeType":"application/vnd.google-apps.folder"}]}"""
+        repeat(2) {
+            val files = scan().associateBy { it.id }
+            assertEquals(setOf("c"), files.values.filter { it.synced }.map { it.id }.toSet())
+            assertEquals("Google Drive/My Laptop/code", files["c"]!!.file.folder)
+        }
+    }
+
     @Test fun filesInATrashedFolderGoWithIt() {
         scan(); lists.clear()
         changes = change("d1", folder("d1", "Trips", extra = ""","trashed":true"""))

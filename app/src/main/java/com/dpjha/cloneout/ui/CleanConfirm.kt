@@ -61,9 +61,13 @@ fun CleanConfirmDialog(state: UiState, summary: SelectionSummary, onConfirm: () 
                     summary.fullyRemovedGroups > 1 -> "${summary.fullyRemovedGroups} groups will lose every copy."
                     else -> null
                 }
-                if (warning != null) {
+                val synced = state.syncedIn(summary)
+                listOfNotNull(
+                    warning,
+                    if (synced > 0) "${countOf(synced, "file")} synced from a computer: cleaning can remove them from that computer too." else null
+                ).forEach { text ->
                     Spacer(Modifier.height(10.dp))
-                    Text(warning, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error)
+                    Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error)
                 }
             }
         },

@@ -40,6 +40,8 @@ data class CloudState(
     /** What was picked at first, for "Keep one". */
     val suggested: Set<String> = emptySet(),
     val shared: Set<String> = emptySet(),
+    /** Files a computer keeps in step with the cloud (see [CloudFile.synced]). Never picked for the user. */
+    val synced: Set<String> = emptySet(),
     val large: List<MediaFile> = emptyList(),
     /** Ticked files of Duplicates and Large files, by path. Each section only cleans what it shows. */
     val selected: Set<String> = emptySet(),
@@ -80,6 +82,19 @@ data class CloudState(
         }
         val files = groups.flatMap { g -> g.files.filter { it.path in selected } }
         return SelectionSummary(files, files.sumOf { it.size }, emptied(selected))
+    }
+
+    /** What the extra copies take up, without files synced from a computer. */
+    val freeable: Long get() = groups.sumOf { it.size * extras(it) }
+
+    /** Copies in [g] beyond the first, without the synced ones. */
+    fun extras(g: DuplicateGroup): Int = (g.files.count { it.path !in synced } - 1).coerceAtLeast(0)
+
+    /** A few words about a file that make a difference when choosing. */
+    fun noteOn(file: MediaFile): String? = when (file.path) {
+        in synced -> "Synced from a computer"
+        in shared -> "Shared with others"
+        else -> null
     }
 
     /** Groups that would lose every copy. */

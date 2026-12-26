@@ -16,19 +16,21 @@ object CloudMatcher {
     /** One set of identical files: which one stays and why, and which are picked for cleaning. */
     class Match(val group: DuplicateGroup, val keeper: String, val reason: String, val preselected: Set<String>)
 
-    /** Identical files (same checksum and size), the most reclaimable first. */
+    /** Identical files (same checksum and size). */
     fun duplicates(files: List<CloudFile>): List<Match> =
         files.filter { it.hash != null && it.file.size > 0 }
             .groupBy { it.hash to it.file.size }
             .values
             .filter { it.size > 1 }
             .map { match(it) }
-            .sortedByDescending { it.group.reclaimable }
+            // What can go comes first; groups with nothing picked follow.
+            .sortedWith(compareBy<Match> { it.preselected.isEmpty() }.thenByDescending { it.group.reclaimable })
 
     private fun match(same: List<CloudFile>): Match {
-        // Best first: shared with others, then the original name, then filed in a folder, then the oldest.
+        // Best first: not synced (such a copy goes when the computer drops it), then shared with others, then the original name, then filed in a folder, then the oldest.
         val ranked = same.sortedWith(
-            compareByDescending<CloudFile> { it.shared }
+            compareBy<CloudFile> { it.synced }
+                .thenByDescending { it.shared }
                 .thenBy { looksCopied(it.file.name) }
                 .thenBy { atTop(it.file.folder) }
                 .thenBy { it.created }
@@ -36,7 +38,11 @@ object CloudMatcher {
         )
         val keep = ranked.first()
         val rest = ranked.drop(1)
+        // Programs and projects need the same file in several places, and the computer would lose it too.
+        // Other people may be using a shared file. The user decides about both.
+        val picked = rest.filter { !it.shared && !it.synced }.mapTo(HashSet()) { it.file.path }
         val reason = when {
+            picked.isEmpty() && rest.any { it.synced } -> "Synced from a computer: nothing is picked for you"
             keep.shared && rest.any { !it.shared } -> "Keeps the one you share"
             !looksCopied(keep.file.name) && rest.all { looksCopied(it.file.name) } -> "Keeps the original name"
             !atTop(keep.file.folder) && rest.all { atTop(it.file.folder) } -> "Keeps the one in a folder"
@@ -46,8 +52,7 @@ object CloudMatcher {
             DuplicateGroup(keep.file.size, ranked.map { it.file }).withSharedKind(),
             keep.file.path,
             reason,
-            // Other people may be using a shared file, so the user decides about those.
-            rest.filter { !it.shared }.mapTo(HashSet()) { it.file.path }
+            picked
         )
     }
 

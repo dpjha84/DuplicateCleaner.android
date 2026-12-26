@@ -38,7 +38,9 @@ data class CloudFile(
     /** Other people can open it too: cleaning it would take it away from them. */
     val shared: Boolean = false,
     /** When it was put there (ms). */
-    val created: Long = file.dateModified
+    val created: Long = file.dateModified,
+    /** In a folder that a computer keeps in step with the cloud: cleaning it can remove it from that computer too. */
+    val synced: Boolean = false
 ) {
     val id: String get() = file.remote!!.id
 }

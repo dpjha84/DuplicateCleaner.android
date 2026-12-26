@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DoneAll
@@ -171,7 +172,7 @@ fun CloudScreen(
                     !inGroup -> if (on) "Selected to clean" else "Not selected"
                     on -> "Will be cleaned"
                     else -> "Keep"
-                } + if (path in cloud.shared) " · Shared with others" else "",
+                } + (cloud.noteOn(cur)?.let { " · $it" } ?: ""),
                 statusIsWarning = on,
                 actionLabel = if (on) "Keep this" else "Clean this",
                 actionIcon = if (on) Icons.Rounded.Check else Icons.Rounded.Delete,
@@ -238,8 +239,11 @@ private fun CloudResults(
     ) {
         item(key = "hero") {
             val (bytes, text) = when (cloud.section) {
-                CloudSection.DUPLICATES -> cloud.groups.sumOf { it.reclaimable } to
-                    "in extra copies · ${cloud.groups.sumOf { it.files.size }} files in ${countOf(cloud.groups.size, "group")}"
+                CloudSection.DUPLICATES -> {
+                    val own = cloud.groups.filter { cloud.extras(it) > 0 }
+                    cloud.freeable to if (own.isEmpty()) "in extra copies outside synced folders"
+                    else "in extra copies · ${own.sumOf { it.files.size }} files in ${countOf(own.size, "group")}"
+                }
                 CloudSection.LARGE -> cloud.large.sumOf { it.size } to
                     "in ${countOf(cloud.large.size, "large file")}" + if (cloud.largeSelected.isEmpty()) " · nothing is selected yet" else ""
                 CloudSection.PHONE -> cloud.phoneFiles.sumOf { it.size } to
@@ -251,6 +255,14 @@ private fun CloudResults(
         if (cloud.section != CloudSection.PHONE && trashed > 0) item(key = "trash") { CloudTrashNote(info, trashed) }
 
         if (cloud.section == CloudSection.DUPLICATES) {
+            val synced = cloud.groups.count { g -> g.files.any { it.path in cloud.synced } }
+            if (synced > 0) item(key = "synced") {
+                CloudNote(
+                    Icons.Rounded.Computer,
+                    "${countOf(synced, "group")} ${if (synced == 1) "has" else "have"} files synced from a computer. They aren't picked for you: " +
+                        "cleaning them can remove them from that computer too."
+                )
+            }
             items(cloud.groups, key = { it.files.first().path }) { CloudGroupCard(it, cloud, imageLoader, vm, onPreview) }
         } else {
             cloudList(cloud, imageLoader, vm, onPreview)
@@ -268,7 +280,7 @@ private fun LazyListScope.cloudList(cloud: CloudState, imageLoader: ImageLoader,
     items(cloud.list, key = { it.path }) { file ->
         FileSelectRow(
             file = file,
-            facts = if (file.path in cloud.shared) "Shared with others" else null,
+            facts = cloud.noteOn(file),
             showFolder = true,
             selected = file.path in cloud.listSelected,
             imageLoader = imageLoader,
@@ -287,11 +299,13 @@ private fun CloudGroupCard(
     onPreview: (MediaFile) -> Unit
 ) {
     val anySelected = group.files.any { it.path in cloud.selected }
+    // Nothing to offer in one tap when all but one are synced from a computer.
+    val canPick = anySelected || cloud.extras(group) > 0
     FileGroupCard(
         title = "${group.files.size} copies · ${formatSize(group.size)} each",
         subtitle = if (group.files.count { it.path in cloud.shared } > 1) "Files you share are never picked for you"
         else group.files.firstNotNullOfOrNull { cloud.reasons[it.path] },
-        actionLabel = if (anySelected) "Keep all" else "Keep one",
+        actionLabel = if (!canPick) null else if (anySelected) "Keep all" else "Keep one",
         actionIcon = if (anySelected) Icons.Rounded.DoneAll else Icons.Rounded.Restore,
         onAction = { vm.cloud.keepAllOrOne(group.files.map { it.path }) }
     ) {
@@ -299,7 +313,7 @@ private fun CloudGroupCard(
             TileStrip(group.files, key = { it.path }) { file ->
                 MediaTile(
                     file = file,
-                    caption = (if (file.path in cloud.shared) "Shared · " else "") + shortFolder(file.folder),
+                    caption = (if (file.path in cloud.synced) "Synced · " else if (file.path in cloud.shared) "Shared · " else "") + shortFolder(file.folder),
                     checked = file.path in cloud.selected,
                     imageLoader = imageLoader,
                     onOpen = { onPreview(file) },
@@ -313,7 +327,8 @@ private fun CloudGroupCard(
                     checked = file.path in cloud.selected,
                     imageLoader = imageLoader,
                     onOpen = { onPreview(file) },
-                    onToggle = { vm.cloud.toggle(file) }
+                    onToggle = { vm.cloud.toggle(file) },
+                    note = cloud.noteOn(file)
                 )
             }
         }
@@ -324,26 +339,40 @@ private fun CloudGroupCard(
 @Composable
 private fun CloudTrashNote(info: CloudInfo, trashed: Long) {
     val context = LocalContext.current
+    CloudNote(
+        Icons.Rounded.RestoreFromTrash,
+        "${formatSize(trashed)} in ${info.name}'s trash still takes up space. It empties itself after ${info.trashDays} days."
+    ) {
+        TextButton(onClick = {
+            try {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(info.trashUrl)))
+            } catch (e: ActivityNotFoundException) {
+                // No browser and no provider app: the note itself says what happens.
+            }
+        }) { Text("Open") }
+    }
+}
+
+/** Something to know about the results, above the list. */
+@Composable
+private fun CloudNote(icon: ImageVector, text: String, action: (@Composable () -> Unit)? = null) {
     Card(
         Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
     ) {
-        Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.RestoreFromTrash, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+        Row(
+            Modifier.padding(start = 16.dp, end = if (action == null) 16.dp else 4.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(icon, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
             Spacer(Modifier.width(12.dp))
             Text(
-                "${formatSize(trashed)} in ${info.name}'s trash still takes up space. It empties itself after ${info.trashDays} days.",
+                text,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                 modifier = Modifier.weight(1f)
             )
-            TextButton(onClick = {
-                try {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(info.trashUrl)))
-                } catch (e: ActivityNotFoundException) {
-                    // No browser and no provider app: the note itself says what happens.
-                }
-            }) { Text("Open") }
+            action?.invoke()
         }
     }
 }

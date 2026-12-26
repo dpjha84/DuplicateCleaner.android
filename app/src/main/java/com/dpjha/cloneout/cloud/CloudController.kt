@@ -158,8 +158,9 @@ class CloudController(
         val all = p.listFiles(fresh) { n -> update { it.copy(listed = n) } }
         val (matches, large) = withContext(Dispatchers.Default) { CloudMatcher.duplicates(all) to CloudMatcher.large(all) }
         files = all.associateBy { it.file.path }
-        val reclaimable = matches.sumOf { it.group.reclaimable }
-        prefs.setReclaimable(p.info.id, reclaimable)
+        val synced = all.filter { it.synced }.mapTo(HashSet()) { it.file.path }
+        val groups = matches.map { it.group }
+        prefs.setReclaimable(p.info.id, CloudState(groups = groups, synced = synced).freeable)
         // Nothing read from a cloud account goes into analytics, not even counts or sizes: the privacy policy says so.
         Telemetry.event(
             "cloud_scan_complete",
@@ -172,11 +173,12 @@ class CloudController(
                 phase = CloudPhase.READY,
                 // Nothing twice: show what else there is instead of an empty tab.
                 section = if (matches.isEmpty() && large.isNotEmpty()) CloudSection.LARGE else CloudSection.DUPLICATES,
-                groups = matches.map { m -> m.group },
+                groups = groups,
                 reasons = matches.associate { m -> m.keeper to m.reason },
                 suggested = picked,
                 selected = picked,
                 shared = all.filter { f -> f.shared }.mapTo(HashSet()) { f -> f.file.path },
+                synced = synced,
                 large = large
             )
         }
@@ -241,7 +243,7 @@ class CloudController(
     /** One tap on a group: keep every copy, or go back to keeping one. */
     fun keepAllOrOne(paths: List<String>) = update { s ->
         if (paths.any { it in s.selected }) s.copy(selected = s.selected - paths.toSet())
-        else s.copy(selected = s.selected + paths.filter { it in s.suggested }.ifEmpty { paths.drop(1) })
+        else s.copy(selected = s.selected + paths.filter { it in s.suggested }.ifEmpty { paths.filter { it !in s.synced }.drop(1) })
     }
 
     // ---- Cleaning (called by the view model) ----
@@ -296,7 +298,7 @@ class CloudController(
     /** New numbers for Home after a clean or an undo. */
     fun afterChange() {
         val p = open ?: return
-        prefs.setReclaimable(p.info.id, state().groups.sumOf { it.reclaimable })
+        prefs.setReclaimable(p.info.id, state().freeable)
         update { it.copy(cards = cards()) }
         scope.launch {
             try {
