@@ -101,10 +101,10 @@ class QuickCleanupsTest {
         rule.onNodeWithText("Device storage").assertIsDisplayed()
         rule.onNodeWithText(" free", substring = true).assertIsDisplayed()
         rule.onNodeWithText("used", substring = true).assertIsDisplayed()
-        rule.onNodeWithText("Quick cleanups").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("WhatsApp").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Screenshots").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Large files").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Also clean").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("WhatsApp").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -112,25 +112,21 @@ class QuickCleanupsTest {
         rule.waitUntilAtLeastOneExists(SCAN_BUTTON, 20_000)
         rule.onNodeWithText("WhatsApp").performScrollTo().performClick()
 
-        // One of the two identical files is selected; the other copy and the unique photo are not.
-        rule.waitUntilAtLeastOneExists(hasText("1 of 3 selected"), 60_000)
-        rule.waitForIdle()
-        rule.onNodeWithText("Extra copies", substring = true).assertExists()
+        // The two identical files are a group like any other, with one of them picked.
+        rule.waitUntilAtLeastOneExists(hasText("1 file selected"), 60_000)
+        rule.onNodeWithText("Duplicates 1").assertExists()
 
-        // "Older than 3 months" adds the 2020 photo; tapping again takes it back out.
-        rule.onNodeWithText("Older than 3 months", substring = true).performScrollTo().performClick()
-        rule.waitUntilAtLeastOneExists(hasText("2 of 3 selected"), 5_000)
-        rule.onNodeWithText("Older than 3 months", substring = true).performScrollTo().performClick()
-        rule.waitUntilAtLeastOneExists(hasText("1 of 3 selected"), 5_000)
+        // Old & sent has the 2020 photo; nothing is picked until asked.
+        rule.onNodeWithText("Old & sent 1").performScrollTo().performClick()
+        rule.waitUntilAtLeastOneExists(hasText("0 of 1 selected"), 5_000)
+        rule.onNodeWithText("Older than 3 months", substring = true).performClick()
+        rule.waitUntilAtLeastOneExists(hasText("1 of 1 selected"), 5_000)
+        rule.onNodeWithText("Older than 3 months", substring = true).performClick()
+        rule.waitUntilAtLeastOneExists(hasText("0 of 1 selected"), 5_000)
 
-        // "Extra copies" off: nothing selected.
-        rule.onNodeWithText("Extra copies", substring = true).performScrollTo().performClick()
-        rule.waitUntilAtLeastOneExists(hasText("0 of 3 selected"), 5_000)
-
-        // The extra copy is labelled in the list (it may sit below the fold).
-        val label = hasText("Extra copy", substring = true)
-        rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(label)
-        rule.onNode(label).assertIsDisplayed()
+        // Back on the duplicates the choice is as it was.
+        rule.onNodeWithText("Duplicates 1").performScrollTo().performClick()
+        rule.waitUntilAtLeastOneExists(hasText("1 file selected"), 5_000)
     }
 
     @Test

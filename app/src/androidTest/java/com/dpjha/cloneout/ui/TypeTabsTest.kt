@@ -1,0 +1,227 @@
+package com.dpjha.cloneout.ui
+
+import android.app.Application
+import android.content.Context
+import android.graphics.BitmapFactory
+import android.os.Environment
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.waitUntilAtLeastOneExists
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.dpjha.cloneout.CleanType
+import com.dpjha.cloneout.MainViewModel
+import com.dpjha.cloneout.Phase
+import com.dpjha.cloneout.Place
+import com.dpjha.cloneout.billing.Entitlements
+import com.dpjha.cloneout.data.CleanMode
+import com.dpjha.cloneout.data.FileKind
+import com.dpjha.cloneout.data.MediaFile
+import com.dpjha.cloneout.data.MediaIndex
+import com.dpjha.cloneout.data.StorageAccess
+import com.dpjha.cloneout.data.Tool
+import com.dpjha.cloneout.data.Trash
+import com.dpjha.cloneout.ui.theme.AppTheme
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+/** One storage, one tab per clean type: the scan ends with the duplicates, and the tabs belong together. */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+class TypeTabsTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val app: Application = ApplicationProvider.getApplicationContext()
+    private val root = Environment.getExternalStorageDirectory()
+    private val dir = File(root, "Download/CloneoutTabs")
+    private lateinit var vm: MainViewModel
+    private var scanned: List<MediaFile> = emptyList()
+    private var shots: List<MediaFile> = emptyList()
+    private var whatsApp: List<MediaFile> = emptyList()
+
+    private val index = object : MediaIndex {
+        override suspend fun scanFiles(minBytes: Long, kinds: Set<FileKind>) = scanned
+        override suspend fun toolFiles(tool: Tool) = when (tool) {
+            Tool.SCREENSHOTS -> shots
+            Tool.WHATSAPP -> whatsApp
+            Tool.LARGE -> emptyList()
+        }
+        override suspend fun isEmpty() = false
+    }
+
+    private fun reset() {
+        listOf("entitlements", "pro_cache").forEach { app.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().commit() }
+        dir.deleteRecursively()
+        File(Trash.dir, "Download/CloneoutTabs").deleteRecursively()
+    }
+
+    @Before
+    fun setUp() {
+        InstrumentationRegistry.getInstrumentation().uiAutomation
+            .executeShellCommand("appops set --uid ${app.packageName} MANAGE_EXTERNAL_STORAGE allow").close()
+        val end = System.currentTimeMillis() + 5_000
+        while (!Environment.isExternalStorageManager() && System.currentTimeMillis() < end) Thread.sleep(50)
+        app.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putBoolean("notif_asked", true).commit()
+        reset()
+    }
+
+    @After
+    fun tearDown() = reset()
+
+    /** The lists come from [index] in photos & videos mode; with full access files can be moved to the app's Trash. */
+    private fun start(pro: Boolean = false) {
+        Entitlements(app).isProCached = pro
+        rule.runOnUiThread {
+            vm = MainViewModel(app, FakeStore(), index)
+            vm.setAccess(StorageAccess.MEDIA)
+            vm.setCleanMode(CleanMode.TRASH)
+        }
+        val actions = ProActions({}, {}, {}, {}, {}, {})
+        rule.setContent {
+            val state by vm.state.collectAsState()
+            AppTheme(state.themeMode, state.dynamicColor) {
+                Box(Modifier.fillMaxSize()) {
+                    Surface(color = MaterialTheme.colorScheme.background) { MainScreen(state, vm, onScan = {}, pro = actions) }
+                }
+            }
+        }
+    }
+
+    private fun file(name: String, bytes: ByteArray, folder: String = "Photos", modified: Long = 1_600_000_000_000L): MediaFile {
+        val f = File(dir, "$folder/$name").apply { parentFile!!.mkdirs(); writeBytes(bytes); setLastModified(modified) }
+        return MediaFile(f.path, name, f.length(), FileKind.IMAGE, modified, "Download/CloneoutTabs/$folder")
+    }
+
+    /** One scene as saved twice: a photo and a smaller version of it. */
+    private fun twoAlike(n: Int): List<MediaFile> {
+        val png = FakeCloud.scene(n)
+        val bmp = BitmapFactory.decodeByteArray(png, 0, png.size)
+        val jpg = java.io.ByteArrayOutputStream().also { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, it) }.toByteArray()
+        // Tiny pictures aren't compared: the bytes after the end make these as big as photos.
+        return listOf(file("scene$n.png", png + ByteArray(40_000)), file("scene${n}_sent.jpg", jpg + ByteArray(30_000)))
+    }
+
+    private fun scan() {
+        rule.runOnIdle { vm.startScan() }
+        rule.waitUntil(20_000) { vm.state.value.phase == Phase.RESULTS }
+        rule.waitForIdle()
+    }
+
+    private fun tab(text: String) = rule.onNodeWithText(text).performScrollTo().performClick()
+    private fun list() = rule.onAllNodes(hasScrollToNodeAction()).onFirst()
+
+    @Test
+    fun scanEndsWithTheDuplicates_similarIsCheckedWhenItsTabOpens() {
+        scanned = twoAlike(1) + twoAlike(2)
+        shots = listOf(file("Screenshot_1.png", FakeCloud.scene(9), "Screenshots"))
+        start()
+        scan()
+        rule.runOnIdle {
+            val s = vm.state.value
+            assertEquals("stays on the duplicates, also without any", CleanType.DUPLICATES, s.cleanType)
+            assertFalse("nothing goes on in the background", s.similarRunning || s.similarScanned)
+            assertNull("no number that isn't known", s.countOf(CleanType.SIMILAR))
+        }
+        rule.onNodeWithText("No duplicate photos or videos").assertExists()
+        // What there is to clean elsewhere, right there.
+        rule.waitUntilAtLeastOneExists(hasText("Screenshots 1"), 10_000)
+        list().performScrollToNode(hasText("1 screenshot"))
+        list().performScrollToNode(hasText("Similar photos"))
+        rule.onNodeWithText("Similar photos").performClick()
+        rule.waitUntil(20_000) { vm.state.value.run { similarScanned && !similarRunning } }
+        rule.runOnIdle { assertEquals(2, vm.state.value.similarGroups.size) }
+        rule.onNodeWithText("Similar 2").assertExists()
+        rule.runOnIdle { assertEquals(setOf(1, 2), vm.state.value.similarGroups.mapTo(HashSet()) { g -> if ("scene1" in g.bestPath) 1 else 2 }) }
+    }
+
+    @Test
+    fun tabsKeepWhatWasTicked_andADuplicateScanStartsWhenAskedFor() {
+        shots = listOf(file("Screenshot_1.png", FakeCloud.scene(9), "Screenshots"), file("Screenshot_2.png", FakeCloud.scene(8), "Screenshots"))
+        val same = FakeCloud.scene(3)
+        scanned = listOf(file("a.png", same), file("b.png", same, "Copies"))
+        start()
+        // Straight from Home, without a scan.
+        rule.runOnIdle { vm.openTool(Tool.SCREENSHOTS) }
+        rule.waitUntilAtLeastOneExists(hasText("0 of 2 selected"), 10_000)
+        tab("Duplicates")
+        rule.waitUntilAtLeastOneExists(hasText("Duplicates 1"), 20_000)
+        rule.waitUntilAtLeastOneExists(hasText("Screenshots 2"), 10_000)
+        tab("Screenshots 2")
+        rule.onNodeWithText("Select all").performClick()
+        rule.waitUntilAtLeastOneExists(hasText("2 of 2 selected"), 5_000)
+        tab("Duplicates 1")
+        rule.waitUntilAtLeastOneExists(hasText("1 file selected"), 5_000)
+        tab("Screenshots 2")
+        rule.waitUntilAtLeastOneExists(hasText("2 of 2 selected"), 5_000)
+    }
+
+    @Test
+    fun undoWorksFromAnotherTab() {
+        shots = listOf(file("Screenshot_1.png", FakeCloud.scene(9), "Screenshots"), file("Screenshot_2.png", FakeCloud.scene(8), "Screenshots"))
+        val same = FakeCloud.scene(3)
+        scanned = listOf(file("a.png", same), file("b.png", same, "Copies"))
+        start(pro = true)
+        scan()
+        rule.waitUntilAtLeastOneExists(hasText("Screenshots 2"), 10_000)
+        tab("Screenshots 2")
+        rule.runOnIdle {
+            vm.toggleTool(shots[0])
+            vm.setAccess(StorageAccess.FULL)
+            vm.cleanSelected()
+        }
+        rule.waitUntilAtLeastOneExists(hasText("Screenshots 1"), 10_000)
+        assertFalse(File(shots[0].path).exists())
+        tab("Duplicates 1")
+        rule.onNodeWithText("Undo").performClick()
+        rule.waitUntilAtLeastOneExists(hasText("Screenshots 2"), 10_000)
+        assertTrue(File(shots[0].path).exists())
+        rule.runOnIdle { assertEquals("still where they were", CleanType.DUPLICATES, vm.state.value.cleanType) }
+    }
+
+    @Test
+    fun whatsAppHasTheSameTabs() {
+        val same = FakeCloud.scene(3)
+        val now = System.currentTimeMillis()
+        whatsApp = listOf(
+            file("IMG-WA1.png", same, "WhatsApp Images", now), file("IMG-WA2.png", same, "WhatsApp Images", now - 1_000),
+            file("IMG-WA3.png", FakeCloud.scene(4), "WhatsApp Images"),
+            file("IMG-WA4.png", FakeCloud.scene(5), "WhatsApp Images/Sent", now)
+        ) + MediaFile("/none/VID-WA5.mp4", "VID-WA5.mp4", 8L shl 20, FileKind.VIDEO, now, "WhatsApp Video") + twoAlike(6).map { it.copy(dateModified = now) }
+        start()
+        rule.runOnIdle { vm.openTool(Tool.WHATSAPP) }
+        rule.waitUntilAtLeastOneExists(hasText("Duplicates 1"), 20_000)
+        rule.runOnIdle { assertEquals(Place.WHATSAPP, vm.state.value.place) }
+        rule.onNodeWithText("1 file selected").assertExists()
+        tab("Large 1")
+        rule.waitUntilAtLeastOneExists(hasText("VID-WA5.mp4"), 5_000)
+        tab("Old & sent 2")
+        rule.waitUntilAtLeastOneExists(hasText("0 of 2 selected"), 5_000)
+        tab("Similar")
+        rule.waitUntilAtLeastOneExists(hasText("Similar 1"), 20_000)
+        rule.onNodeWithText("Screenshots", substring = true).assertDoesNotExist()
+    }
+}

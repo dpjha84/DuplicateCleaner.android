@@ -1,6 +1,7 @@
 package com.dpjha.cloneout.cloud
 
 import com.dpjha.cloneout.data.DuplicateGroup
+import com.dpjha.cloneout.data.FileKind
 import com.dpjha.cloneout.data.MediaFile
 
 /** A phone file whose exact content is also in the cloud, with the cloud files that hold it. */
@@ -110,6 +111,19 @@ object CloudMatcher {
     /** The biggest files, biggest first. */
     fun large(files: List<CloudFile>): List<MediaFile> =
         files.filter { it.file.size >= LARGE_FLOOR }.sortedByDescending { it.file.size }.take(MAX_LARGE).map { it.file }
+
+    /**
+     * Pictures named or filed as screenshots, newest first. Not those of a code project or a synced computer: something
+     * else counts on them.
+     */
+    fun screenshots(files: List<CloudFile>, projects: Set<String> = projectFiles(files)): List<MediaFile> =
+        files.filter { f ->
+            f.file.kind == FileKind.IMAGE && !f.synced && f.file.path !in projects &&
+                (f.file.name.startsWith("screenshot", ignoreCase = true) ||
+                    f.file.folder.split('/').any { SCREENSHOT_FOLDER.matches(it) })
+        }.map { it.file }.sortedByDescending { it.dateModified }
+
+    private val SCREENSHOT_FOLDER = Regex("screen ?shots?", RegexOption.IGNORE_CASE)
 
     /** Phone files that could be in the cloud too: some cloud file has exactly the same size. */
     fun phoneCandidates(phone: List<MediaFile>, cloud: List<CloudFile>): List<MediaFile> {

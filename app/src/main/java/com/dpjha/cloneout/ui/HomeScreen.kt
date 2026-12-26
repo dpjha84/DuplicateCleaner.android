@@ -21,7 +21,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cloud
-import androidx.compose.material.icons.rounded.Screenshot
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
@@ -43,7 +42,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -56,6 +54,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.draw.clip
+import com.dpjha.cloneout.CleanType
 import com.dpjha.cloneout.MainViewModel
 import com.dpjha.cloneout.Tab
 import com.dpjha.cloneout.UiState
@@ -120,68 +122,50 @@ fun HomeScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit, onUpg
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Exact copies and similar photos. Your best copy always stays.",
+                    "One copy of every file always stays.",
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.White.copy(alpha = 0.85f),
                     modifier = Modifier.fillMaxWidth(),
                     textAlign = TextAlign.Center
                 )
+                Spacer(Modifier.height(16.dp))
+                // Straight to a list, without the scan.
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HeroShortcut(CleanType.SCREENSHOTS.icon, "Screenshots", counts?.shotsBytes, Modifier.weight(1f)) { onScan(Tool.SCREENSHOTS) }
+                    HeroShortcut(CleanType.LARGE.icon, "Large files", null, Modifier.weight(1f)) { onScan(Tool.LARGE) }
+                }
             }
         }
 
         if (state.access == StorageAccess.MEDIA) LimitedAccessBanner(onUpgradeAccess)
     }
     val cleanups = @Composable {
-        // Cloud storage: one card per provider, connected or not.
-        if (state.cloud.cards.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SectionTitle("Cloud storage")
-                state.cloud.cards.forEach { c ->
-                    val account = c.account
-                    val total = account?.total
-                    ToolCard(
-                        Icons.Rounded.Cloud, c.info.name,
-                        when {
-                            account == null -> "Find extra copies and large files"
-                            total != null -> "${formatSize(account.used)} of ${formatSize(total)} used"
-                            else -> "${formatSize(account.used)} used"
-                        },
-                        // Like the other cards: what a clean can free, once a scan has counted it.
-                        size = c.reclaimable.takeIf { account != null },
-                        action = "Connect".takeIf { account == null },
-                        onClick = { vm.openCloud(c.info.id) }
-                    )
-                }
-            }
-        }
-
-        // Quick cleanups, each with what it can free.
+        // The other storages, each with what a clean can free. WhatsApp's files are on the device too: never add them up.
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SectionTitle("Quick cleanups")
+            SectionTitle("Also clean")
             ToolCard(
                 Icons.Rounded.Chat, "WhatsApp",
-                "Duplicate forwards, old media and sent copies",
+                "Duplicate forwards, similar photos, old and sent files",
                 size = counts?.waBytes, counting = counting,
                 onClick = { onScan(Tool.WHATSAPP) }
             )
-            ToolCard(
-                Icons.Rounded.Screenshot, "Screenshots",
-                counts?.let {
-                    when (it.shotsCount) {
-                        0 -> null
-                        1 -> "1 screenshot"
-                        else -> "${it.shotsCount} screenshots"
-                    }
-                }
-                    ?: "Old screenshots you no longer need",
-                size = counts?.shotsBytes, counting = counting,
-                onClick = { onScan(Tool.SCREENSHOTS) }
-            )
-            ToolCard(
-                Icons.Rounded.Storage, "Large files",
-                "The biggest videos and files on your device",
-                onClick = { onScan(Tool.LARGE) }
-            )
+            // One card per cloud provider, connected or not.
+            state.cloud.cards.forEach { c ->
+                val account = c.account
+                val total = account?.total
+                ToolCard(
+                    Icons.Rounded.Cloud, c.info.name,
+                    when {
+                        account == null -> "Duplicates, similar photos, screenshots, large files"
+                        total != null -> "${formatSize(account.used)} of ${formatSize(total)} used"
+                        else -> "${formatSize(account.used)} used"
+                    },
+                    // Like the other cards: what a clean can free, once a scan has counted it.
+                    size = c.reclaimable.takeIf { account != null },
+                    action = "Connect".takeIf { account == null },
+                    onClick = { vm.openCloud(c.info.id) }
+                )
+            }
         }
 
         // What the duplicate scan looks at: folded into one line, since most people never change it.
@@ -198,7 +182,7 @@ fun HomeScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit, onUpg
                                 if (state.access == StorageAccess.MEDIA) "Photos and videos" else "All file types"
                             state.scanKinds.isEmpty() -> "Nothing selected"
                             else -> FileKind.entries.filter { it in state.scanKinds }.joinToString(", ") { it.label }
-                        } + if (FileKind.IMAGE in state.scanKinds && state.scanSimilar) " · similar photos" else "",
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -224,21 +208,6 @@ fun HomeScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit, onUpg
                                 )
                             }
                         )
-                    }
-                }
-                // Only relevant when photos are being scanned.
-                if (FileKind.IMAGE in state.scanKinds) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Similar photos", style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                "Bursts, blurry shots, edits and WhatsApp forwards",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Switch(checked = state.scanSimilar, onCheckedChange = vm::setScanSimilar)
                     }
                 }
             }
@@ -331,7 +300,25 @@ fun HomeScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit, onUpg
 }
 
 @Composable
-private fun ToolCard(
+private fun HeroShortcut(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, size: Long?, modifier: Modifier, onClick: () -> Unit) {
+    Row(
+        modifier.clip(MaterialTheme.shapes.medium).background(Color.White.copy(alpha = 0.18f))
+            .clickable(onClick = onClick).heightIn(min = 52.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, null, Modifier.size(20.dp), tint = Color.White)
+        Spacer(Modifier.width(10.dp))
+        Column {
+            Text(title, style = MaterialTheme.typography.labelLarge, color = Color.White)
+            if (size != null && size > 0) {
+                Text(formatSize(size), style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.85f))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ToolCard(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
     subtitle: String,

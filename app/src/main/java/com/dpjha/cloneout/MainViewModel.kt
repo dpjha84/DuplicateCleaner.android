@@ -59,6 +59,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -104,7 +105,7 @@ sealed class UiEvent {
  * One-tap selections on the WhatsApp and Screenshots lists. Each picks the matching files that are
  * shown; tapping it again unpicks them.
  */
-enum class QuickPick { DUPLICATES, OLD, SENT }
+enum class QuickPick { OLD, SENT }
 
 /** Sizes shown on the Home cards; null while (or until) they are counted. */
 data class HomeCounts(val waBytes: Long, val waFiles: Int, val shotsBytes: Long, val shotsCount: Int)
@@ -150,10 +151,23 @@ data class UiState(
     /** Show and clean only this file type; null = everything. */
     val typeFilter: FileKind? = null,
 
-    // Similar photos
+    /** The storage that is open (unless a cloud provider is). */
+    val place: Place = Place.DEVICE,
+    /** Files WhatsApp has, while it is open. */
+    val placeFiles: Int = 0,
+    /** [groups] is the result of a scan. False when a list was opened straight from Home. */
+    val exactScanned: Boolean = false,
+
+    // Similar photos of the open storage, also of a cloud provider
     val resultsTab: ResultsTab = ResultsTab.IDENTICAL,
-    /** True when this scan includes similar photos (the Similar tab exists). */
+    /** The check was started (it only starts when its tab is opened). */
     val similarScanned: Boolean = false,
+    /** Photos there are to compare. */
+    val similarPhotos: Int = 0,
+    /** Photos in groups the user decided about themself. */
+    val similarTouched: Set<String> = emptySet(),
+    /** Never picked for the user: shared with others, say. */
+    val similarGuarded: Set<String> = emptySet(),
     val similarRunning: Boolean = false,
     val similarProgress: Float = 0f,
     val similarGroups: List<SimilarGroup> = emptyList(),
@@ -166,14 +180,14 @@ data class UiState(
     val toolScanned: Int = 0,
     val toolFiles: List<MediaFile> = emptyList(),
     val toolSelected: Set<String> = emptySet(),
-    /** Large files: only show files at least this big (the scan itself keeps everything over 50 MB). */
-    val largeMinBytes: Long = 100L shl 20,
+    /** The other lists of the open storage that are known already. */
+    val toolLists: Map<Tool, ToolList> = emptyMap(),
+    /** Large files: only show files at least this big. */
+    val largeMinBytes: Long = FileFinder.LARGE_FLOOR,
     val toolKind: FileKind? = null,
     val waCategory: WaCategory? = null,
     /** WhatsApp: extra copies of files received more than once (one copy of each is kept). */
     val toolDupes: Set<String> = emptySet(),
-    /** WhatsApp: looking for duplicate copies after listing. */
-    val toolHashing: Boolean = false,
 
     // Cloud storage
     val cloud: CloudState = CloudState(),
@@ -189,7 +203,6 @@ data class UiState(
     val lowStorageAlert: Boolean = true,
 
     // Settings
-    val scanSimilar: Boolean = true,
     val similarLevel: Sensitivity = Sensitivity.BALANCED,
     val scanKinds: Set<FileKind> = FileKind.entries.toSet(),
     val minSizeBytes: Long = 1024L,
@@ -257,8 +270,29 @@ data class UiState(
         return SelectionSummary(files, files.sumOf { it.size }, fully)
     }
 
-    /** Everything but the best photo of each group. */
-    fun similarPicks(): Set<String> = similarGroups.flatMapTo(HashSet()) { g -> g.photos.drop(1).map { it.file.path } }
+    /** What the open storage shows. */
+    val cleanType: CleanType
+        get() = when {
+            phase == Phase.CLOUD -> cloud.section.type
+            tool != null -> tool.type
+            resultsTab == ResultsTab.SIMILAR -> CleanType.SIMILAR
+            else -> CleanType.DUPLICATES
+        }
+
+    /** How many a tab has to show; null while that isn't known. */
+    fun countOf(type: CleanType): Int? = when (type) {
+        CleanType.DUPLICATES -> groups.size.takeIf { exactScanned }
+        CleanType.SIMILAR -> similarGroups.size.takeIf { similarScanned && !similarRunning }
+        else -> toolList(type)?.files?.let { files -> if (type == CleanType.LARGE) files.count { it.size >= largeMinBytes } else files.size }
+    }
+
+    fun toolList(type: CleanType): ToolList? =
+        if (type.tool != null && type.tool == tool) ToolList(toolFiles, toolSelected).takeIf { !toolRunning } else toolLists[type.tool]
+
+    /** Everything but the best photo, except what is never picked for the user. */
+    fun similarPicksOf(g: SimilarGroup): List<String> = g.photos.drop(1).map { it.file.path }.filter { it !in similarGuarded }
+
+    fun similarPicks(): Set<String> = similarGroups.flatMapTo(HashSet()) { similarPicksOf(it) }
 
     fun similarSummary(): SelectionSummary {
         val files = ArrayList<MediaFile>()
@@ -300,11 +334,10 @@ data class UiState(
         }
 
     /** "Older than" for the OLD quick pick: screenshots go stale faster than chat media. */
-    val oldDays: Int get() = if (tool == Tool.SCREENSHOTS) 30 else 90
+    val oldDays: Int get() = if (tool == Tool.WHATSAPP) WA_OLD_DAYS else 30
 
     /** The files among [visible] that a quick pick selects. */
     fun quickPickFiles(pick: QuickPick, visible: List<MediaFile>): List<MediaFile> = when (pick) {
-        QuickPick.DUPLICATES -> visible.filter { it.path in toolDupes }
         QuickPick.SENT -> if (tool == Tool.WHATSAPP) visible.filter { isWaSent(it.path) } else emptyList()
         QuickPick.OLD -> {
             val cutoff = System.currentTimeMillis() - oldDays * 86_400_000L
@@ -323,9 +356,10 @@ data class UiState(
      * both tabs in one go (fewer taps); free users clean the open tab (similar photos are Pro).
      */
     fun activeSummary(): SelectionSummary = when {
-        phase == Phase.CLOUD -> cloud.summary()
+        phase == Phase.CLOUD -> if (cloud.section == CloudSection.SIMILAR) similarSummary() else cloud.summary()
         tool != null -> toolSummary()
-        isPro -> combinedSummary()
+        // Not what a check that still goes on has found so far.
+        isPro && !similarRunning -> combinedSummary()
         resultsTab == ResultsTab.SIMILAR -> similarSummary()
         else -> selectionSummary()
     }
@@ -350,7 +384,7 @@ data class UiState(
      */
     fun cleanNeedsConfirm(summary: SelectionSummary): Boolean = when {
         summary.fullyRemovedGroups > 0 || syncedIn(summary) > 0 -> true
-        cleansCloud -> cloud.section != CloudSection.DUPLICATES || !isPro
+        cleansCloud -> !cloud.section.keepsOne || !isPro
         access == StorageAccess.MEDIA -> false
         cleanMode == CleanMode.DELETE -> true
         else -> !isPro
@@ -363,7 +397,7 @@ data class UiState(
      */
     fun freeCleanNeedsConfirm(summary: SelectionSummary): Boolean =
         tool != null || summary.fullyRemovedGroups > 0 || syncedIn(summary) > 0 ||
-            (phase == Phase.CLOUD && cloud.section != CloudSection.DUPLICATES) ||
+            (phase == Phase.CLOUD && !cloud.section.keepsOne) ||
             (!cleansCloud && access != StorageAccess.MEDIA && cleanMode == CleanMode.DELETE)
 
     /** Files to clean in the cloud that a computer may lose as well. */
@@ -373,11 +407,11 @@ data class UiState(
     val cleansCloud: Boolean get() = phase == Phase.CLOUD && cloud.section != CloudSection.PHONE
 
     /** Cleaning similar photos is a Pro feature (finding and previewing them stays free). */
-    val similarLocked: Boolean get() = tool == null && resultsTab == ResultsTab.SIMILAR && !isPro
+    val similarLocked: Boolean get() = cleanType == CleanType.SIMILAR && !isPro
 
     /** True when [bytes] can be cleaned without paying. */
     fun fits(bytes: Long): Boolean =
-        isPro || ((tool != null || resultsTab != ResultsTab.SIMILAR) && bytes <= freeRemaining)
+        isPro || (!similarLocked && bytes <= freeRemaining)
 
     fun choiceFor(group: DuplicateGroup): SmartChoice? =
         group.files.firstNotNullOfOrNull { smart[it.path] }
@@ -441,7 +475,6 @@ class MainViewModel internal constructor(
 
     private val _state = MutableStateFlow(
         UiState(
-            scanSimilar = prefs.scanSimilar,
             similarLevel = prefs.similarLevel,
             scanKinds = prefs.scanKinds,
             minSizeBytes = prefs.minSizeBytes,
@@ -486,7 +519,17 @@ class MainViewModel internal constructor(
         onRefused = { info ->
             leaveResults()
             toast("Cloneout needs your OK to look for copies in ${info.name}")
-        }
+        },
+        onForget = { id ->
+            if (_state.value.cloud.open?.id == id) {
+                // It saves how far it got when it stops: wait, then forget that too.
+                val running = similarJob
+                resetSimilar()
+                running?.join()
+            }
+            withContext(Dispatchers.IO) { similarScanner.forget("cloud:$id:") }
+        },
+        similarGroups = { _state.value.similarGroups.map { it.files } }
     )
 
     private val newInstall: Boolean by lazy {
@@ -507,7 +550,11 @@ class MainViewModel internal constructor(
     private var cleaning = false
     /** The running clean is "what fits free" out of a bigger selection. */
     private var cleaningFreePortion = false
-    private var similarStartedAt = 0L
+
+    /** Photos the Similar tab would compare, newest first. Exact copies of each other count once. */
+    private var similarCandidates: List<MediaFile> = emptyList()
+    private var listJob: Job? = null
+    private var sideJob: Job? = null
 
     /** Signatures of this scan's photos, kept so changing the match level doesn't rescan. */
     private var similarSigs: List<SimilarCandidate> = emptyList()
@@ -591,31 +638,42 @@ class MainViewModel internal constructor(
 
     /** Back from the results screen to Home. */
     fun leaveResults() {
-        scanJob?.cancel()
         cloud.stop()
+        closePlace()
+        _state.update { it.copy(phase = Phase.IDLE, cloud = it.cloud.closed()) }
+        // Something may have been cleaned: count again.
+        refreshHome(force = true)
+    }
+
+    /** Stops what is running and forgets everything about the open storage, before leaving it or opening another. */
+    private fun closePlace() {
+        scanJob?.cancel()
+        listJob?.cancel()
+        sideJob?.cancel()
+        homeJob?.cancel()
         resetSimilar()
         _state.update {
             it.copy(
-                phase = Phase.IDLE, groups = emptyList(), selected = emptySet(),
+                groups = emptyList(), selected = emptySet(), exactScanned = false, placeFiles = 0,
                 smart = emptyMap(), reviewed = emptySet(), reviewOnly = false, typeFilter = null,
-                tool = null, toolRunning = false, toolFiles = emptyList(), toolSelected = emptySet(),
-                toolKind = null, waCategory = null, toolDupes = emptySet(), toolHashing = false, showPaywall = false,
-                confirmFreeClean = false, freeCleanLeftovers = false, cloud = it.cloud.closed()
+                tool = null, toolRunning = false, toolFiles = emptyList(), toolSelected = emptySet(), toolLists = emptyMap(),
+                toolKind = null, waCategory = null, toolDupes = emptySet(), showPaywall = false,
+                confirmFreeClean = false, freeCleanLeftovers = false
             )
         }
-        // Something may have been cleaned: count again.
-        refreshHome(force = true)
     }
 
     private fun resetSimilar() {
         similarJob?.cancel()
         regroupJob?.cancel()
         similarSigs = emptyList()
+        similarCandidates = emptyList()
         gonePaths.clear()
         _state.update {
             it.copy(
-                resultsTab = ResultsTab.IDENTICAL, similarScanned = false, similarRunning = false,
-                similarProgress = 0f, similarGroups = emptyList(), similarSelected = emptySet()
+                resultsTab = ResultsTab.IDENTICAL, similarScanned = false, similarRunning = false, similarPhotos = 0,
+                similarProgress = 0f, similarGroups = emptyList(), similarSelected = emptySet(),
+                similarTouched = emptySet(), similarGuarded = emptySet()
             )
         }
     }
@@ -628,6 +686,7 @@ class MainViewModel internal constructor(
             it.copy(
                 tab = Tab.HOME,
                 phase = Phase.RESULTS,
+                exactScanned = true,
                 groups = groups,
                 keepRule = KeepRule.SMART,
                 keepFolder = null,
@@ -640,6 +699,32 @@ class MainViewModel internal constructor(
             )
         }
     }
+
+    /** Opens a tab of the open storage. What it shows is looked for now if it isn't known yet. */
+    fun showType(type: CleanType) {
+        val s = _state.value
+        if (type == s.cleanType && (s.phase == Phase.TOOL || s.phase == Phase.RESULTS)) return
+        val list = type.tool
+        if (list != null) {
+            showList(list)
+            return
+        }
+        if (!s.exactScanned) {
+            // They came for a list, straight from Home: the copies haven't been looked for.
+            startScan(type)
+            return
+        }
+        listJob?.cancel()
+        _state.update { it.keepingList().copy(phase = Phase.RESULTS) }
+        setResultsTab(if (type == CleanType.SIMILAR) ResultsTab.SIMILAR else ResultsTab.IDENTICAL)
+    }
+
+    /** The list on screen steps back, with what is ticked in it. */
+    private fun UiState.keepingList(): UiState = copy(
+        toolLists = if (tool == null || toolRunning) toolLists else toolLists + (tool to ToolList(toolFiles, toolSelected)),
+        tool = null, toolRunning = false, toolFiles = emptyList(), toolSelected = emptySet(), toolKind = null, waCategory = null,
+        freeCleanLeftovers = false
+    )
 
     fun setResultsTab(tab: ResultsTab) {
         val s = _state.value
@@ -654,6 +739,23 @@ class MainViewModel internal constructor(
             }
         }
         _state.update { it.copy(resultsTab = tab) }
+        if (tab == ResultsTab.SIMILAR) startSimilar()
+    }
+
+    /** A tab of the open cloud account. */
+    fun showCloud(section: CloudSection) {
+        cloud.setSection(section)
+        _state.update { it.copy(freeCleanLeftovers = false) }
+        if (section != CloudSection.SIMILAR || _state.value.similarScanned) return
+        similarCandidates = cloud.photosToCompare()
+        _state.update { it.copy(similarPhotos = similarCandidates.size, similarGuarded = it.cloud.shared) }
+        startSimilar()
+    }
+
+    /** Looks through the open cloud account again. */
+    fun rescanCloud() {
+        resetSimilar()
+        cloud.retry()
     }
 
     private fun plan(): String = if (_state.value.isPro) "pro" else "free"
@@ -671,16 +773,8 @@ class MainViewModel internal constructor(
     /** Opens a cloud provider: connects if needed, then scans it. */
     fun openCloud(id: String) {
         refreshAllowance()
-        scanJob?.cancel()
-        homeJob?.cancel()
-        resetSimilar()
-        _state.update {
-            it.copy(
-                tab = Tab.HOME, phase = Phase.CLOUD, tool = null, toolFiles = emptyList(), toolSelected = emptySet(),
-                groups = emptyList(), selected = emptySet(), showPaywall = false, message = null, messageAction = null,
-                freeCleanLeftovers = false
-            )
-        }
+        closePlace()
+        _state.update { it.copy(tab = Tab.HOME, phase = Phase.CLOUD, message = null, messageAction = null) }
         logFirstScan(id)
         cloud.open(id)
     }
@@ -709,16 +803,7 @@ class MainViewModel internal constructor(
         val next = _state.value.scanKinds.let { if (kind in it) it - kind else it + kind }
         Telemetry.event("settings_change", "setting" to "scan_kind", "value" to "${kind.name.lowercase()}:${if (kind in next) "on" else "off"}")
         prefs.scanKinds = next
-        // Choosing Photos switches similar-photo matching on, so users get a taste of it by default.
-        val similarOn = if (kind == FileKind.IMAGE && kind in next) true else _state.value.scanSimilar
-        prefs.scanSimilar = similarOn
-        _state.update { it.copy(scanKinds = next, scanSimilar = similarOn) }
-    }
-
-    fun setScanSimilar(on: Boolean) {
-        Telemetry.event("settings_change", "setting" to "scan_similar", "value" to on)
-        prefs.scanSimilar = on
-        _state.update { it.copy(scanSimilar = on) }
+        _state.update { it.copy(scanKinds = next) }
     }
 
     /** Changes how alike photos must be. Re-groups from the saved signatures, so it is instant. */
@@ -731,7 +816,8 @@ class MainViewModel internal constructor(
         regroupJob?.cancel()
         regroupJob = viewModelScope.launch {
             val found = withContext(Dispatchers.Default) { SimilarGrouper.group(liveSigs(), level) }
-            _state.update { it.copy(similarGroups = found, similarSelected = defaultSimilarSelection(found)) }
+            // Other groups altogether: earlier choices don't fit them.
+            _state.update { it.copy(similarGroups = emptyList(), similarSelected = emptySet(), similarTouched = emptySet()).withSimilar(found) }
         }
     }
 
@@ -888,29 +974,26 @@ class MainViewModel internal constructor(
         }
     }
 
-    fun startScan() {
+    /** Looks for exact copies on the device, then opens [land]. */
+    fun startScan(land: CleanType = CleanType.DUPLICATES) {
         refreshAllowance()
         val s = _state.value
         if (s.scanKinds.isEmpty()) {
             toast("Pick at least one file type to scan")
             return
         }
-        scanJob?.cancel()
-        homeJob?.cancel()
-        resetSimilar()
+        closePlace()
         scanStartedAt = SystemClock.elapsedRealtime()
         Telemetry.event(
             "scan_start",
             "kinds" to s.scanKinds.joinToString(",") { it.name.lowercase() },
             "min_size_kb" to (s.minSizeBytes shr 10),
-            "similar" to (s.scanSimilar && FileKind.IMAGE in s.scanKinds),
             "plan" to plan()
         )
         _state.update {
             it.copy(
-                tab = Tab.HOME, phase = Phase.SCANNING, progress = ScanProgress(), groups = emptyList(),
-                selected = emptySet(), typeFilter = null, showPaywall = false, message = null, messageAction = null,
-                tool = null, toolFiles = emptyList(), toolSelected = emptySet(), freeCleanLeftovers = false
+                tab = Tab.HOME, phase = Phase.SCANNING, place = Place.DEVICE, progress = ScanProgress(),
+                message = null, messageAction = null, largeMinBytes = FileFinder.LARGE_FLOOR
             )
         }
         logFirstScan("duplicates")
@@ -949,25 +1032,64 @@ class MainViewModel internal constructor(
                     "listed" to listed,
                     "relists" to relists
                 )
-                _state.update {
-                    it.copy(
-                        phase = Phase.RESULTS,
-                        groups = groups,
-                        keepRule = KeepRule.SMART,
-                        keepFolder = null,
-                        smart = smart,
-                        reviewed = emptySet(),
-                        reviewOnly = false,
-                        selected = selectionFor(groups, KeepRule.SMART, null, smart)
-                    )
-                }
-                if (s.scanSimilar && FileKind.IMAGE in s.scanKinds) startSimilar(result.images, groups, smart, s.minSizeBytes)
+                showExact(groups, smart, result.images, s.minSizeBytes)
+                if (land == CleanType.SIMILAR) setResultsTab(ResultsTab.SIMILAR)
+                countLists()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Telemetry.error("scan", e)
                 _state.update { it.copy(phase = Phase.IDLE) }
                 toast("Scan failed: ${e.message}")
+            }
+        }
+    }
+
+    /** The exact copies are found: that is the result. Similar [images] wait until their tab is opened. */
+    private fun showExact(groups: List<DuplicateGroup>, smart: Map<String, SmartChoice>, images: List<MediaFile>, minBytes: Long) {
+        val extraCopies = HashSet<String>()
+        for (g in groups) {
+            if (g.kind != FileKind.IMAGE) continue
+            val keep = g.files.firstNotNullOfOrNull { smart[it.path] }?.keeperPath ?: g.files.first().path
+            g.files.forEach { if (it.path != keep) extraCopies += it.path }
+        }
+        val floor = maxOf(minBytes, SimilarPhotoScanner.MIN_BYTES)
+        // Recent photos first: those are the ones people look for, so their groups show first.
+        similarCandidates = images.filter { it.path !in extraCopies && it.size >= floor }.sortedByDescending { it.dateModified }
+        _state.update {
+            it.copy(
+                phase = Phase.RESULTS,
+                exactScanned = true,
+                groups = groups,
+                keepRule = KeepRule.SMART,
+                keepFolder = null,
+                smart = smart,
+                reviewed = emptySet(),
+                reviewOnly = false,
+                selected = selectionFor(groups, KeepRule.SMART, null, smart),
+                similarPhotos = similarCandidates.size
+            )
+        }
+    }
+
+    /** After the scan: what the other tabs of the device have, so their numbers show and they open at once. */
+    private fun countLists() {
+        sideJob?.cancel()
+        sideJob = viewModelScope.launch {
+            for (tool in listOf(Tool.SCREENSHOTS, Tool.LARGE)) {
+                try {
+                    val files = findFiles(tool)
+                    _state.update {
+                        // They may have opened it meanwhile.
+                        if (it.place != Place.DEVICE || it.toolList(tool.type) != null || it.tool == tool) it
+                        else it.copy(toolLists = it.toolLists + (tool to ToolList(files.filter { f -> f.path !in gonePaths })))
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // No number then; opening the tab looks again and says so if it fails.
+                    Telemetry.error("count_lists", e)
+                }
             }
         }
     }
@@ -986,62 +1108,107 @@ class MainViewModel internal constructor(
 
     fun cancelScan() {
         Telemetry.event("scan_cancel", "elapsed_ms" to (SystemClock.elapsedRealtime() - scanStartedAt))
-        scanJob?.cancel()
-        resetSimilar()
-        _state.update { it.copy(phase = Phase.IDLE, groups = emptyList(), selected = emptySet()) }
+        closePlace()
+        _state.update { it.copy(phase = Phase.IDLE) }
     }
 
     // ---- Large files / WhatsApp media ----
 
-    /** Opens the Large files or WhatsApp media screen and starts looking. Nothing is selected by default. */
+    /** Opens what Home offers besides the duplicate scan: WhatsApp, or a list of the device. */
     fun openTool(tool: Tool) {
         refreshAllowance()
-        scanJob?.cancel()
-        homeJob?.cancel()
-        resetSimilar()
-        val startedAt = SystemClock.elapsedRealtime()
+        closePlace()
         Telemetry.event("tool_open", "tool" to tool.name.lowercase(), "plan" to plan())
-        _state.update {
-            it.copy(
-                tab = Tab.HOME, phase = Phase.TOOL, tool = tool, toolRunning = true, toolScanned = 0,
-                toolFiles = emptyList(), toolSelected = emptySet(), toolKind = null, waCategory = null,
-                toolDupes = emptySet(), toolHashing = false, groups = emptyList(), selected = emptySet(), showPaywall = false, message = null, messageAction = null,
-                freeCleanLeftovers = false
+        _state.update { it.copy(tab = Tab.HOME, message = null, messageAction = null) }
+        logFirstScan(tool.name.lowercase())
+        if (tool == Tool.WHATSAPP) openWhatsApp() else {
+            _state.update { it.copy(place = Place.DEVICE, largeMinBytes = FileFinder.LARGE_FLOOR) }
+            showList(tool)
+        }
+    }
+
+    /** Shows a list of the open storage, looking for its files if that hasn't happened yet. Nothing in it is picked for the user. */
+    private fun showList(tool: Tool) {
+        listJob?.cancel()
+        _state.update { before ->
+            val s = before.keepingList()
+            val known = s.toolLists[tool]
+            s.copy(
+                phase = Phase.TOOL, tool = tool, toolRunning = known == null, toolScanned = 0,
+                toolFiles = known?.files.orEmpty(), toolSelected = known?.selected.orEmpty(), toolLists = s.toolLists - tool
             )
         }
-        logFirstScan(tool.name.lowercase())
-        scanJob = viewModelScope.launch {
+        if (!_state.value.toolRunning) return
+        val startedAt = SystemClock.elapsedRealtime()
+        listJob = viewModelScope.launch {
             try {
-                val progress: (Int) -> Unit = { n -> _state.update { st -> st.copy(toolScanned = n) } }
-                val media = _state.value.access == StorageAccess.MEDIA
-                val files = when (tool) {
-                    Tool.LARGE -> if (media) listTool(tool) else FileFinder.findLarge(onProgress = progress)
-                    Tool.WHATSAPP -> if (media) listTool(tool) else FileFinder.findWhatsApp(onProgress = progress)
-                    Tool.SCREENSHOTS -> listTool(tool)
-                }
-                // WhatsApp keeps a separate copy each time the same photo or video arrives in another
-                // chat. Those extra copies are byte-identical (full SHA-256), so they start selected;
-                // one copy of each always stays.
-                val dupes = if (tool == Tool.WHATSAPP && files.size > 1) {
-                    _state.update { it.copy(toolHashing = true) }
-                    waDuplicateExtras(files)
-                } else emptySet()
-                Telemetry.event(
-                    "tool_scan_complete",
-                    "tool" to tool.name.lowercase(),
-                    "files" to files.size,
-                    "total_mb" to (files.sumOf { it.size } shr 20),
-                    "dupes" to dupes.size,
-                    "duration_ms" to (SystemClock.elapsedRealtime() - startedAt)
-                )
-                _state.update {
-                    it.copy(toolFiles = files, toolRunning = false, toolHashing = false, toolDupes = dupes, toolSelected = dupes)
-                }
+                val files = findFiles(tool) { n -> _state.update { st -> st.copy(toolScanned = n) } }
+                logList(tool, files, startedAt)
+                _state.update { it.copy(toolFiles = files.filter { f -> f.path !in gonePaths }, toolRunning = false) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Telemetry.error("tool_scan", e)
-                _state.update { it.copy(toolRunning = false, toolHashing = false) }
+                _state.update { it.copy(toolRunning = false) }
+                toast("Couldn't finish looking through your files")
+            }
+        }
+    }
+
+    private fun logList(tool: Tool, files: List<MediaFile>, startedAt: Long, dupes: Int = 0) = Telemetry.event(
+        "tool_scan_complete",
+        "tool" to tool.name.lowercase(),
+        "files" to files.size,
+        "total_mb" to (files.sumOf { it.size } shr 20),
+        "dupes" to dupes,
+        "duration_ms" to (SystemClock.elapsedRealtime() - startedAt)
+    )
+
+    private suspend fun findFiles(tool: Tool, onProgress: (Int) -> Unit = {}): List<MediaFile> = when {
+        tool == Tool.SCREENSHOTS || _state.value.access == StorageAccess.MEDIA -> listTool(tool)
+        tool == Tool.LARGE -> FileFinder.findLarge(onProgress = onProgress)
+        else -> FileFinder.findWhatsApp(onProgress = onProgress)
+    }
+
+    /**
+     * WhatsApp's media, as a storage of its own. It keeps a separate copy each time the same photo or video arrives
+     * in another chat; those extra copies are byte-identical (full SHA-256), so they start selected.
+     */
+    private fun openWhatsApp() {
+        scanStartedAt = SystemClock.elapsedRealtime()
+        _state.update {
+            it.copy(
+                phase = Phase.SCANNING, place = Place.WHATSAPP, progress = ScanProgress("Looking through WhatsApp…"),
+                largeMinBytes = WA_LARGE_FLOOR
+            )
+        }
+        scanJob = viewModelScope.launch {
+            try {
+                val files = findFiles(Tool.WHATSAPP)
+                if (files.size > 1) _state.update { it.copy(progress = ScanProgress("Finding extra copies…")) }
+                val (groups, smart) = withContext(Dispatchers.IO) {
+                    val known = runCatching { hashCache.loadAll() }.getOrDefault(HashMap())
+                    val found = if (files.size > 1) scanner.findDuplicates(files, known, verify = true) else emptyList()
+                    found to SmartKeeper.decideAll(found)
+                }
+                val dupes = selectionFor(groups, KeepRule.SMART, null, smart)
+                logList(Tool.WHATSAPP, files, scanStartedAt, dupes.size)
+                _state.update {
+                    it.copy(
+                        placeFiles = files.size,
+                        toolDupes = dupes,
+                        toolLists = mapOf(
+                            Tool.LARGE to ToolList(files.filter { f -> f.size >= WA_LARGE_FLOOR }),
+                            Tool.WHATSAPP to ToolList(files.filter { f -> isOldOrSent(f) })
+                        )
+                    )
+                }
+                showExact(groups, smart, files.filter { it.kind == FileKind.IMAGE }, 0)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Telemetry.error("tool_scan", e)
+                _state.update { it.copy(phase = Phase.IDLE) }
                 toast("Couldn't finish looking through your files")
             }
         }
@@ -1072,17 +1239,6 @@ class MainViewModel internal constructor(
         s.copy(toolSelected = if (allOn) s.toolSelected - paths.toSet() else s.toolSelected + paths)
     }
 
-    /** Extra copies among [files]: every byte-identical file but the one Smart keeps. */
-    private suspend fun waDuplicateExtras(files: List<MediaFile>): Set<String> = withContext(Dispatchers.IO) {
-        val known = runCatching { hashCache.loadAll() }.getOrDefault(HashMap())
-        val groups = scanner.findDuplicates(files, known, verify = true)
-        val smart = SmartKeeper.decideAll(groups)
-        groups.flatMapTo(HashSet()) { g ->
-            val keep = g.files.firstNotNullOfOrNull { smart[it.path] }?.keeperPath ?: g.files.first().path
-            g.files.filter { it.path != keep }.map { it.path }
-        }
-    }
-
     /** Selects the shown files a quick pick matches, or unselects them when they all are already. */
     fun toggleQuickPick(pick: QuickPick) = _state.update { s ->
         val paths = s.quickPickFiles(pick, s.toolVisible).map { it.path }
@@ -1101,87 +1257,98 @@ class MainViewModel internal constructor(
     // ---- Similar photos ----
 
     /**
-     * Looks for similar photos in the background while the exact results are already on screen.
-     * Photos that are exact copies of each other count once (their duplicates are handled by the
-     * Identical tab), so the two tabs never overlap.
+     * Compares the photos of the open storage, once, when the Similar tab is opened. What is found so far shows
+     * while it goes on, also on another tab.
      */
-    private fun startSimilar(
-        images: List<MediaFile>,
-        exact: List<DuplicateGroup>,
-        smart: Map<String, SmartChoice>,
-        minBytes: Long
-    ) {
-        similarStartedAt = SystemClock.elapsedRealtime()
-        _state.update {
-            it.copy(
-                similarScanned = true, similarRunning = true, similarProgress = 0f,
-                // Nothing identical to show: land on the tab that is working.
-                resultsTab = if (exact.isEmpty()) ResultsTab.SIMILAR else it.resultsTab
-            )
-        }
+    private fun startSimilar() {
+        val s = _state.value
+        if (s.similarScanned || (s.phase != Phase.CLOUD && !s.exactScanned)) return
+        val cloudId = s.cloud.open?.id?.takeIf { s.phase == Phase.CLOUD }
+        val candidates = similarCandidates
+        val startedAt = SystemClock.elapsedRealtime()
+        _state.update { it.copy(similarScanned = true, similarRunning = true, similarProgress = 0f) }
         similarJob = viewModelScope.launch {
-            try {
-                val extraCopies = HashSet<String>()
-                for (g in exact) {
-                    if (g.kind != FileKind.IMAGE) continue
-                    val keep = g.files.firstNotNullOfOrNull { smart[it.path] }?.keeperPath ?: g.files.first().path
-                    g.files.forEach { if (it.path != keep) extraCopies += it.path }
+            var soFar: () -> List<SimilarCandidate> = { emptyList() }
+            val early = launch {
+                var wait = SIMILAR_FIRST_LOOK_MS
+                var seen = 0
+                while (true) {
+                    delay(wait)
+                    val sigs = soFar().filter { it.file.path !in gonePaths }
+                    if (sigs.size == seen) continue
+                    seen = sigs.size
+                    val from = SystemClock.elapsedRealtime()
+                    val found = withContext(Dispatchers.Default) { SimilarGrouper.group(sigs, _state.value.similarLevel) }
+                    if (found.isNotEmpty()) _state.update { it.withSimilar(found.withoutGone()) }
+                    // Grouping takes longer the more there is: never spend more than a fifth of the time on it.
+                    wait = maxOf(SIMILAR_LOOK_MS, 4 * (SystemClock.elapsedRealtime() - from))
                 }
-                val floor = maxOf(minBytes, SimilarPhotoScanner.MIN_BYTES)
-                val candidates = images.filter { it.path !in extraCopies && it.size >= floor }
-
-                val sigs = similarScanner.signatures(candidates) { done, total ->
+            }
+            try {
+                val sigs = similarScanner.signatures(
+                    candidates,
+                    wholeLibrary = cloudId == null && s.place == Place.DEVICE,
+                    read = if (cloudId == null) null else cloud::signature
+                ) { done, total, found ->
+                    soFar = found
                     _state.update { it.copy(similarProgress = if (total == 0) 1f else done.toFloat() / total) }
                 }
+                early.cancelAndJoin()
                 similarSigs = sigs
                 val found = withContext(Dispatchers.Default) { SimilarGrouper.group(liveSigs(), _state.value.similarLevel) }
+                // Nothing read from a cloud account goes into analytics, not even counts.
                 Telemetry.event(
                     "similar_complete",
-                    "duration_ms" to (SystemClock.elapsedRealtime() - similarStartedAt),
-                    "photos" to candidates.size,
-                    "groups" to found.size,
+                    "duration_ms" to (SystemClock.elapsedRealtime() - startedAt),
+                    "photos" to candidates.size.takeIf { cloudId == null },
+                    "groups" to found.size.takeIf { cloudId == null },
+                    "place" to (cloudId ?: s.place.name.lowercase()),
                     "level" to _state.value.similarLevel.name.lowercase()
                 )
-                _state.update {
-                    it.copy(
-                        similarRunning = false,
-                        similarProgress = 1f,
-                        similarGroups = found,
-                        similarSelected = defaultSimilarSelection(found),
-                        // Nothing identical, but similar photos found: make sure they are in view.
-                        resultsTab = if (it.groups.isEmpty()) ResultsTab.SIMILAR else it.resultsTab
-                    )
-                }
+                _state.update { it.withSimilar(found.withoutGone()).copy(similarRunning = false, similarProgress = 1f) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Telemetry.error("similar", e)
-                _state.update { it.copy(similarRunning = false) }
-                toast("Couldn't finish looking for similar photos")
+                early.cancel()
+                // What was found stays; opening the tab again goes on from here.
+                _state.update { it.copy(similarRunning = false, similarScanned = false) }
+                val info = _state.value.cloud.open?.takeIf { cloudId != null }
+                if (info != null) {
+                    cloud.logProblem("cloud_similar", e)
+                    toast(CloudController.explain(info, e))
+                } else {
+                    Telemetry.error("similar", e)
+                    toast("Couldn't finish looking for similar photos")
+                }
             }
         }
     }
+
+    /** Files cleaned while the groups were being made. */
+    private fun List<SimilarGroup>.withoutGone(): List<SimilarGroup> =
+        if (gonePaths.isEmpty()) this else map { it.without(gonePaths) }.filter { it.photos.size >= 2 }
 
     /** Signatures minus anything already cleaned in this session. */
     private fun liveSigs(): List<SimilarCandidate> =
         if (gonePaths.isEmpty()) similarSigs else similarSigs.filter { it.file.path !in gonePaths }
 
-    /** Keep the best photo of every group, clean the rest. */
-    private fun defaultSimilarSelection(groups: List<SimilarGroup>): Set<String> =
-        groups.flatMapTo(HashSet()) { g -> g.photos.drop(1).map { it.file.path } }
+    private fun UiState.touchedSimilar(paths: Collection<String>) = copy(similarTouched = similarTouched + paths)
 
-    fun toggleSimilar(file: MediaFile) = _state.update {
-        it.copy(similarSelected = if (file.path in it.similarSelected) it.similarSelected - file.path else it.similarSelected + file.path)
+    fun toggleSimilar(file: MediaFile) = _state.update { s ->
+        val group = s.similarGroups.firstOrNull { g -> g.photos.any { it.file.path == file.path } }
+        s.copy(similarSelected = if (file.path in s.similarSelected) s.similarSelected - file.path else s.similarSelected + file.path)
+            .touchedSimilar(group?.files?.map { it.path } ?: listOf(file.path))
     }
 
-    fun keepAllSimilar(group: SimilarGroup) = _state.update {
-        it.copy(similarSelected = it.similarSelected - group.files.map { f -> f.path }.toSet())
+    fun keepAllSimilar(group: SimilarGroup) = _state.update { s ->
+        val paths = group.files.map { f -> f.path }.toSet()
+        s.copy(similarSelected = s.similarSelected - paths).touchedSimilar(paths)
     }
 
     /** Back to "keep the best, clean the rest" for one group. */
-    fun resetSimilarGroup(group: SimilarGroup) = _state.update {
+    fun resetSimilarGroup(group: SimilarGroup) = _state.update { s ->
         val paths = group.files.map { f -> f.path }.toSet()
-        it.copy(similarSelected = (it.similarSelected - paths) + group.photos.drop(1).map { p -> p.file.path })
+        s.copy(similarSelected = (s.similarSelected - paths) + s.similarPicksOf(group)).touchedSimilar(paths)
     }
 
     // ---- Choosing what to clean ----
@@ -1244,6 +1411,7 @@ class MainViewModel internal constructor(
 
     fun toggleAllSimilar() = _state.update { s ->
         s.copy(similarSelected = allOrNone(s.similarSelected, s.similarPicks()))
+            .touchedSimilar(s.similarGroups.flatMap { g -> g.files.map { it.path } })
     }
 
     fun toggleReviewOnly() = _state.update { it.copy(reviewOnly = !it.reviewOnly) }
@@ -1261,6 +1429,7 @@ class MainViewModel internal constructor(
         if (cleaning || summary.count == 0) return
         val s = _state.value
         if (s.phase == Phase.CLOUD && !s.cloud.canClean) return
+        if (s.cleanType == CleanType.SIMILAR && s.similarRunning) return
         if (!s.fits(summary.bytes)) {
             openPaywall()
             return
@@ -1387,9 +1556,14 @@ class MainViewModel internal constructor(
                 )
                 prefs.cleanCount = prefs.cleanCount + 1
                 Telemetry.setUserProperty("cleans", cleansBucket(prefs.cleanCount))
+                gonePaths += gone
                 _state.update { st ->
-                    val left = st.cloud.without(gone)
+                    val left = st.cloud.without(gone).copy(
+                        selected = keepingOne(st.cloud.groups.map { g -> g.files.map { it.path } }, st.cloud.selected, gone)
+                    )
                     st.copy(
+                        similarGroups = st.similarGroups.map { g -> g.without(gone) }.filter { it.photos.size >= 2 },
+                        similarSelected = keepingOne(st.similarGroups.map { g -> g.files.map { it.path } }, st.similarSelected, gone),
                         cloud = if (st.cloud.open?.id == info.id) left.copy(phoneFiles = cloud.phoneFilesLeft(left, gone)) else st.cloud,
                         freeRemaining = entitlements.freeRemaining(), freeTotal = entitlements.freeTotal()
                     )
@@ -1523,12 +1697,13 @@ class MainViewModel internal constructor(
                 .filter { it.photos.size >= 2 }
             st.copy(
                 groups = groups,
-                selected = st.selected - gone,
+                selected = keepingOne(st.groups.map { g -> g.files.map { it.path } }, st.selected, gone),
                 similarGroups = similar,
-                similarSelected = st.similarSelected - gone,
+                similarSelected = keepingOne(st.similarGroups.map { g -> g.files.map { it.path } }, st.similarSelected, gone),
                 toolFiles = st.toolFiles.filter { it.path !in gone },
                 toolSelected = st.toolSelected - gone,
                 toolDupes = st.toolDupes - gone,
+                toolLists = st.toolLists.mapValues { it.value.without(gone) },
                 cloud = st.cloud.without(gone),
                 freeRemaining = entitlements.freeRemaining(),
                 freeTotal = entitlements.freeTotal(),
@@ -1584,21 +1759,41 @@ class MainViewModel internal constructor(
             }
             Telemetry.event("clean_undo", "files" to restored.size, "failed" to failed)
             if (failed == 0) {
-                gonePaths -= snap.gone
-                val b = snap.before
-                _state.update {
-                    // Only if the same screen is still open; otherwise the files are simply back.
-                    if (it.phase != b.phase || it.tool != b.tool || it.cloud.open?.id != b.cloud.open?.id) it else it.copy(
-                        cloud = b.cloud,
-                        groups = b.groups, selected = b.selected,
-                        similarGroups = b.similarGroups, similarSelected = b.similarSelected,
-                        toolFiles = b.toolFiles, toolSelected = b.toolSelected, toolDupes = b.toolDupes,
-                        freeCleanLeftovers = false
-                    )
-                }
+                restoreLists(snap)
             }
             toast("Restored ${countOf(restored.size, "file")}" + if (failed > 0) " · $failed couldn't be restored" else "")
             refreshTrash()
+        }
+    }
+
+    /** After Undo: the lists as they were, if the same storage is still open (on any tab). Otherwise the files are simply back. */
+    private fun restoreLists(snap: UndoSnapshot) {
+        val b = snap.before
+        val now = _state.value
+        val sameKind = (now.phase == Phase.CLOUD) == (b.phase == Phase.CLOUD) && now.phase != Phase.IDLE && now.phase != Phase.SCANNING
+        if (!sameKind || now.place != b.place || now.exactScanned != b.exactScanned || now.cloud.open?.id != b.cloud.open?.id) return
+        gonePaths -= snap.gone
+        // The similar check went on meanwhile: what was on screen before the clean is only part of it.
+        val whole = !b.similarRunning && !now.similarRunning
+        _state.update {
+            val lists = it.toolLists + (if (b.tool == null || b.toolRunning) b.toolLists else b.toolLists + (b.tool to ToolList(b.toolFiles, b.toolSelected)))
+            val open = lists[it.tool]?.takeIf { _ -> !it.toolRunning }
+            it.copy(
+                cloud = b.cloud.copy(section = it.cloud.section, cards = it.cloud.cards),
+                groups = b.groups, selected = b.selected, toolDupes = b.toolDupes,
+                similarGroups = if (whole) b.similarGroups else it.similarGroups,
+                similarSelected = if (whole) b.similarSelected else it.similarSelected,
+                toolFiles = open?.files ?: it.toolFiles, toolSelected = open?.selected ?: it.toolSelected,
+                toolLists = lists.filterKeys { tool -> tool != it.tool },
+                freeCleanLeftovers = false
+            )
+        }
+        if (!whole && !now.similarRunning && similarSigs.isNotEmpty()) {
+            regroupJob?.cancel()
+            regroupJob = viewModelScope.launch {
+                val found = withContext(Dispatchers.Default) { SimilarGrouper.group(liveSigs(), _state.value.similarLevel) }
+                _state.update { it.withSimilar(found) }
+            }
         }
     }
 
@@ -1607,9 +1802,7 @@ class MainViewModel internal constructor(
         viewModelScope.launch {
             val r = cloud.restore(id, snap.cloudFiles.keys.toList())
             Telemetry.event("clean_undo", "provider" to id)
-            if (r.failed == 0) {
-                _state.update { if (it.phase == Phase.CLOUD && it.cloud.open?.id == id) it.copy(cloud = snap.before.cloud, freeCleanLeftovers = false) else it }
-            }
+            if (r.failed == 0) restoreLists(snap)
             cloud.afterChange(id, -r.done.sumOf { snap.cloudFiles[it] ?: 0L })
             toast(
                 if (r.failed == 0) "Restored ${countOf(r.done.size, "file")}"
@@ -1786,6 +1979,9 @@ class MainViewModel internal constructor(
         /** Ask for a rating only after a clean at least this big. */
         const val REVIEW_MIN_BYTES = 100L shl 20
         const val REVIEW_MAX_ASKS = 3
+        /** Similar photos found so far show this soon, and then at most this often. */
+        const val SIMILAR_FIRST_LOOK_MS = 1_200L
+        const val SIMILAR_LOOK_MS = 2_500L
         const val REVIEW_GAP_MS = 60L * 24 * 60 * 60 * 1000
     }
 

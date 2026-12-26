@@ -101,17 +101,18 @@ Clean duplicate photos, WhatsApp junk & Google Drive copies. Get space back.
 
 Full description, new section after OLD SCREENSHOTS:
 GOOGLE DRIVE CLEANUP
-Drive full too? Connect it and Cloneout finds files saved more than once, in any folder, and keeps one of each. See your largest files, and what's on your phone although it's already in Drive. Cleaned files go to Drive's trash, where you can restore them for 30 days.
+Drive full too? Connect it and Cloneout finds files saved more than once, in any folder, and keeps one of each. See similar photos, screenshots and your largest files, and what's on your phone although it's already in Drive. Cleaned files go to Drive's trash, where you can restore them for 30 days.
 
 SAFE BY DESIGN, replace the last line with:
 - No Cloneout account. Your files are never uploaded; Google Drive is optional
 
 Release notes (500 max):
 - New welcome screen: see how full your phone is and start your first scan in one tap
-- Google Drive cleanup: find extra copies and large files in your Drive
-- See which files on your phone are already in Drive, and free that space
+- Google Drive cleanup: duplicates, similar photos, screenshots and large files
+- Your device, WhatsApp and Drive now work the same way: one tab for each kind of clutter
+- Scans finish faster: similar photos are checked when you open their tab
+- See which files on your phone are already in Drive
 - Undo works in Drive too
-- Small wording and layout fixes
 
 Screenshot to add as number 3: Drive results. Caption: "Cleans Google Drive too"
 

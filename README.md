@@ -94,6 +94,25 @@ phone. The app must stay open during a scan; there is no background service yet.
 > declaration in Play Console and approval is not guaranteed. If it is rejected, switch to
 > a MediaStore-only scan (media files, no special permission).
 
+## One screen per storage (1.6.0)
+Every storage opens the same screen, with one tab per kind of clutter (`Place.kt`, shared parts in `ui/TypeUi.kt`):
+
+| | Device | WhatsApp | Cloud |
+|---|---|---|---|
+| Duplicates | yes | yes | yes |
+| Similar photos (cleaning is Pro) | yes | yes | yes, by the provider's small pictures |
+| Screenshots | yes | no: WhatsApp renames what it saves | yes, by file or folder name |
+| Large files | 50 MB and more | 5 MB and more | 50 MB and more |
+| Old & sent | no | older than 3 months, or sent by you | no |
+| On this device too | | | yes |
+
+- The scan ends with the duplicates. **Similar photos are compared only when their tab is opened**, newest first; groups show while it goes on.
+  Screenshots and large files are counted right after the scan, for the numbers on their tabs and the "More to clean" rows under the duplicates.
+- Tabs keep what was ticked. A clean or Undo in one updates the others; if the kept copy of a group is cleaned from another tab, the next one is kept.
+- WhatsApp's files are on the device too, so never add the amounts of two storages up.
+- Similar photos in the cloud: fingerprints of 320 px pictures, 8 at a time, cached until the account is disconnected. Files that a synced computer or
+  a code project counts on are left out, shared ones never picked, and the photo that stays is looked up again before a clean.
+
 ## Welcome page and cloud storage (1.6.0)
 - **Welcome story** (`ui/WelcomeScreen.kt`, drawings in `ui/StoryPictures.kt`), once on a fresh install: four slides of 4 seconds, "Scan my device" on each, the phone's
   real storage on the last. All cloud providers share one slide. Tap a side or swipe to move, hold to pause; it stands still with animations off or a
@@ -162,7 +181,7 @@ Signing when you create the app in Play Console.
 ## Similar photos (v1.1)
 - Finds photos that look alike even when the files differ: resized, recompressed, brightness or contrast
   edits, light watermarks, copies saved with a different rotation tag.
-- Runs after the exact scan, so identical results show immediately and similar ones fill in with a progress bar.
+- Runs when its tab is opened (since 1.6.0), and fills in as groups are found.
 - Method: 512-bit brightness-gradient fingerprint per photo (17x17 grid) + a hue fingerprint and aspect check,
   matched with locality-sensitive hashing. About 100k photos group in about a second; fingerprints are cached
   in a local SQLite file, so rescans only decode new or changed photos.
@@ -185,11 +204,11 @@ Two list tools on the Home screen, next to the duplicate scan (`data/FileFinder.
 ## WhatsApp & photo cleaner (1.4.0)
 Repositioned around what built-in cleaners do badly: WhatsApp junk, duplicate photos and screenshots.
 - **Home** (`ui/HomeScreen.kt`): free space from `StatFs` (`data/StorageInfo.kt`, no permission), the
-  "Find duplicates" scan, and Quick cleanups (WhatsApp, Screenshots, Large files) with live sizes. Sizes come
+  "Find duplicates" scan with shortcuts to Screenshots and Large files, and "Also clean": WhatsApp and the clouds, with live sizes. Sizes come
   from the same finders the screens use, so the numbers match; counted at most once a minute, off the main thread.
 - **WhatsApp**: byte-identical copies (the same photo or video received in several chats; full SHA-256 via
   `DuplicateScanner.findDuplicates`, hash cache reused) are pre-selected, one copy of each kept by `SmartKeeper`.
-  Quick select chips: Extra copies, Older than 3 months, Sent by you. Each selects the matching files shown;
+  They are the Duplicates tab since 1.6.0. Quick select chips on Old & sent: Older than 3 months, Sent by you. Each selects the matching files shown;
   tapping again unselects them.
 - **Screenshots** (`FileFinder.findScreenshots`): images in any folder named like "Screenshots" (one MediaStore
   query, works in both access modes), newest first. Nothing pre-selected; quick select "Older than 30 days".

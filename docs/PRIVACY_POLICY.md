@@ -21,19 +21,21 @@ Cloneout has no accounts of its own, and we do not collect your name, email addr
 Nothing is removed unless you choose to clean it.
 
 ## Google Drive (optional)
-From version 1.6.0 you can connect your Google Drive to find extra copies and large files there. The app works without it,
+From version 1.6.0 you can connect your Google Drive to find duplicates, similar photos, screenshots and large files there. The app works without it,
 and nothing in Drive is read until you connect it and allow access on Google's own screen.
 
 - **What the app reads:** your Google account's email address, how much storage is used, and for the files you own: name, type, size,
-  dates, folder, checksum, sharing status, a link to open the file and Google's small preview picture. It does not download the files themselves.
-- **What it is used for:** only to show you extra copies, large files, and files on your phone that are also in your Drive.
+  dates, folder, checksum, sharing status, a photo's width and height, a link to open the file and Google's small preview picture. Similar photos are
+  compared on your phone, by those small pictures, when you open that tab. It does not download the files themselves.
+- **What it is used for:** only to show you duplicates, similar photos, screenshots, large files, and files on your phone that are also in your Drive.
 - **What the app changes:** it moves the files you choose to your Drive's trash, and takes them back out if you tap Undo. It never
   deletes a file for good. Google empties the trash after 30 days.
 - **Where it goes:** your phone talks directly to Google. Your Drive data is never sent to us or anyone else, we have no server that
   could receive it, and it is not used for ads, analytics or to train AI models. No person other than you sees it. Usage statistics, if on, only
   note that Drive was connected, scanned or cleaned, or that an error occurred, never what or how much is in it.
 - **What stays on your phone:** the account's email address, your storage totals and how much the last scan could free, so the app can show them.
-  The list of your Drive files (the details above, not the files) is also saved in the app's private storage, so the next scan only has to ask for what changed. It is not part of Android's backup. Preview pictures are kept in memory only while the app is open.
+  The list of your Drive files (the details above, not the files) is also saved in the app's private storage, so the next scan only has to ask for what changed. It is not part of Android's backup. Preview pictures are kept in memory only while the app is open;
+  of photos it compared, the app keeps a numeric "fingerprint" that can't be turned back into the picture.
 - **Stopping:** Settings → Cloud storage → Disconnect removes this and withdraws the app's access. You can also do so at
   https://myaccount.google.com/connections .
 

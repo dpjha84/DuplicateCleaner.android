@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReferenceArray
 
 /**
  * Turns photos into [PhotoSignature]s. Photos seen before come straight from [HashCache];
@@ -26,20 +27,28 @@ class SimilarPhotoScanner(
 ) {
     private val cache = HashCache(context)
 
+    /**
+     * [read] makes the signature of a photo that isn't a file on this device; null means it can't be compared, and what
+     * it throws ends the check (what is done stays saved). [onProgress] also gets a way to look at what is there so far.
+     * [wholeLibrary]: [images] are all photos of the device, so what is remembered of others can go.
+     */
     suspend fun signatures(
         images: List<MediaFile>,
-        onProgress: (done: Int, total: Int) -> Unit
+        wholeLibrary: Boolean = false,
+        read: (suspend (MediaFile) -> PhotoSignature?)? = null,
+        onProgress: (done: Int, total: Int, soFar: () -> List<SimilarCandidate>) -> Unit
     ): List<SimilarCandidate> = withContext(Dispatchers.IO) {
         val total = images.size
         if (total == 0) return@withContext emptyList()
 
         val stored = cache.loadAll()
-        val results = arrayOfNulls<SimilarCandidate>(total)
+        val results = AtomicReferenceArray<SimilarCandidate>(total)
+        val soFar = { (0 until total).mapNotNull { results.get(it) } }
         val todo = ArrayList<Int>()
         for ((i, f) in images.withIndex()) {
             val e = stored[f.path]
             if (e != null && e.size == f.size && e.modified == f.dateModified) {
-                e.signature?.let { results[i] = SimilarCandidate(f, it) }
+                e.signature?.let { results.set(i, SimilarCandidate(f, it)) }
             } else {
                 todo += i
             }
@@ -50,7 +59,7 @@ class SimilarPhotoScanner(
         fun report(force: Boolean = false) {
             val now = System.nanoTime() / 1_000_000
             val prev = lastEmit.get()
-            if (force || (now - prev >= 200 && lastEmit.compareAndSet(prev, now))) onProgress(done.get(), total)
+            if (force || (now - prev >= 200 && lastEmit.compareAndSet(prev, now))) onProgress(done.get(), total, soFar)
         }
         report(force = true)
 
@@ -66,7 +75,7 @@ class SimilarPhotoScanner(
         try {
             val next = AtomicInteger(0)
             coroutineScope {
-                repeat(parallelism) {
+                repeat(if (read == null) parallelism else PARALLEL_READS) {
                     launch(Dispatchers.IO) {
                         while (true) {
                             currentCoroutineContext().ensureActive()
@@ -74,9 +83,12 @@ class SimilarPhotoScanner(
                             if (k >= todo.size) break
                             val i = todo[k]
                             val f = images[i]
-                            val sig = decode(f)
-                            if (sig != null) results[i] = SimilarCandidate(f, sig)
-                            synchronized(pending) { pending += f.path to HashCache.Entry(f.size, f.dateModified, sig) }
+                            val sig = if (read == null) decode(f) else read(f)
+                            if (sig != null) results.set(i, SimilarCandidate(f, sig))
+                            // A picture that couldn't be fetched may be there next time; a file that can't be read won't change.
+                            if (sig != null || read == null) {
+                                synchronized(pending) { pending += f.path to HashCache.Entry(f.size, f.dateModified, sig) }
+                            }
                             flush(all = false)
                             done.incrementAndGet()
                             report()
@@ -90,12 +102,17 @@ class SimilarPhotoScanner(
         report(force = true)
 
         // Keep the cache from growing forever when many photos were deleted.
-        if (stored.size > total * 2 + 2000) {
+        if (wholeLibrary && stored.size > total * 2 + 2000) {
             val keep = images.mapTo(HashSet()) { it.path }
+            // Cloud photos are forgotten when their account is.
+            stored.keys.filterTo(keep) { it.startsWith("cloud:") }
             cache.retainOnly(keep)
         }
-        results.filterNotNull()
+        soFar()
     }
+
+    /** Forgets the photos whose path starts with [prefix]. */
+    fun forget(prefix: String) = cache.removeAll(prefix)
 
     /** Decodes a ~190-380 px thumbnail and hashes it. Returns null for anything unusable. */
     private fun decode(file: MediaFile): PhotoSignature? {
@@ -115,15 +132,7 @@ class SimilarPhotoScanner(
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             }
             val bmp = BitmapFactory.decodeFile(file.path, opts) ?: return null
-            try {
-                val w = bmp.width
-                val h = bmp.height
-                val px = IntArray(w * h)
-                bmp.getPixels(px, 0, w, 0, 0, w, h)
-                return PhotoHash.signature(px, w, h, orientationOf(file.path), rw, rh)
-            } finally {
-                bmp.recycle()
-            }
+            return signatureOf(bmp, orientationOf(file.path), rw, rh)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -140,6 +149,19 @@ class SimilarPhotoScanner(
     }
 
     companion object {
+        /** The signature of a decoded picture, which is given up. [fullWidth] x [fullHeight] is the photo's own size. */
+        fun signatureOf(bmp: Bitmap, orientation: Int, fullWidth: Int, fullHeight: Int): PhotoSignature? = try {
+            val w = bmp.width
+            val h = bmp.height
+            val px = IntArray(w * h)
+            bmp.getPixels(px, 0, w, 0, 0, w, h)
+            PhotoHash.signature(px, w, h, orientation, fullWidth, fullHeight)
+        } finally {
+            bmp.recycle()
+        }
+
+        /** Small pictures fetched from a cloud provider at the same time: mostly waiting, not work. */
+        private const val PARALLEL_READS = 8
         /** Photos smaller than this (icons, stickers, thumbnails) are not worth comparing. */
         const val MIN_BYTES = 20L * 1024
         private const val MIN_SIDE = 64

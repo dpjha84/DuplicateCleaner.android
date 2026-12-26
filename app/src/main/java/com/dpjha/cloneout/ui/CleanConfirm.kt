@@ -14,12 +14,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.dpjha.cloneout.Place
 import com.dpjha.cloneout.SelectionSummary
 import com.dpjha.cloneout.UiState
 import com.dpjha.cloneout.cloud.CloudSection
 import com.dpjha.cloneout.data.CleanMode
 import com.dpjha.cloneout.data.StorageAccess
-import com.dpjha.cloneout.data.Tool
 import com.dpjha.cloneout.countOf
 import com.dpjha.cloneout.formatSize
 
@@ -53,9 +53,9 @@ fun CleanConfirmDialog(state: UiState, summary: SelectionSummary, onConfirm: () 
                     )
                 }
                 val warning = when {
-                    state.cloud.open != null && state.cloud.section == CloudSection.LARGE ->
+                    state.cloud.open != null && (state.cloud.section == CloudSection.LARGE || state.cloud.section == CloudSection.SCREENSHOTS) ->
                         "These are not duplicates: there may be no other copy. Check they're files you don't need."
-                    state.tool != null && state.tool != Tool.WHATSAPP ->
+                    state.tool != null && state.place != Place.WHATSAPP ->
                         "These are not duplicates: once they're gone there is no other copy. Check they're files you don't need."
                     summary.fullyRemovedGroups == 1 -> "1 group will lose every copy."
                     summary.fullyRemovedGroups > 1 -> "${summary.fullyRemovedGroups} groups will lose every copy."

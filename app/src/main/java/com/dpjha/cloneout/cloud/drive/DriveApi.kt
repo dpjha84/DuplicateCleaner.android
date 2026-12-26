@@ -30,6 +30,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okhttp3.ResponseBody
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
@@ -230,6 +231,29 @@ class DriveApi(
     suspend fun thumbnail(id: String): String? =
         call("files/$id", mapOf("fields" to "thumbnailLink")).optString("thumbnailLink").ifEmpty { null }
 
+    /** A small picture; null when its address doesn't work (any more). */
+    suspend fun picture(url: String, headers: Map<String, String>): ByteArray? {
+        val request = Request.Builder().url(url).apply { headers.forEach { (k, v) -> header(k, v) } }.build()
+        var tries = 0
+        while (true) {
+            val (code, bytes) = try {
+                send(request) { it.bytes() }
+            } catch (e: IOException) {
+                if (++tries >= MAX_TRIES_OFFLINE) throw CloudException.Offline(e)
+                delay(backoffMs * tries)
+                continue
+            }
+            when {
+                code in 200..299 -> return bytes
+                code == 429 || code >= 500 -> {
+                    if (++tries >= MAX_TRIES) throw CloudException.Busy(code)
+                    delay((backoffMs shl (tries - 1)) + (0..backoffMs).random())
+                }
+                else -> return null
+            }
+        }
+    }
+
     suspend fun setTrashed(ids: Collection<String>, trashed: Boolean): CloudResult {
         val done = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
         val body = JSONObject().put("trashed", trashed).toString()
@@ -293,7 +317,9 @@ class DriveApi(
             ),
             hash = o.optString("md5Checksum").ifEmpty { null },
             shared = o.optBoolean("shared"),
-            created = time(o.optString("createdTime")).takeIf { it > 0 } ?: modified
+            created = time(o.optString("createdTime")).takeIf { it > 0 } ?: modified,
+            width = o.optJSONObject("imageMediaMetadata")?.optInt("width") ?: 0,
+            height = o.optJSONObject("imageMediaMetadata")?.optInt("height") ?: 0
         )
     }
 
@@ -327,7 +353,7 @@ class DriveApi(
                 .apply { if (patch != null) patch(patch.toRequestBody(JSON)) }
                 .build()
             val (code, body) = try {
-                send(request)
+                send(request) { it.string() }.let { (code, body) -> code to body.orEmpty() }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: IOException) {
@@ -359,7 +385,7 @@ class DriveApi(
         }
     }
 
-    private suspend fun send(request: Request): Pair<Int, String> = suspendCancellableCoroutine { cont ->
+    private suspend fun <T : Any> send(request: Request, read: (ResponseBody) -> T): Pair<Int, T?> = suspendCancellableCoroutine { cont ->
         val call = http.newCall(request)
         cont.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
@@ -369,7 +395,7 @@ class DriveApi(
 
             override fun onResponse(call: Call, response: Response) {
                 try {
-                    val answer = response.use { it.code to it.body?.string().orEmpty() }
+                    val answer = response.use { it.code to it.body?.let(read) }
                     if (cont.isActive) cont.resume(answer)
                 } catch (e: IOException) {
                     if (cont.isActive) cont.resumeWithException(e)
@@ -388,7 +414,7 @@ class DriveApi(
     private companion object {
         const val FOLDER = "application/vnd.google-apps.folder"
         const val FILE_FIELDS = "id,name,mimeType,size,quotaBytesUsed,md5Checksum,modifiedTime,createdTime,parents,shared," +
-            "capabilities(canTrash),thumbnailLink,webViewLink"
+            "capabilities(canTrash),thumbnailLink,webViewLink,imageMediaMetadata(width,height)"
         /** Pages of 1000 files between two saves of an unfinished list. */
         const val SAVE_EVERY = 10
         /** What Drive answers to a page token it no longer accepts. */

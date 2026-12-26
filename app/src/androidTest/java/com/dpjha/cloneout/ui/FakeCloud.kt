@@ -2,6 +2,9 @@ package com.dpjha.cloneout.ui
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
 import com.dpjha.cloneout.cloud.CloudAccount
 import com.dpjha.cloneout.cloud.CloudException
 import com.dpjha.cloneout.cloud.CloudFile
@@ -16,6 +19,7 @@ import com.dpjha.cloneout.data.MediaFile
 import com.dpjha.cloneout.data.RemoteFile
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Stands in for a storage provider: files live in memory. */
 class FakeCloud(override val info: CloudInfo = CloudInfo("fake", "Test Drive", 30, "https://example.com/trash")) : CloudProvider {
@@ -43,6 +47,20 @@ class FakeCloud(override val info: CloudInfo = CloudInfo("fake", "Test Drive", 3
         )
     }
 
+    private val small = HashMap<String, ByteArray>()
+    /** Small pictures handed out. */
+    val pictures = AtomicInteger()
+
+    /** A photo that can only be compared by its small picture. */
+    fun addPhoto(id: String, name: String, mb: Long, picture: ByteArray, width: Int, height: Int, shared: Boolean = false) {
+        small["https://fake/$id"] = picture
+        val f = MediaFile(
+            "cloud:${info.id}:$id", name, mb shl 20, FileKind.IMAGE, 1_700_000_000_000L + files.size, "My Drive",
+            RemoteFile(info.id, id, "https://fake/$id", null)
+        )
+        files[id] = CloudFile(f, "hash-$id", shared, width = width, height = height)
+    }
+
     private fun online() { if (offline) throw CloudException.Offline() }
 
     override suspend fun connect(email: String?): ConnectStep { online(); return next }
@@ -66,11 +84,25 @@ class FakeCloud(override val info: CloudInfo = CloudInfo("fake", "Test Drive", 3
         return ids.filter { it in files && it !in trashed && it !in goneElsewhere }.associateWith { files.getValue(it).hash }
     }
     override fun localHash(file: File) = md5(file.readBytes())
+    override suspend fun smallPicture(url: String): ByteArray? { online(); pictures.incrementAndGet(); return small[url] }
     override fun imageHeaders(url: String) = emptyMap<String, String>()
     override fun sizedImage(url: String, px: Int) = url
     override suspend fun freshPicture(id: String): String? = null
 
     companion object {
+        /** A small picture of a made-up scene; the same number gives the same scene. */
+        fun scene(n: Int): ByteArray {
+            val bmp = Bitmap.createBitmap(320, 240, Bitmap.Config.ARGB_8888)
+            val rnd = java.util.Random(n * 7_919_777_777L) // seeds next to each other start alike
+            val canvas = Canvas(bmp)
+            canvas.drawColor(0xFF777777.toInt()) // no see-through parts: saved as JPEG they would turn black
+            repeat(40) {
+                val paint = Paint().apply { color = (0xFF shl 24) or rnd.nextInt(0xFFFFFF) }
+                canvas.drawCircle(rnd.nextInt(320).toFloat(), rnd.nextInt(240).toFloat(), 15f + rnd.nextInt(50), paint)
+            }
+            return java.io.ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        }
+
         fun md5(b: ByteArray) = MessageDigest.getInstance("MD5").digest(b).joinToString("") { "%02x".format(it) }
     }
 }

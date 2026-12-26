@@ -110,7 +110,7 @@ internal class DriveListing(
                 val f = e.file.file
                 text(e.file.id); text(f.name); o.writeLong(f.size); text(f.kind.name); o.writeLong(f.dateModified)
                 text(f.remote!!.thumbUrl); text(f.remote.webUrl); text(e.file.hash)
-                o.writeBoolean(e.file.shared); o.writeLong(e.file.created); text(e.parent)
+                o.writeBoolean(e.file.shared); o.writeLong(e.file.created); o.writeInt(e.file.width); o.writeInt(e.file.height); text(e.parent)
             }
         }
         if (!tmp.renameTo(to)) {
@@ -120,7 +120,7 @@ internal class DriveListing(
     }
 
     companion object {
-        private const val VERSION = 2
+        private const val VERSION = 3
         private const val MAX_DEPTH = 100
 
         /** The saved list of [account]; null when there is none, or it can't be used. */
@@ -148,7 +148,7 @@ internal class DriveListing(
                     path = pathOf(id), name = text(), size = i.readLong(), kind = FileKind.valueOf(text()),
                     dateModified = i.readLong(), folder = "", remote = RemoteFile(DriveProvider.ID, id, maybe(), maybe())
                 )
-                l.files[id] = Entry(CloudFile(file, hash = maybe(), shared = i.readBoolean(), created = i.readLong()), maybe())
+                l.files[id] = Entry(CloudFile(file, hash = maybe(), shared = i.readBoolean(), created = i.readLong(), width = i.readInt(), height = i.readInt()), maybe())
             }
             return l
         }

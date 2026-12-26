@@ -24,10 +24,6 @@ class Prefs(context: Context) {
         get() = p.getLong(KEY_MIN_SIZE, 1024L)
         set(v) = p.edit().putLong(KEY_MIN_SIZE, v).apply()
 
-    var scanSimilar: Boolean
-        get() = p.getBoolean(KEY_SIMILAR, true)
-        set(v) = p.edit().putBoolean(KEY_SIMILAR, v).apply()
-
     var similarLevel: Sensitivity
         get() = Sensitivity.entries.firstOrNull { it.name == p.getString(KEY_LEVEL, null) } ?: Sensitivity.BALANCED
         set(v) = p.edit().putString(KEY_LEVEL, v.name).apply()
