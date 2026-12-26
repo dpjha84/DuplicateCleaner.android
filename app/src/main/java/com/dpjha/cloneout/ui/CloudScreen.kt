@@ -199,8 +199,9 @@ private const val PHONE_LIMITED = "Allow full access to also compare documents, 
 
 @Composable
 private fun Sections(cloud: CloudState, vm: MainViewModel) {
+    val own = remember(cloud.groups, cloud.synced) { cloud.splitGroups().first.size }
     val tabs: List<Triple<CloudSection, String, ImageVector>> = listOf(
-        Triple(CloudSection.DUPLICATES, "Copies ${cloud.groups.size}", Icons.Rounded.ContentCopy),
+        Triple(CloudSection.DUPLICATES, "Copies $own", Icons.Rounded.ContentCopy),
         Triple(CloudSection.LARGE, "Large ${cloud.large.size}", Icons.Rounded.Storage),
         Triple(
             CloudSection.PHONE,
@@ -232,6 +233,7 @@ private fun CloudResults(
     onPreview: (MediaFile) -> Unit
 ) {
     val cloud = state.cloud
+    val (own, fromComputer) = remember(cloud.groups, cloud.synced) { cloud.splitGroups() }
     LazyColumn(
         modifier,
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
@@ -239,11 +241,8 @@ private fun CloudResults(
     ) {
         item(key = "hero") {
             val (bytes, text) = when (cloud.section) {
-                CloudSection.DUPLICATES -> {
-                    val own = cloud.groups.filter { cloud.extras(it) > 0 }
-                    cloud.freeable to if (own.isEmpty()) "in extra copies outside synced folders"
-                    else "in extra copies · ${own.sumOf { it.files.size }} files in ${countOf(own.size, "group")}"
-                }
+                CloudSection.DUPLICATES -> cloud.freeable to if (own.isEmpty()) "in extra copies outside synced folders"
+                else "in extra copies · ${own.sumOf { it.files.size }} files in ${countOf(own.size, "group")}"
                 CloudSection.LARGE -> cloud.large.sumOf { it.size } to
                     "in ${countOf(cloud.large.size, "large file")}" + if (cloud.largeSelected.isEmpty()) " · nothing is selected yet" else ""
                 CloudSection.PHONE -> cloud.phoneFiles.sumOf { it.size } to
@@ -255,15 +254,20 @@ private fun CloudResults(
         if (cloud.section != CloudSection.PHONE && trashed > 0) item(key = "trash") { CloudTrashNote(info, trashed) }
 
         if (cloud.section == CloudSection.DUPLICATES) {
-            val synced = cloud.groups.count { g -> g.files.any { it.path in cloud.synced } }
-            if (synced > 0) item(key = "synced") {
-                CloudNote(
-                    Icons.Rounded.Computer,
-                    "${countOf(synced, "group")} ${if (synced == 1) "has" else "have"} files synced from a computer. They aren't picked for you: " +
-                        "cleaning them can remove them from that computer too."
-                )
+            items(own, key = { it.files.first().path }) { CloudGroupCard(it, cloud, imageLoader, vm, onPreview) }
+            if (fromComputer.isNotEmpty()) {
+                item(key = "synced") {
+                    CloudNote(
+                        Icons.Rounded.Computer,
+                        "${countOf(fromComputer.size, "group")} synced from a computer. Not picked for you: cleaning can remove files from that computer too."
+                    ) {
+                        TextButton(onClick = { vm.cloud.toggleSynced() }) { Text(if (cloud.showSynced) "Hide" else "Show") }
+                    }
+                }
+                if (cloud.showSynced) {
+                    items(fromComputer, key = { it.files.first().path }) { CloudGroupCard(it, cloud, imageLoader, vm, onPreview) }
+                }
             }
-            items(cloud.groups, key = { it.files.first().path }) { CloudGroupCard(it, cloud, imageLoader, vm, onPreview) }
         } else {
             cloudList(cloud, imageLoader, vm, onPreview)
         }
@@ -353,15 +357,15 @@ private fun CloudTrashNote(info: CloudInfo, trashed: Long) {
     }
 }
 
-/** Something to know about the results, above the list. */
+/** Something to know about the results, with what can be done about it. */
 @Composable
-private fun CloudNote(icon: ImageVector, text: String, action: (@Composable () -> Unit)? = null) {
+private fun CloudNote(icon: ImageVector, text: String, action: @Composable () -> Unit) {
     Card(
         Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
     ) {
         Row(
-            Modifier.padding(start = 16.dp, end = if (action == null) 16.dp else 4.dp, top = 8.dp, bottom = 8.dp),
+            Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(icon, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
@@ -372,7 +376,7 @@ private fun CloudNote(icon: ImageVector, text: String, action: (@Composable () -
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                 modifier = Modifier.weight(1f)
             )
-            action?.invoke()
+            action()
         }
     }
 }

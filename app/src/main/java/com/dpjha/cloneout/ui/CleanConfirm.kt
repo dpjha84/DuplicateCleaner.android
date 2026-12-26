@@ -64,7 +64,7 @@ fun CleanConfirmDialog(state: UiState, summary: SelectionSummary, onConfirm: () 
                 val synced = state.syncedIn(summary)
                 listOfNotNull(
                     warning,
-                    if (synced > 0) "${countOf(synced, "file")} synced from a computer: cleaning can remove them from that computer too." else null
+                    if (synced > 0) "${countOf(synced, "file")} synced from a computer: cleaning can remove ${if (synced == 1) "it" else "them"} from that computer too." else null
                 ).forEach { text ->
                     Spacer(Modifier.height(10.dp))
                     Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error)

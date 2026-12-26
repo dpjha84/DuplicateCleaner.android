@@ -42,6 +42,8 @@ data class CloudState(
     val shared: Set<String> = emptySet(),
     /** Files a computer keeps in step with the cloud (see [CloudFile.synced]). Never picked for the user. */
     val synced: Set<String> = emptySet(),
+    /** The groups that are only there because of synced files are folded into one row until opened. */
+    val showSynced: Boolean = false,
     val large: List<MediaFile> = emptyList(),
     /** Ticked files of Duplicates and Large files, by path. Each section only cleans what it shows. */
     val selected: Set<String> = emptySet(),
@@ -89,6 +91,9 @@ data class CloudState(
 
     /** Copies in [g] beyond the first, without the synced ones. */
     fun extras(g: DuplicateGroup): Int = (g.files.count { it.path !in synced } - 1).coerceAtLeast(0)
+
+    /** Groups with extra copies of the user's own, and the ones that only repeat because a computer is synced. */
+    fun splitGroups(): Pair<List<DuplicateGroup>, List<DuplicateGroup>> = groups.partition { extras(it) > 0 }
 
     /** A few words about a file that make a difference when choosing. */
     fun noteOn(file: MediaFile): String? = when (file.path) {

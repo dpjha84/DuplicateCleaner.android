@@ -100,7 +100,7 @@ phone. The app must stay open during a scan; there is no background service yet.
   Only files you own. Files shared with others are marked and never preselected. Docs, Sheets and Slides have no checksum and are left out.
 - The file list is saved on the phone (`cloud/drive/DriveListing.kt`): an interrupted scan goes on where it stopped, later ones only fetch Drive's list of
   changes. "Scan again" lists everything. Disconnecting deletes it.
-- Files in Drive's "Computers" section are synced with that computer: never preselected, not counted as space to win, labelled, and a clean with them
+- Files in Drive's "Computers" section are synced with that computer: never preselected, not counted as space to win, labelled, their groups folded into one row, and a clean with them
   picked by hand warns first.
 - Before a clean the copies that stay are looked up again; if one is gone or changed, its group is not touched. Cleaned files go to the
   provider's trash, Undo takes them back out. Uses the same free allowance as the phone.

@@ -160,7 +160,8 @@ class CloudController(
         files = all.associateBy { it.file.path }
         val synced = all.filter { it.synced }.mapTo(HashSet()) { it.file.path }
         val groups = matches.map { it.group }
-        prefs.setReclaimable(p.info.id, CloudState(groups = groups, synced = synced).freeable)
+        val freeable = CloudState(groups = groups, synced = synced).freeable
+        prefs.setReclaimable(p.info.id, freeable)
         // Nothing read from a cloud account goes into analytics, not even counts or sizes: the privacy policy says so.
         Telemetry.event(
             "cloud_scan_complete",
@@ -171,8 +172,8 @@ class CloudController(
             it.copy(
                 cards = cards(),
                 phase = CloudPhase.READY,
-                // Nothing twice: show what else there is instead of an empty tab.
-                section = if (matches.isEmpty() && large.isNotEmpty()) CloudSection.LARGE else CloudSection.DUPLICATES,
+                // Nothing to win: show what else there is instead of an empty tab.
+                section = if (freeable == 0L && large.isNotEmpty()) CloudSection.LARGE else CloudSection.DUPLICATES,
                 groups = groups,
                 reasons = matches.associate { m -> m.keeper to m.reason },
                 suggested = picked,
@@ -227,6 +228,8 @@ class CloudController(
     // ---- Choosing ----
 
     fun setSection(section: CloudSection) = update { it.copy(section = section) }
+
+    fun toggleSynced() = update { it.copy(showSynced = !it.showSynced) }
 
     fun toggle(file: MediaFile) = update { s ->
         if (s.section == CloudSection.DUPLICATES) s.copy(selected = s.selected.flip(file.path))

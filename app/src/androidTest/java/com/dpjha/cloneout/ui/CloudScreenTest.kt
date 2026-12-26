@@ -14,12 +14,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -103,6 +105,12 @@ class CloudScreenTest {
     private fun waitText(text: String, ms: Long = 10_000) = rule.waitUntilAtLeastOneExists(hasText(text, substring = true), ms)
 
     private fun open(name: String = "Test Drive") = rule.onNodeWithText(name).performScrollTo().performClick()
+
+    /** The list only has what is on screen, which isn't much on a small one. */
+    private fun scrollTo(text: String) {
+        rule.waitForIdle()
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(text, substring = true))
+    }
 
     private fun clean() {
         rule.onNodeWithText("Clean up").performClick()
@@ -251,15 +259,23 @@ class CloudScreenTest {
         drive.add("s1", "lib.dll", 20, "s", "Google Drive/My Laptop/a", synced = true)
         drive.add("s2", "lib.dll", 20, "s", "Google Drive/My Laptop/b", synced = true)
         open()
-        waitText("1 group has files synced from a computer")
+        waitText("1 group synced from a computer")
+        rule.onNodeWithText("Copies 0").assertExists()
+        rule.onNodeWithText("lib.dll").assertDoesNotExist()
+        scrollTo("Show")
+        rule.onNodeWithText("Show").performClick()
+        scrollTo("2 copies")
         assertTrue("nothing is ticked", vm.state.value.cloud.selected.isEmpty())
         assertEquals("nothing is promised on Home", 0L, vm.state.value.cloud.cards.first().reclaimable)
         rule.onNodeWithText("Keep one").assertDoesNotExist()
         rule.runOnIdle { vm.cloud.toggle(drive.files.getValue("s2").file) }
         rule.onNodeWithText("Clean up").performClick()
-        waitText("can remove them from that computer too.")
+        waitText("cleaning can remove it from that computer too.")
         rule.onNodeWithText("1 file synced from a computer", substring = true).assertExists()
         rule.onNodeWithText("Cancel").performClick()
+        scrollTo("Hide")
+        rule.onNodeWithText("Hide").performClick()
+        rule.waitUntilDoesNotExist(hasText("2 copies", substring = true), 5_000)
         assertTrue(drive.trashed.isEmpty())
     }
 
