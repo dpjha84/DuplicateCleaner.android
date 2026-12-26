@@ -16,6 +16,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -92,7 +93,11 @@ class DriveApi(
         val finishedBefore = l.complete
         if (l.checked > 0) onProgress(l.checked) { l.soFar() }
         try {
-            listRest(l, saved, onProgress)
+            // Side by side: a computer's folders alone can take a minute.
+            coroutineScope {
+                if (!l.foldersListed) launch { listFolders(l) }
+                listRest(l, saved, onProgress)
+            }
             applyChanges(l, finishedBefore)
         } catch (e: StartOver) {
             throw e
@@ -118,8 +123,10 @@ class DriveApi(
         }
     }
 
-    /** All folders first: without them nobody can tell where a file is, or whether a computer is synced with it. */
+    /** All folders: without them nobody can tell where a file is, or whether a computer is synced with it. */
     private suspend fun listFolders(l: DriveListing) {
+        // Not in the listing until all are there: it may be being saved right now.
+        val all = HashMap<String, DriveListing.Folder>()
         var page: String? = null
         do {
             val o = call(
@@ -135,15 +142,15 @@ class DriveApi(
             val found = o.optJSONArray("files")
             for (i in 0 until (found?.length() ?: 0)) {
                 val f = found!!.getJSONObject(i)
-                l.folders[f.getString("id")] = DriveListing.Folder(f.optString("name"), parentOf(f))
+                all[f.getString("id")] = DriveListing.Folder(f.optString("name"), parentOf(f))
             }
             page = o.optString("nextPageToken").ifEmpty { null }
         } while (page != null)
+        l.folders.putAll(all)
         l.foldersListed = true
     }
 
     private suspend fun listRest(l: DriveListing, saved: File?, onProgress: ScanProgress) {
-        if (!l.foldersListed) listFolders(l)
         var pages = 0
         while (!l.complete) {
             val o = call(
@@ -168,7 +175,7 @@ class DriveApi(
             l.complete = l.nextPage == null
             onProgress(l.checked) { l.soFar() }
             // Android may end the app at any time.
-            if (!l.complete && ++pages % SAVE_EVERY == 0) save(l, saved)
+            if (!l.complete && ++pages >= SAVE_EVERY && l.foldersListed) { pages = 0; save(l, saved) }
         }
     }
 

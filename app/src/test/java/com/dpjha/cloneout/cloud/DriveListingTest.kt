@@ -20,6 +20,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
 
 /** A second scan only asks for what changed, and an interrupted one goes on. Against a small stand-in for Drive. */
 class DriveListingTest {
@@ -33,6 +34,9 @@ class DriveListingTest {
     private var changes = ""
     private var brokenPage: String? = null
     private var expired = false
+    /** Folders or files answer later than the other: they are asked for side by side. */
+    private var foldersTake = 0L
+    private var filesTake = 0L
 
     private val api by lazy {
         DriveApi(OkHttpClient(), object : TokenSource {
@@ -61,7 +65,8 @@ class DriveListingTest {
                     }
                     else -> return error(404)
                 }
-                return MockResponse().setBody(body)
+                val wait = u.queryParameter("q")?.let { if (" mimeType = " in it) foldersTake else filesTake } ?: 0L
+                return MockResponse().setBody(body).setHeadersDelay(wait, TimeUnit.MILLISECONDS)
             }
         }
         server.start()
@@ -110,9 +115,18 @@ class DriveListingTest {
         pages[""] = """{"nextPageToken":"p2","files":[${file("a")},${file("b", "d1")},${file("c", "sub")}]}"""
         pages["p2"] = """{"nextPageToken":"p3","files":[${folder("d1", "Trips")},${folder("sub", "code").replace("root0", "pc")}]}"""
         pages["p3"] = """{"files":[{"id":"pc","name":"My Laptop","mimeType":"application/vnd.google-apps.folder"}]}"""
+        filesTake = 400
         val all = scan().associateBy { it.id }
         assertEquals("whatever page its folder would be on", listOf(setOf("a", "b"), setOf("a", "b"), emptySet()), early)
         assertTrue(all.getValue("c").synced)
+    }
+
+    @Test fun foldersThatTakeLonger_nothingIsShownUntilTheyAreKnown_theResultIsTheSame() {
+        foldersTake = 600
+        val files = scan().associateBy { it.id }
+        assertTrue("$early", early.all { it.isEmpty() })
+        assertEquals("My Drive/Trips", files.getValue("b").file.folder)
+        assertEquals(files.values.toList(), scan())
     }
 
     @Test fun bringingAFinishedListUpToDate_showsNothingEarly() {
