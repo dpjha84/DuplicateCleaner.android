@@ -439,6 +439,8 @@ class CloudScreenTest {
         // Seen once, not fetched again.
         val fetched = drive.pictures.get()
         rule.runOnIdle { vm.leaveResults() }
+        // On a small screen the message covers the card, and the tap would land on it.
+        rule.waitUntilDoesNotExist(hasText("Restored 1 file", substring = true), 15_000)
         openAgainAndCompare()
         assertEquals(fetched, drive.pictures.get())
     }

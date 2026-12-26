@@ -134,6 +134,11 @@ class TypeTabsTest {
     private fun tab(text: String) = rule.onNodeWithText(text).performScrollTo().performClick()
     private fun list() = rule.onAllNodes(hasScrollToNodeAction()).onFirst()
 
+    /** Waits for [text] on the page, also below the fold: a small phone shows little of it. */
+    private fun waitOnPage(text: String, part: Boolean = false) = rule.waitUntil(5_000) {
+        runCatching { rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText(text, substring = part)) }.isSuccess
+    }
+
     @Test
     fun scanEndsWithTheDuplicates_similarIsCheckedWhenItsTabOpens() {
         scanned = twoAlike(1) + twoAlike(2)
@@ -166,17 +171,17 @@ class TypeTabsTest {
         start()
         // Straight from Home, without a scan.
         rule.runOnIdle { vm.openTool(Tool.SCREENSHOTS) }
-        rule.waitUntilAtLeastOneExists(hasText("0 of 2 selected"), 10_000)
+        waitOnPage("0 of 2 selected")
         tab("Duplicates")
         rule.waitUntilAtLeastOneExists(hasText("Duplicates 1"), 20_000)
         rule.waitUntilAtLeastOneExists(hasText("Screenshots 2"), 10_000)
         tab("Screenshots 2")
         rule.onNodeWithText("Select all").performClick()
-        rule.waitUntilAtLeastOneExists(hasText("2 of 2 selected"), 5_000)
+        waitOnPage("2 of 2 selected")
         tab("Duplicates 1")
         rule.waitUntilAtLeastOneExists(hasText("1 file selected"), 5_000)
         tab("Screenshots 2")
-        rule.waitUntilAtLeastOneExists(hasText("2 of 2 selected"), 5_000)
+        waitOnPage("2 of 2 selected")
     }
 
     @Test
@@ -217,9 +222,9 @@ class TypeTabsTest {
         rule.runOnIdle { assertEquals(Place.WHATSAPP, vm.state.value.place) }
         rule.onNodeWithText("1 file selected").assertExists()
         tab("Large 1")
-        rule.waitUntilAtLeastOneExists(hasText("VID-WA5.mp4"), 5_000)
+        waitOnPage("VID-WA5.mp4")
         tab("Old & sent 2")
-        rule.waitUntilAtLeastOneExists(hasText("0 of 2 selected"), 5_000)
+        waitOnPage("0 of 2 selected")
         tab("Similar")
         rule.waitUntilAtLeastOneExists(hasText("Similar 1"), 20_000)
         rule.onNodeWithText("Screenshots", substring = true).assertDoesNotExist()
