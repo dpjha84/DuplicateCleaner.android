@@ -105,7 +105,7 @@ phone. The app must stay open during a scan; there is no background service yet.
 - During a long first scan the copies found so far can already be looked through and ticked; cleaning opens when the scan is done.
 - Files in Drive's "Computers" section are synced with that computer: never preselected, not counted as space to win, labelled, their groups folded into one row, and a clean with them
   picked by hand warns first.
-- Files in code projects (a folder with a project file such as `.sln` or `package.json`, or a tool folder such as `node_modules`) are treated the same way,
+- Files in code projects (a folder with a project file such as `.sln` or `package.json`, or a tool folder such as `node_modules`) and libraries (`.dll`) are treated the same way,
   without the warning: projects need the same file in several places (`CloudMatcher.projectFiles`).
 - Before a clean the copies that stay are looked up again; if one is gone or changed, its group is not touched. Cleaned files go to the
   provider's trash, Undo takes them back out. Uses the same free allowance as the phone.

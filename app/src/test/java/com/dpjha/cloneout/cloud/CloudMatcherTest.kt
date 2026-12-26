@@ -79,6 +79,12 @@ class CloudMatcherTest {
         ))
     }
 
+    @Test fun librariesStayNextToTheProgramThatNeedsThem() {
+        assertEquals(emptyList<String>(), picked(f("1", "IMDb.dll", "My Drive/Movie Viewer"), f("2", "IMDb.dll", "My Drive/Movie Viewer/MovieViewer/Exe")))
+        // An installer kept twice is an ordinary copy.
+        assertEquals(1, picked(f("1", "setup.exe", "My Drive/A"), f("2", "setup.exe", "My Drive/B")).size)
+    }
+
     @Test fun ordinaryFoldersAreNoProjects() {
         assertEquals(1, picked(f("1", folder = "My Drive/Work/App"), f("2", folder = "My Drive/Work/App")).size)
         // Next to a project, or only named a bit like one.

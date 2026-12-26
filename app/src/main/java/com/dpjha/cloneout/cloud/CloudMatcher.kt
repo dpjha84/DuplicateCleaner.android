@@ -63,6 +63,7 @@ object CloudMatcher {
     /**
      * Paths of the files in code projects. A project keeps the same library or picture in several places on purpose and
      * breaks when one goes. A folder is a project when it holds a project file or a folder that developer tools make.
+     * Libraries count wherever they are: the program next to one needs it.
      */
     fun projectFiles(files: List<CloudFile>): Set<String> {
         val folders = files.mapTo(HashSet()) { it.file.folder }
@@ -80,11 +81,10 @@ object CloudMatcher {
                 }
             }
         }
-        if (roots.isEmpty()) return emptySet()
         val inside = folders.filterTo(HashSet()) { folder ->
             generateSequence(folder) { it.substringBeforeLast('/', "").ifEmpty { null } }.any { it in roots }
         }
-        return files.filter { it.file.folder in inside }.mapTo(HashSet()) { it.file.path }
+        return files.filter { it.file.folder in inside || it.file.name.substringAfterLast('.', "").lowercase() in LIBRARIES }.mapTo(HashSet()) { it.file.path }
     }
 
     private fun isProjectFile(name: String): Boolean =
@@ -95,6 +95,7 @@ object CloudMatcher {
         "pubspec.yaml", "pyproject.toml", "composer.json", "gemfile", "cmakelists.txt", "androidmanifest.xml"
     )
     private val PROJECT_TYPES = setOf("sln", "slnx", "csproj", "vbproj", "fsproj", "vcxproj", "pbxproj", "uproject")
+    private val LIBRARIES = setOf("dll", "so", "dylib", "ocx")
     private val TOOL_FOLDERS = setOf("node_modules", ".git", ".svn", ".gradle", ".idea", ".vs", "__pycache__", "site-packages")
     private val BUILD_FOLDERS = setOf("bin", "obj")
     private val BUILD_KINDS = setOf("debug", "release", "x86", "x64")
