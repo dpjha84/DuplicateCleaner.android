@@ -76,13 +76,13 @@ fun MainScreen(
     }
 
     if (state.welcome) {
-        BackHandler { vm.leaveWelcome("back") }
         WelcomeScreen(
             storage = state.storage,
             clouds = state.cloud.cards,
-            onScan = { vm.leaveWelcome("scan"); onScan(null) },
-            onCloud = { vm.leaveWelcome(it); vm.openCloud(it) },
-            onSkip = { vm.leaveWelcome("skip") }
+            onScan = { slide -> vm.leaveWelcome("scan", slide); onScan(null) },
+            onCloud = { id, slide -> vm.leaveWelcome(id, slide); vm.openCloud(id) },
+            onSkip = { slide -> vm.leaveWelcome("skip", slide) },
+            onBack = { slide -> vm.leaveWelcome("back", slide) }
         )
         return
     }

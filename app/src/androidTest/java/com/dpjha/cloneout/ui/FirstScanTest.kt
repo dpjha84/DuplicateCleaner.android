@@ -15,7 +15,9 @@ import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
@@ -125,9 +127,14 @@ class FirstScanTest {
 
     @Test
     fun firstTapAsksAndroid_noIsNotADeadEnd_allowStartsTheScan() {
-        // The welcome page: this phone's real storage, and one button to the scan.
+        // The welcome story: one button to the scan on every slide, and this phone's real storage on the last one.
         rule.waitUntilAtLeastOneExists(hasText("Scan my phone"), 20_000)
-        rule.onNodeWithText("GB used", substring = true).assertExists()
+        repeat(3) {
+            rule.onNodeWithText("Scan my phone").assertIsDisplayed()
+            val next = rule.onAllNodesWithContentDescription("Next slide").fetchSemanticsNodes()
+            if (next.isNotEmpty()) rule.onNodeWithContentDescription("Next slide").performClick()
+        }
+        rule.onNodeWithText("used on this phone", substring = true).assertExists()
         rule.onNodeWithText("Scan my phone").assertIsDisplayed().performClick()
         // No dialog of ours in between: Android's prompt is the first thing they see.
         pressPrompt("permission_deny_button")

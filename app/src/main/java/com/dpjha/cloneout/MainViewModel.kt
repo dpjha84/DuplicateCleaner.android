@@ -660,11 +660,11 @@ class MainViewModel internal constructor(
 
     // ---- Welcome and cloud storage ----
 
-    /** The welcome page is done, whichever way they went on. */
-    fun leaveWelcome(choice: String) {
+    /** The welcome story is done, whichever way they went on, and from which slide. */
+    fun leaveWelcome(choice: String, slide: String) {
         if (!_state.value.welcome) return
         prefs.welcomeSeen = true
-        Telemetry.event("welcome_choice", "choice" to choice)
+        Telemetry.event("welcome_choice", "choice" to choice, "slide" to slide)
         _state.update { it.copy(welcome = false) }
     }
 
