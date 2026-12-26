@@ -29,7 +29,8 @@ Until it is approved, people see "Google hasn't verified this app", and at most 
 1. Merge to `main` so the homepage and the new privacy policy are live. Verify the homepage in [Search Console](https://search.google.com/search-console)
    (URL prefix, HTML file in `docs/`) with the same Google account. Merged and verified on 26 Dec 2026;
    the Branding page (logo, homepage, privacy policy, domain) is filled in too, and accepted `dpjha84.github.io`.
-   `docs/googlee03e7addfb902ea0.html` proves ownership: never delete it.
+   `docs/googlee03e7addfb902ea0.html` proves ownership: never delete it. The main address `https://dpjha84.github.io/` is verified too, with the
+   same file in the `dpjha84.github.io` repository.
    If Google doesn't accept a github.io address as the authorised domain, a domain of your own is needed (about ₹800 a year).
 2. Record the video below, upload it to YouTube as Unlisted. Done on 26 Dec 2026: https://youtu.be/p29fQhrnXAQ (test account `cloneoutdemo@gmail.com`).
 3. Audience → Publish app, then Verification centre → submit with the texts below.
