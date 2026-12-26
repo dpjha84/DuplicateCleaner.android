@@ -2,6 +2,8 @@
 
 package com.dpjha.cloneout.ui
 
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -68,6 +70,9 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, pro: ProActions) {
         Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
+            .wrapContentWidth()
+            .widthIn(max = READING_WIDTH)
+            .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {

@@ -1,5 +1,8 @@
 package com.dpjha.cloneout.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -14,9 +17,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -89,8 +91,8 @@ fun CloudScreen(
 ) {
     val cloud = state.cloud
     val info = cloud.open ?: return
-    var confirming by remember { mutableStateOf(false) }
-    var previewPath by remember { mutableStateOf<String?>(null) }
+    var confirming by rememberSaveable { mutableStateOf(false) }
+    var previewPath by rememberSaveable { mutableStateOf<String?>(null) }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -110,7 +112,7 @@ fun CloudScreen(
             CloudPhase.CONNECTING -> Working("Connecting to ${info.name}…", null, null, vm::leaveResults)
             CloudPhase.SCANNING -> if (cloud.previewing) {
                 ScanStrip(cloud.listed)
-                CloudResults(state, info, imageLoader, vm, pro, onUpgradeAccess, Modifier.weight(1f)) { previewPath = it.path }
+                CloudResults(state, info, imageLoader, vm, pro, onUpgradeAccess, previewPath, Modifier.weight(1f)) { previewPath = it.path }
                 BottomBar(state, remember(cloud) { cloud.summary() }, scanning = true) {}
             } else Working(
                 "Looking through ${info.name}…",
@@ -156,7 +158,7 @@ fun CloudScreen(
                     }
                     else -> {
                         val summary = remember(cloud) { cloud.summary() }
-                        CloudResults(state, info, imageLoader, vm, pro, onUpgradeAccess, Modifier.weight(1f)) { previewPath = it.path }
+                        CloudResults(state, info, imageLoader, vm, pro, onUpgradeAccess, previewPath, Modifier.weight(1f)) { previewPath = it.path }
                         BottomBar(state, summary) {
                             when {
                                 !state.fits(summary.bytes) -> pro.openPaywall()
@@ -215,7 +217,7 @@ private const val PHONE_LIMITED = "Allow full access to also compare documents, 
 /** In the place of the tabs and as high as them, so the list doesn't move when the scan ends. */
 @Composable
 private fun ScanStrip(listed: Int) {
-    Column(Modifier.fillMaxWidth().height(TABS_HEIGHT)) {
+    Column(Modifier.fillMaxWidth().height(tabsHeight())) {
         Column(Modifier.weight(1f).padding(horizontal = 16.dp), verticalArrangement = Arrangement.Center) {
             Text("Still looking · ${countOf(listed, "file")} checked", style = MaterialTheme.typography.titleSmall, maxLines = 1)
             Text(
@@ -226,9 +228,6 @@ private fun ScanStrip(listed: Int) {
         LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp))
     }
 }
-
-/** Material's height for tabs with an icon and a label. */
-private val TABS_HEIGHT = 72.dp
 
 @Composable
 private fun Sections(cloud: CloudState, vm: MainViewModel) {
@@ -244,11 +243,11 @@ private fun Sections(cloud: CloudState, vm: MainViewModel) {
     )
     TabRow(selectedTabIndex = tabs.indexOfFirst { it.first == cloud.section }, containerColor = Color.Transparent) {
         tabs.forEach { (section, label, icon) ->
-            Tab(
+            SectionTab(
                 selected = section == cloud.section,
                 onClick = { vm.cloud.setSection(section) },
                 icon = { Icon(icon, null, Modifier.size(20.dp)) },
-                text = { Text(label, maxLines = 1) }
+                text = label
             )
         }
     }
@@ -262,6 +261,7 @@ private fun CloudResults(
     vm: MainViewModel,
     pro: ProActions,
     onUpgradeAccess: () -> Unit,
+    open: String?,
     modifier: Modifier,
     onPreview: (MediaFile) -> Unit
 ) {
@@ -271,9 +271,14 @@ private fun CloudResults(
     var only by remember(cloud.section, cloud.groups, cloud.large, cloud.phoneFiles) { mutableStateOf<Set<String>?>(null) }
     val toggleOnly = { only = if (only != null) null else if (cloud.section == CloudSection.DUPLICATES) cloud.selected else cloud.listSelected }
     val total = remember(cloud.groups, cloud.selected) { (cloud.picks() + cloud.selected).size }
+    // In groups the card with the open file.
+    val openKey = remember(open, cloud.groups, cloud.section) {
+        if (cloud.section != CloudSection.DUPLICATES) open
+        else cloud.groups.firstOrNull { g -> g.files.any { it.path == open } }?.files?.first()?.path
+    }
     key(cloud.section) {
-    AdaptiveList(modifier, spacing = if (cloud.section == CloudSection.DUPLICATES) 12.dp else 8.dp) {
-        item(key = "hero") {
+    AdaptiveList(modifier, spacing = if (cloud.section == CloudSection.DUPLICATES) 12.dp else 8.dp, open = openKey) {
+        line("hero") {
             val (bytes, text) = when (cloud.section) {
                 CloudSection.DUPLICATES -> cloud.freeable to if (own.isEmpty()) "in extra copies outside synced folders"
                 else (if (cloud.previewing) "found so far · " else "in extra copies · ") + "${formatCount(own.sumOf { it.files.size })} files in ${countOf(own.size, "group")}"
@@ -285,16 +290,16 @@ private fun CloudResults(
             HeroSummary(state, bytes, text, pro)
         }
         val trashed = cloud.account?.trashed ?: 0L
-        if (cloud.section != CloudSection.PHONE && trashed > 0) item(key = "trash") { CloudTrashNote(info, trashed) }
+        if (cloud.section != CloudSection.PHONE && trashed > 0) line("trash") { CloudTrashNote(info, trashed) }
 
         if (cloud.section == CloudSection.DUPLICATES) {
             // Not while scanning: "all" would leave out what is still to come.
-            if (cloud.canClean && own.size >= BULK_FROM && total > 0) item(key = "select-all") {
+            if (cloud.canClean && own.size >= BULK_FROM && total > 0) line("select-all") {
                 SelectAllRow(cloud.selected.size, total, only != null, if (own.size > LONG_LIST) toggleOnly else null) { vm.cloud.toggleAll() }
             }
             items(only?.let { o -> own.filter { g -> g.files.any { it.path in o } } } ?: own, key = { it.files.first().path }) { CloudGroupCard(it, cloud, imageLoader, vm, onPreview) }
             if (fromComputer.isNotEmpty()) {
-                item(key = "synced") {
+                line("synced") {
                     CloudNote(
                         Icons.Rounded.Computer,
                         "${countOf(fromComputer.size, "group")} synced from a computer. Not picked for you: cleaning can remove files from that computer too."
@@ -310,17 +315,17 @@ private fun CloudResults(
             cloudList(cloud, imageLoader, vm, only, toggleOnly, onPreview)
         }
         if (cloud.section == CloudSection.PHONE && state.access == StorageAccess.MEDIA) {
-            item(key = "limited") { LimitedAccessBanner(onUpgradeAccess, text = PHONE_LIMITED) }
+            line("limited") { LimitedAccessBanner(onUpgradeAccess, text = PHONE_LIMITED) }
         }
     }
     }
 }
 
-private fun LazyListScope.cloudList(
+private fun LazyGridScope.cloudList(
     cloud: CloudState, imageLoader: ImageLoader, vm: MainViewModel,
     only: Set<String>?, onOnly: () -> Unit, onPreview: (MediaFile) -> Unit
 ) {
-    item(key = "select-all") {
+    line("select-all") {
         SelectAllRow(
             cloud.listSelected.size, cloud.list.size, only != null, if (cloud.list.size > LONG_LIST) onOnly else null,
             onClick = { vm.cloud.toggleAll() }
@@ -432,7 +437,7 @@ private fun Nothing(title: String, text: String) = EmptyState(Icons.Rounded.Auto
 @Composable
 private fun Working(title: String, detail: String?, progress: Float?, onCancel: (() -> Unit)?) {
     Column(
-        Modifier.fillMaxSize().padding(32.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {

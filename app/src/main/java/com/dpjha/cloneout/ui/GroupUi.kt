@@ -157,6 +157,7 @@ fun MediaTile(
             .clip(shape)
             .background(scheme.surfaceVariant)
             .clickable(onClick = onOpen)
+            .openMark(file.path, shape)
     ) {
         // Locked tiles decode a ~10 px thumbnail and stretch it: a blur on every Android version,
         // and the real picture never reaches the screen.
@@ -237,6 +238,7 @@ fun FileCheckRow(
     Row(
         Modifier
             .fillMaxWidth()
+            .openMark(file.path)
             .clickable(onClick = onOpen)
             .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically

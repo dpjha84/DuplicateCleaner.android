@@ -2,6 +2,10 @@
 
 package com.dpjha.cloneout.ui
 
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -19,8 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -96,9 +99,9 @@ fun ResultsScreen(
     pro: ProActions,
     onUpgradeAccess: () -> Unit = {}
 ) {
-    var confirming by remember { mutableStateOf(false) }
-    var showSheet by remember { mutableStateOf(false) }
-    var previewPath by remember { mutableStateOf<String?>(null) }
+    var confirming by rememberSaveable { mutableStateOf(false) }
+    var showSheet by rememberSaveable { mutableStateOf(false) }
+    var previewPath by rememberSaveable { mutableStateOf<String?>(null) }
     val similarTab = state.resultsTab == ResultsTab.SIMILAR
     /** "Only selected" is on: what was selected at that moment. After a clean the whole list is back. */
     var only by remember(similarTab, state.groups, state.similarGroups) { mutableStateOf<Set<String>?>(null) }
@@ -157,15 +160,22 @@ fun ResultsScreen(
         if (state.similarScanned) ResultsTabs(state, vm)
 
         val many = if (similarTab) state.similarGroups.size > LONG_LIST else state.groups.size > LONG_LIST
+        // The card with the open file.
+        val openKey = remember(previewPath, state.groups, state.similarGroups, similarTab) {
+            previewPath?.let { p ->
+                if (similarTab) state.similarGroups.firstOrNull { g -> g.photos.any { it.file.path == p } }?.bestPath
+                else state.groups.firstOrNull { g -> g.files.any { it.path == p } }?.files?.first()?.path
+            }
+        }
         key(similarTab) {
-        AdaptiveList(Modifier.weight(1f)) {
+        AdaptiveList(Modifier.weight(1f), open = openKey) {
             if (similarTab) {
                 similarItems(
                     state, vm, imageLoader, pro, similarReclaim, similarPhotos,
                     only = only, onOnly = if (many) toggleOnly else null
                 ) { previewPath = it }
             } else if (state.groups.isEmpty()) {
-                item(key = "identical-empty") {
+                line("identical-empty") {
                     Column(
                         Modifier.fillMaxWidth().padding(vertical = 56.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
@@ -176,21 +186,21 @@ fun ResultsScreen(
                     }
                 }
             } else {
-                item(key = "hero") {
+                line("hero") {
                     HeroSummary(state, totalReclaim, "can be reclaimed · ${formatCount(totalFiles)} files in ${countOf(state.groups.size, "group")}", pro)
                 }
                 if (kindCounts.size > 1) {
-                    item(key = "filters") {
+                    line("filters") {
                         KindFilters(state.typeFilter, kindCounts, state.groups.size, vm)
                     }
                 }
                 if (reviewCount > 0) {
-                    item(key = "review") {
+                    line("review") {
                         ReviewBanner(reviewCount, state.reviewOnly, vm::toggleReviewOnly)
                     }
                 }
                 if (state.scopedGroups.size >= BULK_FROM && !state.reviewOnly) {
-                    item(key = "select-all") {
+                    line("select-all") {
                         val picks = remember(state.groups, state.typeFilter, state.keepRule, state.keepFolder, state.smart) { vm.picks(state) }
                         val on = remember(state.groups, state.typeFilter, state.selected) { state.selectionSummary().files.map { it.path } }
                         SelectAllRow(
@@ -205,7 +215,7 @@ fun ResultsScreen(
             }
             // After the results, not before: they came for these, and the rest is an extra.
             if (state.access == StorageAccess.MEDIA && !similarTab) {
-                item(key = "limited") { LimitedAccessBanner(onUpgradeAccess) }
+                line("limited") { LimitedAccessBanner(onUpgradeAccess) }
             }
         }
         }
@@ -343,13 +353,13 @@ fun ResultsScreen(
 private fun ResultsTabs(state: UiState, vm: MainViewModel) {
     val index = if (state.resultsTab == ResultsTab.SIMILAR) 1 else 0
     TabRow(selectedTabIndex = index, containerColor = Color.Transparent) {
-        Tab(
+        SectionTab(
             selected = index == 0,
             onClick = { vm.setResultsTab(ResultsTab.IDENTICAL) },
             icon = { Icon(Icons.Rounded.ContentCopy, null, Modifier.size(20.dp)) },
-            text = { Text("Exact copies ${formatCount(state.groups.size)}") }
+            text = "Exact copies ${formatCount(state.groups.size)}"
         )
-        Tab(
+        SectionTab(
             selected = index == 1,
             onClick = { vm.setResultsTab(ResultsTab.SIMILAR) },
             icon = {
@@ -359,7 +369,7 @@ private fun ResultsTabs(state: UiState, vm: MainViewModel) {
                     null, Modifier.size(20.dp)
                 )
             },
-            text = { Text(if (state.similarRunning) "Similar" else "Similar ${formatCount(state.similarGroups.size)}") }
+            text = if (state.similarRunning) "Similar" else "Similar ${formatCount(state.similarGroups.size)}"
         )
     }
 }
@@ -378,18 +388,20 @@ private fun TopRow(onBack: () -> Unit, onTune: (() -> Unit)?) {
 @Composable
 internal fun HeroSummary(state: UiState, totalReclaim: Long, subtitle: String, pro: ProActions) {
     GradientCard {
-        Column {
-            Text(
-                formatSize(totalReclaim),
-                style = MaterialTheme.typography.displaySmall,
-                color = Color.White
-            )
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.85f)
-            )
-            Spacer(Modifier.height(14.dp))
+        SideOrStack(
+            first = {
+                Text(
+                    formatSize(totalReclaim),
+                    style = MaterialTheme.typography.displaySmall,
+                    color = Color.White
+                )
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.85f)
+                )
+            }
+        ) {
             Row(
                 Modifier
                     .clip(MaterialTheme.shapes.medium)
@@ -541,14 +553,9 @@ internal fun BottomBar(
 ) {
     val fits = state.fits(summary.bytes)
     Surface(tonalElevation = 3.dp, shadowElevation = 8.dp) {
-        Column {
-            // The banner arrives after the results do. Its space is kept from the start, or it would push the
-            // list up and put the ad under a finger that was going for a file.
-            if (!state.isPro) {
-                Box(Modifier.fillMaxWidth().height(BANNER_HEIGHT)) {
-                    if (state.adsAllowed) BannerAd(Modifier.fillMaxWidth())
-                }
-            }
+        // The banner arrives after the results do. Its space is kept from the start, or it would push the
+        // list up and put the ad under a finger that was going for a file.
+        BannerAndBar(if (state.isPro) null else ({ if (state.adsAllowed) BannerAd(Modifier.fillMaxWidth()) })) {
             if (state.freeCleanLeftovers && !fits && !state.similarLocked) {
                 Text(
                     "Pro would clean the other ${formatSize(summary.bytes)} too.",
@@ -589,3 +596,33 @@ internal fun BottomBar(
         }
     }
 }
+
+
+/**
+ * The ad banner above the clean-up bar, or before it where both fit: low windows need the height for the list. One layout
+ * for both, so the banner stays the same one (no new ad request) when the window changes or a preview opens. The amount
+ * selected always stands between the ad and the button.
+ */
+@Composable
+private fun BannerAndBar(banner: (@Composable () -> Unit)?, bar: @Composable ColumnScope.() -> Unit) {
+    Layout(content = {
+        Column(content = bar)
+        if (banner != null) Box { banner() }
+    }) { parts, space ->
+        val edge = 16.dp.roundToPx()
+        val adWidth = BANNER_WIDTH.roundToPx()
+        val adHeight = BANNER_HEIGHT.roundToPx()
+        val beside = parts.size > 1 && space.maxWidth >= BAR_BESIDE_BANNER.roundToPx()
+        val ad = parts.getOrNull(1)?.measure(Constraints.fixed(if (beside) adWidth else space.maxWidth, adHeight))
+        val barWidth = space.maxWidth - if (beside) edge + adWidth else 0
+        val row = parts[0].measure(space.copy(minWidth = barWidth, maxWidth = barWidth, minHeight = 0))
+        val height = if (beside) maxOf(row.height, adHeight) else row.height + (ad?.height ?: 0)
+        layout(space.maxWidth, height) {
+            ad?.placeRelative(if (beside) edge else 0, if (beside) (height - adHeight) / 2 else 0)
+            row.placeRelative(space.maxWidth - barWidth, if (beside) (height - row.height) / 2 else ad?.height ?: 0)
+        }
+    }
+}
+
+/** The banner, the amount and the button next to each other, with room to spare. */
+private val BAR_BESIDE_BANNER = 680.dp

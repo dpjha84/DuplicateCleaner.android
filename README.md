@@ -109,6 +109,13 @@ phone. The app must stay open during a scan; there is no background service yet.
   provider's trash, Undo takes them back out. Uses the same free allowance as the phone.
 - Another provider = one `CloudProvider` class. Setup, verification and the release switch: `docs/GOOGLE_DRIVE_SETUP.md`.
 
+## Every screen size (1.6.0)
+- One set of rules in `ui/Adaptive.kt`, based on the room there is (Material window size classes), never on the device: phones both ways round, foldables, tablets, split screen, desktop windows.
+- From 600 dp wide: navigation rail instead of the bottom bar, one-line tabs. Windows wider than high: Home in two columns. Lists (`AdaptiveList`) take as many columns as fit.
+- From 840 dp wide: the preview opens beside the list (`OverlayRoot`), the open file is outlined and the list follows it. Left / Right / Escape work on a keyboard.
+- Low windows (a phone on its side): the preview has its buttons beside the picture. The ad banner stands before the clean-up bar where both fit; it stays the same banner, so resizing makes no new ad request.
+- An open preview or question survives rotating, folding and resizing. Tests: `WindowSizesTest`.
+
 ## Build locally
 Open in Android Studio (JDK 17) and run, or use any Gradle 8.11+ with `ANDROID_HOME` set:
 `gradle assembleDebug`. CI installs Gradle itself; no wrapper is committed.

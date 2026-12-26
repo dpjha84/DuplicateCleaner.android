@@ -2,6 +2,7 @@
 
 package com.dpjha.cloneout.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -15,8 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -76,8 +76,8 @@ fun ToolScreen(
     onUpgradeAccess: () -> Unit = {}
 ) {
     val tool = state.tool ?: return
-    var confirming by remember { mutableStateOf(false) }
-    var previewPath by remember { mutableStateOf<String?>(null) }
+    var confirming by rememberSaveable { mutableStateOf(false) }
+    var previewPath by rememberSaveable { mutableStateOf<String?>(null) }
 
     val visible = remember(state.toolFiles, state.largeMinBytes, state.toolKind, state.waCategory, state.tool) {
         state.toolVisible
@@ -161,8 +161,8 @@ fun ToolScreen(
             }
 
             else -> {
-                AdaptiveList(Modifier.weight(1f), spacing = 8.dp) {
-                    item(key = "hero") {
+                AdaptiveList(Modifier.weight(1f), spacing = 8.dp, open = previewPath) {
+                    line("hero") {
                         HeroSummary(
                             state,
                             visible.sumOf { it.size },
@@ -179,7 +179,7 @@ fun ToolScreen(
                             pro
                         )
                     }
-                    item(key = "filters") {
+                    line("filters") {
                         when (tool) {
                             Tool.LARGE -> LargeFilters(state, vm)
                             Tool.WHATSAPP -> WhatsAppFilters(state, vm)
@@ -187,10 +187,10 @@ fun ToolScreen(
                         }
                     }
                     if (tool != Tool.LARGE) {
-                        item(key = "quick-picks") { QuickPicks(state, visible, vm) }
+                        line("quick-picks") { QuickPicks(state, visible, vm) }
                     }
                     if (tool == Tool.WHATSAPP) {
-                        item(key = "wa-note") {
+                        line("wa-note") {
                             Text(
                                 "Chats stay. Cleaned photos and videos show as missing inside WhatsApp, and " +
                                     (if (state.access == StorageAccess.MEDIA) "your phone's trash" else "Trash") +
@@ -201,7 +201,7 @@ fun ToolScreen(
                         }
                     }
                     if (visible.isEmpty()) {
-                        item(key = "none") {
+                        line("none") {
                             Text(
                                 "No files match these filters.",
                                 style = MaterialTheme.typography.bodyMedium,
@@ -211,7 +211,7 @@ fun ToolScreen(
                             )
                         }
                     } else {
-                        item(key = "select-all") {
+                        line("select-all") {
                             SelectAllRow(
                                 summary.count, visible.size, only != null,
                                 if (visible.size > LONG_LIST) ({ only = if (only == null) state.toolSelected else null }) else null,
@@ -231,7 +231,7 @@ fun ToolScreen(
                         }
                     }
                     if (limitedText != null) {
-                        item(key = "limited") { LimitedAccessBanner(onUpgradeAccess, text = limitedText) }
+                        line("limited") { LimitedAccessBanner(onUpgradeAccess, text = limitedText) }
                     }
                 }
                 // Always asks: these aren't duplicates, often the only copy.

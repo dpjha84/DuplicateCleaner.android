@@ -1,5 +1,6 @@
 package com.dpjha.cloneout.ui
 
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -56,6 +57,7 @@ data class ProActions(
 
 /** The height of [AdSize.BANNER] (320 x 50). */
 val BANNER_HEIGHT = 50.dp
+val BANNER_WIDTH = 320.dp
 
 @Composable
 fun BannerAd(modifier: Modifier = Modifier) {
@@ -82,7 +84,7 @@ fun PaywallDialog(state: UiState, selected: SelectionSummary?, actions: ProActio
     val over = bytes > 0 && !state.fits(bytes)
     val free = remember(selected, state.freeRemaining) { if (over) state.freeSummary() else null }
     Dialog(onDismissRequest = actions.closePaywall) {
-        androidx.compose.material3.Card(Modifier.fillMaxWidth().padding(8.dp), shape = MaterialTheme.shapes.extraLarge) {
+        androidx.compose.material3.Card(Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(8.dp), shape = MaterialTheme.shapes.extraLarge) {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 GradientCard {
                     Column {

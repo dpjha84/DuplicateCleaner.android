@@ -1,5 +1,14 @@
 package com.dpjha.cloneout.ui
 
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.only
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.ui.unit.DpSize
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -89,33 +98,42 @@ fun MainScreen(
 
     CompositionLocalProvider(LocalCloudPicture provides vm.cloud::picture) {
     OverlayRoot {
+    // The same three places at the bottom of a narrow window and on the side of a wide one.
+    val rail = LocalRoom.current.width >= MEDIUM_WIDTH && !inFlow
+    Row(Modifier.fillMaxSize()) {
+    if (rail) {
+        NavigationRail(windowInsets = screenInsets.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical)) {
+            Spacer(Modifier.weight(1f))
+            Tab.entries.forEach { tab ->
+                NavigationRailItem(
+                    selected = state.tab == tab, onClick = { vm.setTab(tab) },
+                    icon = { TabIcon(tab, state.trashCount) }, label = { Text(tab.label) }
+                )
+            }
+            Spacer(Modifier.weight(1f))
+        }
+    }
     Scaffold(
+        modifier = Modifier.weight(1f).then(
+            if (rail) Modifier.consumeWindowInsets(screenInsets.only(WindowInsetsSides.Start)) else Modifier
+        ),
+        contentWindowInsets = screenInsets,
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            if (!inFlow) {
+            if (!inFlow && !rail) {
                 NavigationBar {
-                    NavigationBarItem(
-                        selected = state.tab == Tab.HOME, onClick = { vm.setTab(Tab.HOME) },
-                        icon = { Icon(Icons.Rounded.Home, null) }, label = { Text("Home") }
-                    )
-                    NavigationBarItem(
-                        selected = state.tab == Tab.TRASH, onClick = { vm.setTab(Tab.TRASH) },
-                        icon = {
-                            BadgedBox(badge = { if (state.trashCount > 0) Badge { Text("${state.trashCount}") } }) {
-                                Icon(Icons.Rounded.RestoreFromTrash, null)
-                            }
-                        },
-                        label = { Text("Trash") }
-                    )
-                    NavigationBarItem(
-                        selected = state.tab == Tab.SETTINGS, onClick = { vm.setTab(Tab.SETTINGS) },
-                        icon = { Icon(Icons.Rounded.Settings, null) }, label = { Text("Settings") }
-                    )
+                    Tab.entries.forEach { tab ->
+                        NavigationBarItem(
+                            selected = state.tab == tab, onClick = { vm.setTab(tab) },
+                            icon = { TabIcon(tab, state.trashCount) }, label = { Text(tab.label) }
+                        )
+                    }
                 }
             }
         }
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
+        BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
+            CompositionLocalProvider(LocalRoom provides DpSize(maxWidth, maxHeight)) {
             when (state.tab) {
                 Tab.HOME -> when (state.phase) {
                     Phase.IDLE -> HomeScreen(state, vm, onScan, onUpgradeAccess)
@@ -127,7 +145,9 @@ fun MainScreen(
                 Tab.TRASH -> TrashScreen(state, vm, imageLoader)
                 Tab.SETTINGS -> SettingsScreen(state, vm, pro)
             }
+            }
         }
+    }
     }
     }
     }
@@ -146,4 +166,20 @@ fun MainScreen(
         }
         PaywallDialog(state, selected, pro)
     }
+}
+
+private val Tab.label: String
+    get() = when (this) {
+        Tab.HOME -> "Home"
+        Tab.TRASH -> "Trash"
+        Tab.SETTINGS -> "Settings"
+    }
+
+@Composable
+private fun TabIcon(tab: Tab, trashCount: Int) = when (tab) {
+    Tab.HOME -> Icon(Icons.Rounded.Home, null)
+    Tab.TRASH -> BadgedBox(badge = { if (trashCount > 0) Badge { Text("$trashCount") } }) {
+        Icon(Icons.Rounded.RestoreFromTrash, null)
+    }
+    Tab.SETTINGS -> Icon(Icons.Rounded.Settings, null)
 }
