@@ -1,5 +1,6 @@
 package com.dpjha.cloneout.ui
 
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,9 +17,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -78,7 +78,7 @@ import com.dpjha.cloneout.formatSize
 import java.io.File
 
 /** Everything the Similar tab shows, as items of the results list. */
-fun LazyListScope.similarItems(
+fun LazyGridScope.similarItems(
     state: UiState,
     vm: MainViewModel,
     imageLoader: ImageLoader,
@@ -90,15 +90,15 @@ fun LazyListScope.similarItems(
     onPreview: (String) -> Unit
 ) {
     if (state.similarRunning) {
-        item(key = "similar-progress") { SimilarProgress(state.similarProgress) }
+        line("similar-progress") { SimilarProgress(state.similarProgress) }
     } else if (state.similarGroups.isNotEmpty()) {
-        item(key = "similar-hero") {
+        line("similar-hero") {
             HeroSummary(state, reclaim, "${formatCount(photoCount)} photos in ${countOf(state.similarGroups.size, "group")}", pro)
         }
     }
-    item(key = "similar-level") { LevelChips(state.similarLevel, vm::setSimilarLevel) }
+    line("similar-level") { LevelChips(state.similarLevel, vm::setSimilarLevel) }
     if (!state.similarRunning && state.similarGroups.isEmpty()) {
-        item(key = "similar-empty") {
+        line("similar-empty") {
             Column(
                 Modifier.fillMaxWidth().padding(vertical = 40.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -119,7 +119,7 @@ fun LazyListScope.similarItems(
     }
     // Free users can't clean these, so there is nothing to choose for all of them.
     if (state.isPro && !state.similarRunning && state.similarGroups.size >= BULK_FROM) {
-        item(key = "similar-select-all") {
+        line("similar-select-all") {
             val total = remember(state.similarGroups, state.similarSelected) { (state.similarPicks() + state.similarSelected).size }
             SelectAllRow(state.similarSelected.size, total, only != null, onOnly, vm::toggleAllSimilar)
         }
@@ -132,7 +132,7 @@ fun LazyListScope.similarItems(
     }
     val lockedGroups = state.similarGroups.drop(visibleFull)
     if (lockedGroups.isNotEmpty()) {
-        item(key = "similar-unlock") { UnlockBanner(lockedGroups.size, pro.openPaywall) }
+        line("similar-unlock") { UnlockBanner(lockedGroups.size, pro.openPaywall) }
         items(lockedGroups, key = { it.bestPath }) { group ->
             SimilarGroupCard(group, state.similarSelected, imageLoader, vm, locked = true, onPreview = onPreview, onLocked = pro.openPaywall)
         }

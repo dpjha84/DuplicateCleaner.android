@@ -2,6 +2,7 @@
 
 package com.dpjha.cloneout.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,8 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteForever
@@ -49,7 +49,6 @@ import androidx.compose.ui.unit.dp
 import coil.ImageLoader
 import com.dpjha.cloneout.MainViewModel
 import com.dpjha.cloneout.UiState
-import com.dpjha.cloneout.data.MediaFile
 import com.dpjha.cloneout.data.StorageAccess
 import com.dpjha.cloneout.countOf
 import com.dpjha.cloneout.formatCount
@@ -59,8 +58,8 @@ private enum class TrashConfirm { DELETE_SELECTED, EMPTY_ALL }
 
 @Composable
 fun TrashScreen(state: UiState, vm: MainViewModel, imageLoader: ImageLoader) {
-    var confirm by remember { mutableStateOf<TrashConfirm?>(null) }
-    var previewing by remember { mutableStateOf<MediaFile?>(null) }
+    var confirm by rememberSaveable { mutableStateOf<TrashConfirm?>(null) }
+    var previewPath by rememberSaveable { mutableStateOf<String?>(null) }
     /** "Only selected" is on: what was selected at that moment. When files leave, the whole list is back. */
     var only by remember(state.trashItems) { mutableStateOf<Set<String>?>(null) }
     var menu by remember { mutableStateOf(false) }
@@ -128,8 +127,8 @@ fun TrashScreen(state: UiState, vm: MainViewModel, imageLoader: ImageLoader) {
                 }
             )
         } else {
-            AdaptiveList(spacing = 2.dp) {
-                item(key = "info") {
+            AdaptiveList(spacing = 2.dp, open = previewPath) {
+                line("info") {
                     Card(
                         Modifier.fillMaxWidth().padding(bottom = 8.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
@@ -145,7 +144,7 @@ fun TrashScreen(state: UiState, vm: MainViewModel, imageLoader: ImageLoader) {
                         }
                     }
                 }
-                item(key = "select_all") {
+                line("select_all") {
                     // Select all lives right above the list; it was hard to find in the menu.
                     val total = state.trashItems.size
                     val count = state.trashItems.count { it.path in state.trashSelected }
@@ -161,7 +160,8 @@ fun TrashScreen(state: UiState, vm: MainViewModel, imageLoader: ImageLoader) {
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .clickable { if (selecting) vm.toggleTrashSelect(file.path) else previewing = file }
+                            .clickable { if (selecting) vm.toggleTrashSelect(file.path) else previewPath = file.path }
+                            .openMark(file.path)
                             .padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -187,9 +187,9 @@ fun TrashScreen(state: UiState, vm: MainViewModel, imageLoader: ImageLoader) {
         }
     }
 
-    previewing?.let { current ->
+    previewPath?.let { path ->
         val files = state.trashItems
-        val idx = files.indexOfFirst { it.path == current.path }
+        val idx = files.indexOfFirst { it.path == path }
         if (idx >= 0) {
             PreviewDialog(
                 files = files,
@@ -200,12 +200,12 @@ fun TrashScreen(state: UiState, vm: MainViewModel, imageLoader: ImageLoader) {
                 actionLabel = "Restore",
                 actionIcon = Icons.Rounded.Restore,
                 actionEnabled = true,
-                onIndex = { previewing = files[it] },
-                onAction = { vm.restore(listOf(files[idx].path)); previewing = null },
-                onClose = { previewing = null }
+                onIndex = { previewPath = files[it].path },
+                onAction = { vm.restore(listOf(files[idx].path)); previewPath = null },
+                onClose = { previewPath = null }
             )
         } else {
-            LaunchedEffect(current.path) { previewing = null }
+            LaunchedEffect(path) { previewPath = null }
         }
     }
 

@@ -1,5 +1,15 @@
 package com.dpjha.cloneout.ui
 
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -110,16 +120,13 @@ fun PreviewDialog(
 
     // Full-screen layer in the activity window, not a Dialog: Dialog windows got wrong
     // navigation-bar insets on some phones and clipped the bottom buttons.
-    FullScreenOverlay {
+    PreviewLayer(file.path) {
         BackHandler(onBack = onClose)
         // Surface also swallows touches so nothing underneath reacts.
         Surface(Modifier.fillMaxSize()) {
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .safeDrawingPadding()
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-            ) {
+            val previous = { onIndex((index - 1 + files.size) % files.size) }
+            val next = { onIndex((index + 1) % files.size) }
+            val about = @Composable {
                 // Top bar
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "Close") }
@@ -151,11 +158,13 @@ fun PreviewDialog(
                     color = if (statusIsWarning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                 )
-
-                Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp)) {
+            }
+            val body = @Composable { modifier: Modifier ->
+                Box(modifier.padding(vertical = 8.dp)) {
                     key(file.path) { PreviewBody(file, imageLoader) }
                 }
-
+            }
+            val actions = @Composable {
                 // Bottom bar: previous, main action, next
                 Row(
                     Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp),
@@ -163,7 +172,7 @@ fun PreviewDialog(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     FilledIconButton(
-                        onClick = { onIndex((index - 1 + files.size) % files.size) },
+                        onClick = previous,
                         enabled = files.size > 1
                     ) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Previous") }
                     Button(
@@ -176,13 +185,57 @@ fun PreviewDialog(
                         Text(actionLabel, maxLines = 2, textAlign = TextAlign.Center)
                     }
                     FilledIconButton(
-                        onClick = { onIndex((index + 1) % files.size) },
+                        onClick = next,
                         enabled = files.size > 1
                     ) { Icon(Icons.AutoMirrored.Rounded.ArrowForward, "Next") }
                 }
             }
+            BoxWithConstraints(
+                Modifier
+                    .fillMaxSize()
+                    .previewKeys(files.size > 1, previous, next, onClose)
+                    .safeDrawingPadding()
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+            ) {
+                if (maxHeight < COMPACT_HEIGHT && maxWidth > maxHeight) {
+                    // A phone on its side: stacked, the bars would leave no room for the picture.
+                    Row(Modifier.fillMaxSize()) {
+                        body(Modifier.weight(1f).fillMaxHeight())
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.width(300.dp).fillMaxHeight()) {
+                            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { about() }
+                            actions()
+                        }
+                    }
+                } else {
+                    Column(Modifier.fillMaxSize()) {
+                        about()
+                        body(Modifier.weight(1f).fillMaxWidth())
+                        actions()
+                    }
+                }
+            }
         }
     }
+}
+
+/** Keyboards (tablets, Chromebooks): left and right flip through the files, Escape closes. */
+@Composable
+private fun Modifier.previewKeys(many: Boolean, previous: () -> Unit, next: () -> Unit, close: () -> Unit): Modifier {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    return focusRequester(focus)
+        .onKeyEvent { e ->
+            val act = when (e.key) {
+                Key.DirectionLeft -> previous.takeIf { many }
+                Key.DirectionRight -> next.takeIf { many }
+                Key.Escape -> close
+                else -> null
+            } ?: return@onKeyEvent false
+            if (e.type == KeyEventType.KeyDown) act()
+            true
+        }
+        .focusable()
 }
 
 @Composable

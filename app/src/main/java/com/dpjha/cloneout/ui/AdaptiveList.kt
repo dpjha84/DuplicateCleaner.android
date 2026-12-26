@@ -1,5 +1,8 @@
 package com.dpjha.cloneout.ui
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -14,10 +17,12 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -56,36 +61,69 @@ const val BULK_FROM = 3
 /** Rows of one group shown before the rest is folded. */
 private const val ROWS_SHOWN = 5
 
-/** The list on every results screen. Long ones get a handle on the right to drag. */
+/**
+ * The list on every results screen: as many columns as fit, with [line]s across all of them. Long ones get a handle on
+ * the right to drag. [open] is the key of the entry whose preview is open: it is kept in sight beside the preview.
+ */
 @Composable
-fun AdaptiveList(modifier: Modifier = Modifier, spacing: Dp = 12.dp, content: LazyListScope.() -> Unit) {
-    val list = rememberLazyListState()
+fun AdaptiveList(modifier: Modifier = Modifier, spacing: Dp = 12.dp, open: Any? = null, content: LazyGridScope.() -> Unit) {
+    val list = rememberLazyGridState()
+    val columns = columnsIn(LocalRoom.current.width - LIST_EDGE * 2)
+    KeepOpenInSight(list, open, columns)
     Box(modifier) {
-        LazyColumn(
+        LazyVerticalGrid(
+            GridCells.Fixed(columns),
             Modifier.fillMaxSize(),
             state = list,
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            contentPadding = PaddingValues(horizontal = LIST_EDGE, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(spacing),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             content = content
         )
         val long by remember { derivedStateOf { list.layoutInfo.totalItemsCount > LONG_LIST } }
-        if (long) FastScroller(list, Modifier.align(Alignment.CenterEnd))
+        if (long) FastScroller(list, columns, Modifier.align(Alignment.CenterEnd))
+    }
+}
+
+/** Something that goes across all columns: a summary, filters, a note. */
+fun LazyGridScope.line(key: Any, content: @Composable () -> Unit) =
+    item(key = key, span = { GridItemSpan(maxLineSpan) }) { content() }
+
+/**
+ * Opening a preview beside the list makes the list narrower, which moves everything in it; and Previous / Next walk out
+ * of it. Leaves room for one more entry on either side, so the next step is in sight too.
+ */
+@Composable
+private fun KeepOpenInSight(list: LazyGridState, open: Any?, columns: Int) {
+    var index by remember { mutableIntStateOf(-1) }
+    // While composing: the list still has the places from before it got narrower.
+    if (open != null) list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == open }?.let { index = it.index }
+    val beside = LocalPreviewBeside.current
+    LaunchedEffect(open, columns, beside) {
+        if (!beside || open == null || index < 0) return@LaunchedEffect
+        withFrameNanos { }
+        val info = list.layoutInfo
+        val at = info.visibleItemsInfo.firstOrNull { it.key == open }
+        val whole = at != null && at.offset.y >= 0 && at.offset.y + at.size.height <= info.viewportEndOffset
+        val last = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+        val atEdge = at != null && (at.index <= list.firstVisibleItemIndex || at.index >= last)
+        if (!whole || atEdge) list.scrollToItem(((at?.index ?: index) - 1).coerceAtLeast(0))
     }
 }
 
 @Composable
-private fun FastScroller(list: LazyListState, modifier: Modifier) {
+private fun FastScroller(list: LazyGridState, columns: Int, modifier: Modifier) {
     val scope = rememberCoroutineScope()
     var dragged by remember { mutableStateOf(false) }
     var at by remember { mutableFloatStateOf(0f) }
-    val shown by remember {
+    val shown by remember(columns) {
         derivedStateOf {
             val info = list.layoutInfo
             val first = info.visibleItemsInfo.firstOrNull()
             val rest = (info.totalItemsCount - info.visibleItemsInfo.size).coerceAtLeast(1)
             if (!list.canScrollForward) 1f
             else if (first == null) 0f
-            else ((first.index + list.firstVisibleItemScrollOffset.toFloat() / first.size.coerceAtLeast(1)) / rest).coerceIn(0f, 1f)
+            else ((first.index + columns * list.firstVisibleItemScrollOffset.toFloat() / first.size.height.coerceAtLeast(1)) / rest).coerceIn(0f, 1f)
         }
     }
     BoxWithConstraints(modifier.fillMaxHeight().padding(vertical = 8.dp).width(HANDLE_TOUCH)) {
@@ -120,6 +158,7 @@ private fun FastScroller(list: LazyListState, modifier: Modifier) {
     }
 }
 
+private val LIST_EDGE = 16.dp
 private val HANDLE_TOUCH = 20.dp
 private val HANDLE_HEIGHT = 56.dp
 

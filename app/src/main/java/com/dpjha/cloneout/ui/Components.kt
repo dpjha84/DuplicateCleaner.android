@@ -1,5 +1,12 @@
 package com.dpjha.cloneout.ui
 
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.material3.LeadingIconTab
+import androidx.compose.material3.Tab
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.graphics.Shape
 import com.dpjha.cloneout.formatCount
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material.icons.rounded.FilterList
@@ -312,7 +319,7 @@ fun FileSelectRow(
     val details = rememberFileDetails(file)
     val fact = if (file.kind == FileKind.DOCUMENT || file.kind == FileKind.APP) details?.summary else null
     Card(
-        Modifier.fillMaxWidth().clickable(onClick = onPreview),
+        Modifier.fillMaxWidth().openMark(file.path, MaterialTheme.shapes.large).clickable(onClick = onPreview),
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
     ) {
@@ -343,7 +350,44 @@ fun FileSelectRow(
     }
 }
 
+/** An outline around the file whose preview is open beside the list. */
+@Composable
+fun Modifier.openMark(path: String, shape: Shape = MaterialTheme.shapes.medium): Modifier {
+    val beside = LocalPreviewBeside.current && LocalOverlayHost.current?.openPath == path
+    return if (beside) border(2.dp, MaterialTheme.colorScheme.primary, shape) else this
+}
+
 // ---- Small building blocks ----
+
+/** A tab of a results screen: icon above the label on a narrow window, before it on a wide one (saves height). */
+@Composable
+fun SectionTab(selected: Boolean, onClick: () -> Unit, icon: @Composable () -> Unit, text: String) {
+    val label = @Composable { Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    if (LocalRoom.current.width >= MEDIUM_WIDTH) LeadingIconTab(selected, onClick, icon = icon, text = label)
+    else Tab(selected, onClick, icon = icon, text = label)
+}
+
+/** How high a row of [SectionTab]s is. */
+@Composable
+fun tabsHeight(): Dp = if (LocalRoom.current.width >= MEDIUM_WIDTH) 48.dp else 72.dp
+
+/** [second] under [first], or at the end of the same line when there is room. */
+@Composable
+fun SideOrStack(first: @Composable ColumnScope.() -> Unit, second: @Composable () -> Unit) {
+    if (LocalRoom.current.width >= MEDIUM_WIDTH) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), content = first)
+            Spacer(Modifier.width(16.dp))
+            second()
+        }
+    } else {
+        Column {
+            first()
+            Spacer(Modifier.height(14.dp))
+            second()
+        }
+    }
+}
 
 /** How full a storage is, on the brand gradient (Home, the welcome page). */
 @Composable
@@ -441,7 +485,7 @@ fun EmptyState(
     onAction: (() -> Unit)? = null
 ) {
     Column(
-        modifier.fillMaxSize().padding(32.dp),
+        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -453,7 +497,8 @@ fun EmptyState(
             subtitle,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
+            textAlign = TextAlign.Center,
+            modifier = Modifier.widthIn(max = 480.dp)
         )
         if (actionLabel != null && onAction != null) {
             Spacer(Modifier.height(20.dp))

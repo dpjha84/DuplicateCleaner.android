@@ -2,6 +2,7 @@
 
 package com.dpjha.cloneout.ui
 
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -71,13 +72,7 @@ fun HomeScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit, onUpg
     val counts = state.homeCounts
     // Sizes appear once counted; a small spinner only while the first count runs.
     val counting = state.access != StorageAccess.NONE && counts == null
-    Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp)
-    ) {
+    val scan = @Composable {
         // Hero: free space, and the main scan.
         GradientCard {
             Column {
@@ -135,7 +130,8 @@ fun HomeScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit, onUpg
         }
 
         if (state.access == StorageAccess.MEDIA) LimitedAccessBanner(onUpgradeAccess)
-
+    }
+    val cleanups = @Composable {
         // Cloud storage: one card per provider, connected or not.
         if (state.cloud.cards.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -247,7 +243,8 @@ fun HomeScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit, onUpg
                 }
             }
         }
-
+    }
+    val soFar = @Composable {
         // Impact so far, with a card to share it.
         if (state.lifetimeFreedBytes > 0) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -289,6 +286,26 @@ fun HomeScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit, onUpg
                     }
                     Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null)
                 }
+            }
+        }
+    }
+
+    // Beside each other when there is more width than height; an upright tablet has the height for one column.
+    val room = LocalRoom.current
+    val two = room.width > room.height && columnsIn(room.width - 40.dp) > 1
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        if (two) {
+            Row(Modifier.widthIn(max = 1100.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(20.dp)) { scan(); soFar() }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(20.dp)) { cleanups() }
+            }
+        } else {
+            Column(Modifier.widthIn(max = READING_WIDTH), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                scan(); cleanups(); soFar()
             }
         }
 
@@ -364,7 +381,7 @@ fun ScanningScreen(state: UiState, vm: MainViewModel) {
     val fraction = if (p.total > 0) (p.done.toFloat() / p.total).coerceIn(0f, 1f) else 0f
 
     Column(
-        Modifier.fillMaxSize().padding(32.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
