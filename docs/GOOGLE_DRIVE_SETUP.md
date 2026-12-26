@@ -31,8 +31,11 @@ Until it is approved, people see "Google hasn't verified this app", and at most 
    the Branding page (logo, homepage, privacy policy, domain) is filled in too, and accepted `dpjha84.github.io`.
    `docs/googlee03e7addfb902ea0.html` proves ownership: never delete it.
    If Google doesn't accept a github.io address as the authorised domain, a domain of your own is needed (about ₹800 a year).
-2. Record the video below, upload it to YouTube as Unlisted.
+2. Record the video below, upload it to YouTube as Unlisted. Done on 26 Dec 2026: https://youtu.be/p29fQhrnXAQ (test account `cloneoutdemo@gmail.com`).
 3. Audience → Publish app, then Verification centre → submit with the texts below.
+   Published (In production) on 26 Dec 2026. Google verifies the branding first (Branding → Verify branding), and only then opens the Drive
+   access form. The first branding check said the homepage "is not registered to you", hours after it was verified in Search Console: Google
+   asks to wait 24 hours, then Branding → View issues → "I have fixed the issues".
 
 The yearly security assessment is for apps that store or send restricted data through a server. Cloneout has none; say so if asked.
 Google decides.
