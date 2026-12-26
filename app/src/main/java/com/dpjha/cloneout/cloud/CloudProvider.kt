@@ -87,8 +87,12 @@ interface CloudProvider {
 
     suspend fun account(): CloudAccount
 
-    /** Every file the user owns that isn't in the trash. [onProgress] gets the number listed so far. */
-    suspend fun listFiles(onProgress: (Int) -> Unit): List<CloudFile>
+    /**
+     * Every file the user owns that isn't in the trash. [onProgress] gets the number listed so far. A provider may
+     * keep the list on the phone and only ask for what changed since, or go on with a list that was interrupted;
+     * [fresh] starts over. [disconnect] removes what it kept.
+     */
+    suspend fun listFiles(fresh: Boolean, onProgress: (Int) -> Unit): List<CloudFile>
 
     /** Moves files to the provider's trash. Files that couldn't be moved are counted, not thrown. */
     suspend fun trash(ids: Collection<String>): CloudResult
@@ -110,4 +114,7 @@ interface CloudProvider {
 
     /** The address of a picture at roughly [px] pixels. */
     fun sizedImage(url: String, px: Int): String
+
+    /** A new picture address for a file whose old one stopped working; null when it has no picture. */
+    suspend fun freshPicture(id: String): String?
 }

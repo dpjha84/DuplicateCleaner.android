@@ -98,6 +98,8 @@ phone. The app must stay open during a scan; there is no background service yet.
 - **Welcome page** (`ui/WelcomeScreen.kt`), once on a fresh install: the phone's real storage, one button to the first scan, one per cloud provider.
 - **Google Drive** (`cloud/`): extra copies (by Google's md5 checksum), files of 50 MB and more, and files on the phone that are in Drive too.
   Only files you own. Files shared with others are marked and never preselected. Docs, Sheets and Slides have no checksum and are left out.
+- The file list is saved on the phone (`cloud/drive/DriveListing.kt`): an interrupted scan goes on where it stopped, later ones only fetch Drive's list of
+  changes. "Scan again" lists everything. Disconnecting deletes it.
 - Before a clean the copies that stay are looked up again; if one is gone or changed, its group is not touched. Cleaned files go to the
   provider's trash, Undo takes them back out. Uses the same free allowance as the phone.
 - Another provider = one `CloudProvider` class. Setup, verification and the release switch: `docs/GOOGLE_DRIVE_SETUP.md`.

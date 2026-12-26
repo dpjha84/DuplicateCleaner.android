@@ -45,9 +45,16 @@ class DriveApiTest {
         """{"id":"$id","name":"$id.jpg","mimeType":"image/jpeg","size":"2048","quotaBytesUsed":"2048","md5Checksum":"m",
            "createdTime":"2024-01-02T03:04:05.000Z","modifiedTime":"2024-01-02T03:04:05.000Z","parents":["root0"]$extra}"""
 
+    private fun noChanges(r: RecordedRequest): MockResponse? = when {
+        r.requestUrl!!.encodedPath.endsWith("/startPageToken") -> json("""{"startPageToken":"c1"}""")
+        r.requestUrl!!.encodedPath.endsWith("/changes") -> json("""{"newStartPageToken":"c1","changes":[]}""")
+        else -> null
+    }
+
     @Test fun listsAllPagesAndNamesFolders() = runBlocking {
         val api = api { r ->
             when {
+                noChanges(r) != null -> noChanges(r)!!
                 r.requestUrl!!.encodedPath.endsWith("/files/root") -> json("""{"id":"root0"}""")
                 r.requestUrl!!.queryParameter("pageToken") == null -> json(
                     """{"nextPageToken":"p2","files":[${file("a")},{"id":"d2","name":"Goa","mimeType":"application/vnd.google-apps.folder","parents":["d1"]}]}"""
@@ -73,7 +80,7 @@ class DriveApiTest {
 
     @Test fun leavesOutWhatFreesNothingOrCantGo() = runBlocking {
         val api = api { r ->
-            if (r.requestUrl!!.encodedPath.endsWith("/files/root")) json("""{"id":"root0"}""")
+            noChanges(r) ?: if (r.requestUrl!!.encodedPath.endsWith("/files/root")) json("""{"id":"root0"}""")
             else json(
                 """{"files":[${file("ok")},${file("free").replace("\"quotaBytesUsed\":\"2048\"", "\"quotaBytesUsed\":\"0\"")},
                    ${file("locked", ""","capabilities":{"canTrash":false}""")},{"id":"s","name":"link","mimeType":"application/vnd.google-apps.shortcut"}]}"""

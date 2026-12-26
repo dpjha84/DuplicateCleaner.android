@@ -133,17 +133,25 @@ fun pictureOf(file: MediaFile, px: Int): ImageRequest? {
 
 /**
  * One image loader for the whole app (with video frame support), shared via remember. [headers] adds what a
- * cloud provider needs to hand out its pictures.
+ * cloud provider needs to hand out its pictures; [renew] gives a new address for one that has expired.
  */
 @Composable
-fun rememberImageLoader(headers: (String) -> Map<String, String> = { emptyMap() }): ImageLoader {
+fun rememberImageLoader(
+    headers: (String) -> Map<String, String> = { emptyMap() },
+    renew: (String) -> String? = { null }
+): ImageLoader {
     val context = LocalContext.current
     return remember {
         ImageLoader.Builder(context)
             .okHttpClient {
                 OkHttpClient.Builder().addInterceptor { chain ->
-                    val r = chain.request()
-                    chain.proceed(r.newBuilder().apply { headers(r.url.toString()).forEach { (k, v) -> header(k, v) } }.build())
+                    val url = chain.request().url.toString()
+                    fun load(address: String) = chain.proceed(
+                        chain.request().newBuilder().url(address).apply { headers(address).forEach { (k, v) -> header(k, v) } }.build()
+                    )
+                    val answer = load(url)
+                    val again = if (answer.code in 400..499) renew(url) else null
+                    if (again == null) answer else { answer.close(); load(again) }
                 }.build()
             }
             .components { add(VideoFrameDecoder.Factory()) }

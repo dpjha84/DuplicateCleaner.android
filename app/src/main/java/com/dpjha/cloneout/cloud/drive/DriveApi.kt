@@ -9,6 +9,8 @@ import com.dpjha.cloneout.data.MediaFile
 import com.dpjha.cloneout.data.RemoteFile
 import com.dpjha.cloneout.data.kindOfExtension
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -16,6 +18,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.HttpUrl
@@ -27,6 +30,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import org.json.JSONException
 import org.json.JSONObject
+import java.io.File
 import java.io.IOException
 import java.time.Instant
 import kotlin.coroutines.resume
@@ -58,12 +62,64 @@ class DriveApi(
         )
     }
 
-    suspend fun listFiles(onProgress: (Int) -> Unit): List<CloudFile> {
+    /**
+     * Every file the user owns outside the trash. With [saved], what was listed for [account] before is kept there:
+     * an interrupted listing goes on where it stopped, and a finished one only needs Drive's list of changes.
+     * [fresh] lists everything again.
+     */
+    suspend fun listFiles(saved: File? = null, account: String = "", fresh: Boolean = false, onProgress: (Int) -> Unit): List<CloudFile> {
+        val before = if (fresh || saved == null) null else withContext(Dispatchers.IO) { DriveListing.read(saved, account) }
+        if (before != null) {
+            try {
+                return bringUpToDate(before, saved, onProgress)
+            } catch (e: StartOver) {
+                // Changes can't tell the whole story this time.
+            } catch (e: CloudException.Refused) {
+                if (e.code !in EXPIRED) throw e // Drive doesn't know the saved place any more
+            }
+        }
+        // The bookmark comes first, so what changes while listing is caught too.
+        val bookmark = call("changes/startPageToken", mapOf("fields" to "startPageToken")).getString("startPageToken")
+        val now = System.currentTimeMillis()
         val rootId = call("files/root", mapOf("fields" to "id")).optString("id")
-        val items = ArrayList<JSONObject>()
-        val folders = HashMap<String, Folder>()
-        var page: String? = null
-        do {
+        return bringUpToDate(DriveListing(account, rootId, bookmark, now), saved, onProgress)
+    }
+
+    private class StartOver : Exception()
+
+    private suspend fun bringUpToDate(l: DriveListing, saved: File?, onProgress: (Int) -> Unit): List<CloudFile> {
+        val finishedBefore = l.complete
+        if (l.checked > 0) onProgress(l.checked)
+        try {
+            listRest(l, saved, onProgress)
+            applyChanges(l, finishedBefore)
+        } catch (e: StartOver) {
+            throw e
+        } catch (e: CloudException.Refused) {
+            throw e
+        } catch (e: Exception) {
+            // Cancelled or offline: what is there so far is good, the next scan goes on from here.
+            save(l, saved)
+            throw e
+        }
+        save(l, saved)
+        return withContext(Dispatchers.Default) { l.toFiles() }
+    }
+
+    private suspend fun save(l: DriveListing, saved: File?) {
+        if (saved == null) return
+        withContext(NonCancellable + Dispatchers.IO) {
+            try {
+                l.write(saved)
+            } catch (e: IOException) {
+                saved.delete() // Out of space, say. The scan itself is fine; the next one starts over.
+            }
+        }
+    }
+
+    private suspend fun listRest(l: DriveListing, saved: File?, onProgress: (Int) -> Unit) {
+        var pages = 0
+        while (!l.complete) {
             val o = call(
                 "files",
                 buildMap {
@@ -71,25 +127,77 @@ class DriveApi(
                     put("spaces", "drive")
                     put("pageSize", "1000")
                     put("fields", "nextPageToken,files($FILE_FIELDS)")
-                    page?.let { put("pageToken", it) }
+                    l.nextPage?.let { put("pageToken", it) }
                 }
             )
             val files = o.optJSONArray("files")
             for (i in 0 until (files?.length() ?: 0)) {
                 val f = files!!.getJSONObject(i)
                 if (f.optString("mimeType") == FOLDER) {
-                    folders[f.getString("id")] = Folder(f.optString("name"), parentOf(f))
+                    l.folders[f.getString("id")] = DriveListing.Folder(f.optString("name"), parentOf(f))
                 } else {
-                    items += f
+                    l.checked++
+                    toCloudFile(f)?.let { l.files[it.id] = DriveListing.Entry(it, parentOf(f)) }
                 }
             }
-            onProgress(items.size)
-            page = o.optString("nextPageToken").ifEmpty { null }
-        } while (page != null)
-
-        val names = HashMap<String, String>()
-        return items.mapNotNull { toCloudFile(it, folderName(parentOf(it), rootId, folders, names)) }
+            l.nextPage = o.optString("nextPageToken").ifEmpty { null }
+            l.complete = l.nextPage == null
+            onProgress(l.checked)
+            // Android may end the app at any time.
+            if (!l.complete && ++pages % SAVE_EVERY == 0) save(l, saved)
+        }
     }
+
+    private suspend fun applyChanges(l: DriveListing, finishedBefore: Boolean) {
+        val now = System.currentTimeMillis()
+        while (true) {
+            val o = call(
+                "changes",
+                mapOf(
+                    "pageToken" to l.bookmark,
+                    "spaces" to "drive",
+                    "pageSize" to "1000",
+                    "fields" to "nextPageToken,newStartPageToken,changes(changeType,removed,fileId,file($FILE_FIELDS,trashed,ownedByMe))"
+                )
+            )
+            val changes = o.optJSONArray("changes")
+            val goneFolders = HashSet<String>()
+            for (i in 0 until (changes?.length() ?: 0)) {
+                val c = changes!!.getJSONObject(i)
+                val id = c.optString("fileId")
+                if (id.isEmpty()) continue // about a shared drive, not a file
+                val f = c.optJSONObject("file")
+                val live = f != null && !c.optBoolean("removed") && !f.optBoolean("trashed") && f.optBoolean("ownedByMe", true)
+                when {
+                    !live -> {
+                        l.files.remove(id)
+                        if (id in l.folders) goneFolders += id
+                    }
+                    f!!.optString("mimeType") == FOLDER -> {
+                        // An older folder that wasn't there: back from the trash, with files Drive doesn't report.
+                        if (finishedBefore && id !in l.folders && time(f.optString("createdTime")) < l.syncedAt) throw StartOver()
+                        l.folders[id] = DriveListing.Folder(f.optString("name"), parentOf(f))
+                    }
+                    else -> {
+                        val file = toCloudFile(f)
+                        if (file == null) l.files.remove(id) else l.files[id] = DriveListing.Entry(file, parentOf(f))
+                    }
+                }
+            }
+            l.dropFolders(goneFolders)
+            val next = o.optString("nextPageToken")
+            if (next.isEmpty()) {
+                o.optString("newStartPageToken").ifEmpty { null }?.let { l.bookmark = it }
+                l.syncedAt = now
+                return
+            }
+            l.bookmark = next
+        }
+    }
+
+    /** A new address for a file's small picture: they stop working after some hours. */
+    suspend fun thumbnail(id: String): String? =
+        call("files/$id", mapOf("fields" to "thumbnailLink")).optString("thumbnailLink").ifEmpty { null }
 
     suspend fun setTrashed(ids: Collection<String>, trashed: Boolean): CloudResult {
         val done = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
@@ -128,23 +236,9 @@ class DriveApi(
 
     // ---- Reading Drive's answers ----
 
-    private class Folder(val name: String, val parent: String?)
-
     private fun parentOf(o: JSONObject): String? = o.optJSONArray("parents")?.optString(0)?.ifEmpty { null }
 
-    /** "My Drive/Trips/Goa". Folders the user doesn't own aren't listed, so a path may start further down. */
-    private fun folderName(id: String?, root: String, folders: Map<String, Folder>, known: HashMap<String, String>, depth: Int = 0): String {
-        if (id == root) return "My Drive"
-        if (id == null) return "Google Drive"
-        known[id]?.let { return it }
-        val f = folders[id] ?: return "Shared folder"
-        // Folder loops can't happen in Drive; the depth limit is there so a surprise can't hang the scan.
-        val name = if (depth > 30) f.name else folderName(f.parent, root, folders, known, depth + 1) + "/" + f.name.replace('/', '-')
-        known[id] = name
-        return name
-    }
-
-    private fun toCloudFile(o: JSONObject, folder: String): CloudFile? {
+    private fun toCloudFile(o: JSONObject): CloudFile? {
         val size = o.optString("size").toLongOrNull() ?: 0L
         // Nothing to win: folders and online documents without a size, and files that don't count towards the quota.
         if (size <= 0 || o.optString("quotaBytesUsed").toLongOrNull() == 0L) return null
@@ -154,12 +248,12 @@ class DriveApi(
         val modified = time(o.optString("modifiedTime"))
         return CloudFile(
             file = MediaFile(
-                path = "cloud:${DriveProvider.ID}:$id",
+                path = DriveListing.pathOf(id),
                 name = name,
                 size = size,
                 kind = kind(o.optString("mimeType"), name),
                 dateModified = modified,
-                folder = folder,
+                folder = "", // named once all folders are known
                 remote = RemoteFile(
                     DriveProvider.ID, id,
                     o.optString("thumbnailLink").ifEmpty { null },
@@ -264,6 +358,10 @@ class DriveApi(
         const val FOLDER = "application/vnd.google-apps.folder"
         const val FILE_FIELDS = "id,name,mimeType,size,quotaBytesUsed,md5Checksum,modifiedTime,createdTime,parents,shared," +
             "capabilities(canTrash),thumbnailLink,webViewLink"
+        /** Pages of 1000 files between two saves of an unfinished list. */
+        const val SAVE_EVERY = 10
+        /** What Drive answers to a page token it no longer accepts. */
+        val EXPIRED = setOf(400, 404, 410)
         const val PARALLEL = 6
         const val MAX_TRIES = 6
         const val MAX_TRIES_OFFLINE = 3

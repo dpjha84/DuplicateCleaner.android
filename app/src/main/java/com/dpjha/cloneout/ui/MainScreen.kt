@@ -42,7 +42,7 @@ fun MainScreen(
     onCheckPhone: () -> Unit = {}
 ) {
     val snackbar = remember { SnackbarHostState() }
-    val imageLoader = rememberImageLoader(vm.cloud::imageHeaders)
+    val imageLoader = rememberImageLoader(vm.cloud::imageHeaders, vm.cloud::renewPicture)
     val inFlow = state.tab == Tab.HOME && state.phase != Phase.IDLE
 
     BackHandler(enabled = state.tab != Tab.HOME || state.phase == Phase.RESULTS || state.phase == Phase.TOOL || state.phase == Phase.CLOUD) {

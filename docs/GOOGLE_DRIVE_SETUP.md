@@ -43,7 +43,7 @@ Undo, on the files the user selects.
 drive.file is not enough: it only covers files created with or opened by Cloneout, so no existing duplicate would be visible.
 drive.metadata.readonly and drive.readonly can list files but can't move them to the trash, which is the point of the feature.
 Cloneout never deletes files permanently, never downloads file contents, and shares nothing. All requests go directly from the user's phone to
-the Drive API. There is no backend server, and Drive data is not stored beyond the account email and storage totals shown in the app.
+the Drive API. There is no backend server, and Drive data is stored only on the user's phone, in the app's private storage: the account email, storage totals and the file list, so later scans only fetch changes. Disconnecting deletes it.
 
 ### Demo video (about 90 seconds, English)
 1. Show the app's name and the homepage in a browser.

@@ -13,10 +13,12 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -41,6 +43,10 @@ class CloudController(
     /** Everything the open scan listed, by path. */
     private var files: Map<String, CloudFile> = emptyMap()
     private var phoneMatches: List<PhoneMatch> = emptyList()
+    /** List everything again instead of only what changed. */
+    private var fresh = false
+    /** New picture addresses by file path, for the ones that had stopped working. */
+    private val newPictures = ConcurrentHashMap<String, String>()
 
     fun cards(): List<CloudCard> = providers.map { CloudCard(it.info, prefs.account(it.info.id), prefs.reclaimable(it.info.id)) }
 
@@ -49,10 +55,11 @@ class CloudController(
 
     // ---- Connecting ----
 
-    /** Opens a provider: asks for access if needed, then scans. */
-    fun open(id: String) {
+    /** Opens a provider: asks for access if needed, then scans, building on the last scan unless [fresh]. */
+    fun open(id: String, fresh: Boolean = false) {
         val p = provider(id) ?: return
         stop()
+        this.fresh = fresh
         files = emptyMap()
         phoneMatches = emptyList()
         update { CloudState(cards = it.cards, open = p.info, phase = CloudPhase.CONNECTING) }
@@ -61,7 +68,8 @@ class CloudController(
         run(p) { step(p, p.connect(account?.email)) }
     }
 
-    fun retry() = open?.let { open(it.info.id) }
+    /** "Scan again" on results looks at everything; "Try again" after a problem goes on where it stopped. */
+    fun retry() = open?.let { open(it.info.id, fresh = state().phase == CloudPhase.READY) }
 
     /** The user answered the provider's own access page. */
     fun onAnswer(data: Intent?) {
@@ -93,8 +101,11 @@ class CloudController(
 
     /** Runs [block] for the open provider; what goes wrong is explained on its screen. */
     private fun run(p: CloudProvider, block: suspend () -> Unit) {
-        job?.cancel()
+        val before = job
+        before?.cancel()
         job = scope.launch {
+            // A cancelled scan still saves how far it got; this one goes on from there.
+            before?.join()
             try {
                 block()
             } catch (e: CancellationException) {
@@ -113,7 +124,14 @@ class CloudController(
         Telemetry.event("cloud_disconnect", "provider" to id)
         prefs.forget(id)
         update { it.copy(cards = cards()) }
+        val running = job?.takeIf { it.isActive && state().open?.id == id }
+        running?.cancel()
         scope.launch {
+            // Not before the scan has stopped: it would save its list again.
+            running?.let {
+                it.join()
+                update { s -> if (s.open?.id == id) s.copy(phase = CloudPhase.FAILED, problem = explain(p.info, CloudException.NeedsSignIn())) else s }
+            }
             val ok = try {
                 p.disconnect(email)
                 true
@@ -137,7 +155,7 @@ class CloudController(
     private suspend fun scan(p: CloudProvider) {
         val startedAt = System.currentTimeMillis()
         update { it.copy(phase = CloudPhase.SCANNING, listed = 0, problem = null) }
-        val all = p.listFiles { n -> update { it.copy(listed = n) } }
+        val all = p.listFiles(fresh) { n -> update { it.copy(listed = n) } }
         val (matches, large) = withContext(Dispatchers.Default) { CloudMatcher.duplicates(all) to CloudMatcher.large(all) }
         files = all.associateBy { it.file.path }
         val reclaimable = matches.sumOf { it.group.reclaimable }
@@ -297,7 +315,22 @@ class CloudController(
     /** Address of a cloud file's picture at about [px] pixels; null when it has none. */
     fun picture(file: MediaFile, px: Int): String? {
         val r = file.remote ?: return null
-        return r.thumbUrl?.let { provider(r.provider)?.sizedImage(it, px) }
+        val url = (newPictures[file.path] ?: r.thumbUrl)?.let { provider(r.provider)?.sizedImage(it, px) } ?: return null
+        // What follows # stays on the phone: it tells [renewPicture] which file this was.
+        return "$url#${r.provider}:$px:${r.id}"
+    }
+
+    /** For an address from [picture] that no longer works: a new one, or null. Waits for the provider. */
+    fun renewPicture(url: String): String? {
+        val (id, px, file) = url.substringAfterLast('#', "").split(':', limit = 3).takeIf { it.size == 3 } ?: return null
+        val p = provider(id) ?: return null
+        return try {
+            val link = runBlocking { p.freshPicture(file) } ?: return null
+            newPictures["cloud:$id:$file"] = link
+            p.sizedImage(link, px.toInt())
+        } catch (e: Exception) {
+            null // No picture then; the row still has its icon and name.
+        }
     }
 
     fun nameOf(file: MediaFile): String? = file.remote?.let { provider(it.provider)?.info?.name }

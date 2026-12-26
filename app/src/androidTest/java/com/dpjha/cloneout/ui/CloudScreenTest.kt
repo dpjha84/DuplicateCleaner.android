@@ -16,6 +16,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -243,6 +244,21 @@ class CloudScreenTest {
         clean()
         waitText("to Other Box's trash")
         assertEquals(setOf("2"), other.trashed)
+    }
+
+    @Test
+    fun openingAgainBuildsOnTheLastScan_scanAgainStartsOver() {
+        twoPlans()
+        open()
+        waitText("2 copies")
+        rule.runOnIdle { vm.leaveResults() }
+        open()
+        waitText("2 copies")
+        assertEquals(listOf(false, false), drive.scans)
+        rule.onNodeWithContentDescription("Scan again").performClick()
+        rule.waitUntil(10_000) { drive.scans.size == 3 }
+        waitText("2 copies")
+        assertTrue("the user asked for a new scan", drive.scans.last())
     }
 
     @Test

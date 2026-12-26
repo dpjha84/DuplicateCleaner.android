@@ -24,6 +24,8 @@ class FakeCloud(override val info: CloudInfo = CloudInfo("fake", "Test Drive", 3
     var offline = false
     var next: ConnectStep = ConnectStep.Connected
     var disconnected = false
+    /** For each scan, whether it was asked to start over. */
+    val scans = ArrayList<Boolean>()
 
     fun add(
         id: String, name: String, mb: Long, hash: String, folder: String = "My Drive", kind: FileKind = FileKind.DOCUMENT,
@@ -41,7 +43,11 @@ class FakeCloud(override val info: CloudInfo = CloudInfo("fake", "Test Drive", 3
     override suspend fun finishConnect(data: Intent?): ConnectStep = if (data == null) ConnectStep.Refused else ConnectStep.Connected
     override suspend fun disconnect(email: String) { disconnected = true }
     override suspend fun account(): CloudAccount { online(); return CloudAccount("someone@example.com", 12L shl 30, 15L shl 30, 0) }
-    override suspend fun listFiles(onProgress: (Int) -> Unit): List<CloudFile> { online(); return files.values.filter { it.id !in trashed } }
+    override suspend fun listFiles(fresh: Boolean, onProgress: (Int) -> Unit): List<CloudFile> {
+        online()
+        scans += fresh
+        return files.values.filter { it.id !in trashed }
+    }
     override suspend fun trash(ids: Collection<String>): CloudResult { online(); trashed += ids; return CloudResult(ids.toSet(), 0) }
     override suspend fun restore(ids: Collection<String>): CloudResult { trashed -= ids.toSet(); return CloudResult(ids.toSet(), 0) }
     override suspend fun liveHashes(ids: Collection<String>): Map<String, String?> {
@@ -51,6 +57,7 @@ class FakeCloud(override val info: CloudInfo = CloudInfo("fake", "Test Drive", 3
     override fun localHash(file: File) = md5(file.readBytes())
     override fun imageHeaders(url: String) = emptyMap<String, String>()
     override fun sizedImage(url: String, px: Int) = url
+    override suspend fun freshPicture(id: String): String? = null
 
     companion object {
         fun md5(b: ByteArray) = MessageDigest.getInstance("MD5").digest(b).joinToString("") { "%02x".format(it) }

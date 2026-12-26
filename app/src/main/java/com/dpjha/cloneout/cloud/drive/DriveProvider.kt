@@ -36,13 +36,19 @@ class DriveProvider(context: Context) : CloudProvider {
 
     private val auth = DriveAuth(context)
     private val api = DriveApi(OkHttpClient(), auth)
+    /** The last list, private to the app and never part of a backup. */
+    private val saved = File(context.noBackupFilesDir, "$ID.list")
 
     override suspend fun connect(email: String?) = auth.authorize(email)
     override suspend fun finishConnect(data: Intent?) = auth.finish(data)
-    override suspend fun disconnect(email: String) = auth.revoke(email)
+    override suspend fun disconnect(email: String) {
+        saved.delete()
+        auth.revoke(email)
+    }
 
     override suspend fun account(): CloudAccount = api.account().also { auth.email = it.email }
-    override suspend fun listFiles(onProgress: (Int) -> Unit): List<CloudFile> = api.listFiles(onProgress)
+    override suspend fun listFiles(fresh: Boolean, onProgress: (Int) -> Unit): List<CloudFile> =
+        api.listFiles(saved, auth.email.orEmpty(), fresh, onProgress)
     override suspend fun trash(ids: Collection<String>): CloudResult = api.setTrashed(ids, true)
     override suspend fun restore(ids: Collection<String>): CloudResult = api.setTrashed(ids, false)
     override suspend fun liveHashes(ids: Collection<String>) = api.liveHashes(ids)
@@ -70,6 +76,8 @@ class DriveProvider(context: Context) : CloudProvider {
 
     /** Drive's thumbnail addresses end in "=s220"; the number is the longest side. */
     override fun sizedImage(url: String, px: Int): String = url.replace(SIZE, "=s$px")
+
+    override suspend fun freshPicture(id: String): String? = api.thumbnail(id)
 
     companion object {
         const val ID = "gdrive"
