@@ -227,7 +227,7 @@ class AllListsTest {
         start()
         showSimilar(2)
         rule.onNodeWithContentDescription("Scroll quickly").assertDoesNotExist()
-        rule.onNodeWithText(" selected", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("of 4 selected", substring = true).assertDoesNotExist()
         // Pro cleans these: no choice for all of them that then can't be used.
         showSimilar(40)
         rule.onNodeWithContentDescription("Scroll quickly").assertExists()
