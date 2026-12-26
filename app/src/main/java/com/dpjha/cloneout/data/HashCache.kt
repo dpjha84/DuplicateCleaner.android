@@ -91,6 +91,11 @@ class HashCache(context: Context) :
         }
     }
 
+    /** Drops every photo whose path starts with [prefix]. */
+    fun removeAll(prefix: String) {
+        writableDatabase.delete("sig", "substr(path, 1, ?) = ?", arrayOf(prefix.length.toString(), prefix))
+    }
+
     /** Drops remembered photos that are no longer part of the library. */
     fun retainOnly(paths: Set<String>) {
         val db = writableDatabase

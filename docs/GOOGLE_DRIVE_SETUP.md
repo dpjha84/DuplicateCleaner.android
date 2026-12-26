@@ -43,22 +43,24 @@ Google decides.
 
 ### Scope justification (paste)
 Cloneout is a storage cleaner for Android. With the user's permission it finds files stored more than once in the user's own Google Drive
-and lets the user move the extra copies to Drive's trash. It needs to (1) list all files the user owns with size, md5Checksum, parents, shared
-status and thumbnailLink, because a duplicate can be in any folder and may have been added by any app, and (2) set trashed=true, or false for
+and lets the user move the extra copies to Drive's trash. In the same list it shows similar photos, screenshots and large files, so the user can
+clean those too. It needs to (1) list all files the user owns with size, md5Checksum, parents, shared status, imageMediaMetadata and
+thumbnailLink, because a duplicate can be in any folder and may have been added by any app, and (2) set trashed=true, or false for
 Undo, on the files the user selects.
 drive.file is not enough: it only covers files created with or opened by Cloneout, so no existing duplicate would be visible.
 drive.metadata.readonly and drive.readonly can list files but can't move them to the trash, which is the point of the feature.
-Cloneout never deletes files permanently, never downloads file contents, and shares nothing. All requests go directly from the user's phone to
+Cloneout never deletes files permanently, never downloads file contents (similar photos are compared on the phone by Drive's small thumbnails), and shares nothing. All requests go directly from the user's phone to
 the Drive API. There is no backend server, and Drive data is stored only on the user's phone, in the app's private storage: the account email, storage totals and the file list, so later scans only fetch changes. Disconnecting deletes it.
 
 ### Demo video (about 90 seconds, English)
 1. Show the app's name and the homepage in a browser.
 2. Open Cloneout → Google Drive → Connect. Show the whole Google consent screen, with the app name and the requested access readable.
-3. Results: extra copies in groups, one of each kept. Say: "Listing all files is needed to find copies in any folder."
+3. Results, Duplicates tab: groups of copies, one of each kept. Say: "Listing all files is needed to find copies in any folder."
 4. Clean up → confirm → open Drive's trash in a browser and show the file there → Undo in the app, and show it back.
-5. Large files, then Device (compares checksums on the device).
+5. Similar (say: "Compared on the phone, by Drive's small previews"), Screenshots, Large, then Device (compares checksums on the device).
 6. Settings → Cloud storage → Disconnect.
 Use a test account without private files.
+The video recorded before build 96 shows the older screens (no Similar and Screenshots tabs): record it again before submitting.
 
 ## 3. Going live
 1. Privacy policy live, Data safety re-checked (`docs/DATA_SAFETY.md`), listing text from `docs/store/LISTING.md` ("1.6.0").

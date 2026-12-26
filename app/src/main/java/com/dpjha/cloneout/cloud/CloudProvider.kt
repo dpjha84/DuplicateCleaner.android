@@ -39,6 +39,9 @@ data class CloudFile(
     val shared: Boolean = false,
     /** When it was put there (ms). */
     val created: Long = file.dateModified,
+    /** A photo's own size in pixels; 0 when the provider doesn't say. */
+    val width: Int = 0,
+    val height: Int = 0,
     /** In a folder that a computer keeps in step with the cloud: cleaning it can remove it from that computer too. */
     val synced: Boolean = false
 ) {
@@ -115,6 +118,12 @@ interface CloudProvider {
 
     /** The checksum of a file on the phone, computed the way this provider does ([CloudFile.hash]). */
     fun localHash(file: File): String
+
+    /**
+     * The small picture at [url] (see [sizedImage]), to compare photos without downloading them. Null when there is none.
+     * Throws [CloudException] when the provider can't be reached.
+     */
+    suspend fun smallPicture(url: String): ByteArray?
 
     /** Extra request headers for loading a picture at [url]; empty for addresses that aren't the provider's. */
     fun imageHeaders(url: String): Map<String, String>

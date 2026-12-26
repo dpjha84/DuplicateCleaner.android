@@ -17,16 +17,13 @@ class Prefs(context: Context) {
             ?.split(',')
             ?.mapNotNull { n -> FileKind.entries.firstOrNull { it.name == n } }
             ?.toSet()
+            ?.takeIf { it.isNotEmpty() }
             ?: FileKind.entries.toSet()
         set(v) = p.edit().putString(KEY_KINDS, v.joinToString(",") { it.name }).apply()
 
     var minSizeBytes: Long
         get() = p.getLong(KEY_MIN_SIZE, 1024L)
         set(v) = p.edit().putLong(KEY_MIN_SIZE, v).apply()
-
-    var scanSimilar: Boolean
-        get() = p.getBoolean(KEY_SIMILAR, true)
-        set(v) = p.edit().putBoolean(KEY_SIMILAR, v).apply()
 
     var similarLevel: Sensitivity
         get() = Sensitivity.entries.firstOrNull { it.name == p.getString(KEY_LEVEL, null) } ?: Sensitivity.BALANCED

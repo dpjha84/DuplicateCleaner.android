@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
@@ -363,8 +364,9 @@ fun Modifier.openMark(path: String, shape: Shape = MaterialTheme.shapes.medium):
 @Composable
 fun SectionTab(selected: Boolean, onClick: () -> Unit, icon: @Composable () -> Unit, text: String) {
     val label = @Composable { Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-    if (LocalRoom.current.width >= MEDIUM_WIDTH) LeadingIconTab(selected, onClick, icon = icon, text = label)
-    else Tab(selected, onClick, icon = icon, text = label)
+    val others = MaterialTheme.colorScheme.onSurfaceVariant
+    if (LocalRoom.current.width >= MEDIUM_WIDTH) LeadingIconTab(selected, onClick, icon = icon, text = label, unselectedContentColor = others)
+    else Tab(selected, onClick, icon = icon, text = label, unselectedContentColor = others)
 }
 
 /** How high a row of [SectionTab]s is. */
@@ -475,6 +477,26 @@ fun StatCard(value: String, label: String, icon: ImageVector, modifier: Modifier
 }
 
 /** Friendly full-screen message with an icon and an optional button. */
+/** An empty list, inside a list that goes on below. */
+@Composable
+fun NothingHere(title: String, text: String?) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        IconCircle(Icons.Rounded.AutoAwesome, size = 72.dp)
+        Spacer(Modifier.height(16.dp))
+        Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        if (text != null) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.widthIn(max = 480.dp)
+            )
+        }
+    }
+}
+
 @Composable
 fun EmptyState(
     icon: ImageVector,

@@ -28,6 +28,8 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.dpjha.cloneout.MainViewModel
+import com.dpjha.cloneout.Phase
+import com.dpjha.cloneout.type
 import com.dpjha.cloneout.ResultsTab
 import com.dpjha.cloneout.Tab
 import com.dpjha.cloneout.billing.Entitlements
@@ -144,7 +146,7 @@ class AllListsTest {
         }
         // All of a different size: nothing to compare. Over the 100 MB that Large files starts with.
         return (1..n).map {
-            MediaFile("$folder/pic$it.jpg", "pic$it.jpg", (200L shl 20) + it, FileKind.IMAGE, System.currentTimeMillis(), folder)
+            MediaFile("$folder/pic$it.jpg", "pic$it.jpg", (200L shl 20) + it, FileKind.IMAGE, if (tool == Tool.WHATSAPP) 1_600_000_000_000L else System.currentTimeMillis(), folder)
         }
     }
 
@@ -152,7 +154,9 @@ class AllListsTest {
         start()
         listed = files(tool, n)
         rule.runOnIdle { vm.openTool(tool) }
-        rule.waitUntil(20_000) { !vm.state.value.toolRunning }
+        // WhatsApp opens on its duplicates; the list is a tab of it.
+        rule.waitUntil(20_000) { vm.state.value.run { !toolRunning && phase != Phase.SCANNING } }
+        rule.runOnIdle { vm.showType(tool.type) }
         rule.waitForIdle()
         return listed
     }

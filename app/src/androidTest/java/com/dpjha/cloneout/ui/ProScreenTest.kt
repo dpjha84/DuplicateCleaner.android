@@ -26,6 +26,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.android.billingclient.api.BillingClient.BillingResponseCode
 import com.dpjha.cloneout.MainViewModel
+import com.dpjha.cloneout.type
+import com.dpjha.cloneout.Phase
 import com.dpjha.cloneout.ResultsTab
 import com.dpjha.cloneout.billing.StorePurchase
 import com.dpjha.cloneout.data.CleanMode
@@ -281,6 +283,8 @@ class ProScreenTest {
     private fun cleanFreeFromList(tool: Tool) {
         listFiles = listOf(group("one", 300).files[0], group("two", 250).files[0])
         rule.runOnIdle { vm.openTool(tool) }
+        rule.waitUntil(10_000) { vm.state.value.phase != Phase.SCANNING }
+        rule.runOnIdle { vm.showType(tool.type) }
         rule.waitUntil(10_000) { vm.state.value.run { !toolRunning && toolFiles.size == 2 } }
         rule.runOnIdle { listFiles.forEach { if (it.path !in vm.state.value.toolSelected) vm.toggleTool(it) } }
         rule.onNodeWithText("Clean up").performClick()

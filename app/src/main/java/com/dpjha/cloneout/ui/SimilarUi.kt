@@ -90,7 +90,7 @@ fun LazyGridScope.similarItems(
     onPreview: (String) -> Unit
 ) {
     if (state.similarRunning) {
-        line("similar-progress") { SimilarProgress(state.similarProgress) }
+        line("similar-progress") { SimilarProgress(state) }
     } else if (state.similarGroups.isNotEmpty()) {
         line("similar-hero") {
             HeroSummary(state, reclaim, "${formatCount(photoCount)} photos in ${countOf(state.similarGroups.size, "group")}", pro)
@@ -99,22 +99,7 @@ fun LazyGridScope.similarItems(
     line("similar-level") { LevelChips(state.similarLevel, vm::setSimilarLevel) }
     if (!state.similarRunning && state.similarGroups.isEmpty()) {
         line("similar-empty") {
-            Column(
-                Modifier.fillMaxWidth().padding(vertical = 40.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                IconCircle(Icons.Rounded.AutoAwesome, size = 72.dp)
-                Spacer(Modifier.height(16.dp))
-                Text("No similar photos", style = MaterialTheme.typography.titleMedium)
-                if (state.similarLevel != Sensitivity.LOOSE) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "Try a looser match",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+            NothingHere("No similar photos", if (state.similarLevel != Sensitivity.LOOSE) "Try a looser match" else null)
         }
     }
     // Free users can't clean these, so there is nothing to choose for all of them.
@@ -160,7 +145,8 @@ private fun UnlockBanner(hidden: Int, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SimilarProgress(progress: Float) {
+private fun SimilarProgress(state: UiState) {
+    val progress = state.similarProgress
     Card(
         Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
@@ -170,11 +156,16 @@ private fun SimilarProgress(progress: Float) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconCircle(Icons.Rounded.PhotoLibrary)
                 Spacer(Modifier.width(12.dp))
-                Text(
-                    "Finding similar photos",
-                    style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.weight(1f)
-                )
+                Column(Modifier.weight(1f)) {
+                    Text("Comparing ${countOf(state.similarPhotos, "photo")}", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        if (state.similarGroups.isEmpty()) "Newest first. You can use the other tabs meanwhile."
+                        else "${countOf(state.similarGroups.size, "group")} so far. You can use the other tabs meanwhile.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
                 Text("${(progress * 100).toInt()}%", style = MaterialTheme.typography.titleSmall)
             }
             LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(8.dp))

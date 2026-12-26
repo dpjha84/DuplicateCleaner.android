@@ -3,8 +3,12 @@ package com.dpjha.cloneout.cloud
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
 import com.dpjha.cloneout.allOrNone
+import com.dpjha.cloneout.data.FileKind
 import com.dpjha.cloneout.data.MediaFile
+import com.dpjha.cloneout.data.PhotoSignature
+import com.dpjha.cloneout.data.SimilarPhotoScanner
 import com.dpjha.cloneout.telemetry.Telemetry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -35,7 +39,11 @@ class CloudController(
     private val update: ((CloudState) -> CloudState) -> Unit,
     private val askUser: (PendingIntent) -> Unit,
     /** The user didn't give access: leave the screen and say so. */
-    private val onRefused: (CloudInfo) -> Unit
+    private val onRefused: (CloudInfo) -> Unit,
+    /** The account of this provider is given up: forget what was worked out about its photos. */
+    private val onForget: suspend (String) -> Unit = {},
+    /** The groups of similar photos on screen. */
+    private val similarGroups: () -> List<List<MediaFile>> = { emptyList() }
 ) {
     private val prefs = CloudPrefs(context)
     private var job: Job? = null
@@ -133,6 +141,7 @@ class CloudController(
                 it.join()
                 update { s -> if (s.open?.id == id) s.copy(phase = CloudPhase.FAILED, problem = explain(p.info, CloudException.NeedsSignIn())) else s }
             }
+            onForget(id)
             val ok = try {
                 p.disconnect(email)
                 true
@@ -166,10 +175,11 @@ class CloudController(
                 shownAt = System.currentTimeMillis()
             }
         }
-        val (projects, matches, large) = withContext(Dispatchers.Default) {
+        val (projects, matches, screenshots) = withContext(Dispatchers.Default) {
             val inProjects = CloudMatcher.projectFiles(all)
-            Triple(inProjects, CloudMatcher.duplicates(all, inProjects), CloudMatcher.large(all))
+            Triple(inProjects, CloudMatcher.duplicates(all, inProjects), CloudMatcher.screenshots(all, inProjects))
         }
+        val large = CloudMatcher.large(all)
         files = all.associateBy { it.file.path }
         val synced = all.filter { it.synced }.mapTo(HashSet()) { it.file.path }
         val groups = matches.map { it.group }
@@ -189,7 +199,8 @@ class CloudController(
                 shared = all.filter { f -> f.shared }.mapTo(HashSet()) { f -> f.file.path },
                 synced = synced,
                 projects = projects,
-                large = large
+                large = large,
+                screenshots = screenshots
             )
         }
     }
@@ -264,6 +275,11 @@ class CloudController(
 
     private fun Set<String>.flip(path: String) = if (path in this) this - path else this + path
 
+    /** Ticks [paths] in the open list, or unticks them when they all are. */
+    fun togglePicks(paths: Set<String>) = update { s ->
+        s.withListSelected(if (s.listSelected.containsAll(paths)) s.listSelected - paths else s.listSelected + paths)
+    }
+
     fun toggleAll() = update { s ->
         if (s.section == CloudSection.DUPLICATES) return@update s.copy(selected = allOrNone(s.selected, s.picks()))
         val paths = s.list.mapTo(HashSet()) { it.path }
@@ -289,7 +305,8 @@ class CloudController(
         val p = open ?: return emptyList()
         val s = state()
         when (s.section) {
-            CloudSection.LARGE -> return picked
+            CloudSection.LARGE, CloudSection.SCREENSHOTS -> return picked
+            CloudSection.SIMILAR -> return stillSimilar(p, picked)
             CloudSection.PHONE -> {
                 val byPath = phoneMatches.associateBy { it.file.path }
                 val live = p.liveHashes(picked.flatMapTo(HashSet()) { byPath[it.path]?.cloudIds.orEmpty() })
@@ -307,6 +324,17 @@ class CloudController(
                 return picked.filter { it.path in safe }
             }
         }
+    }
+
+    /** Photos picked because a similar one stays: only while one that stays is still there. */
+    private suspend fun stillSimilar(p: CloudProvider, picked: List<MediaFile>): List<MediaFile> {
+        val paths = picked.mapTo(HashSet()) { it.path }
+        val groups = similarGroups().filter { g -> g.any { it.path in paths } }
+        val stay = groups.associateWith { g -> g.filter { it.path !in paths }.mapNotNull { it.remote?.id } }
+        val live = p.liveHashes(stay.values.flatten().toSet()).keys
+        val safe = groups.filter { g -> stay.getValue(g).let { ids -> ids.isEmpty() || ids.any { it in live } } }
+            .flatMapTo(HashSet()) { g -> g.map { it.path } }
+        return picked.filter { it.path in safe }
     }
 
     /** Moves the files to the provider's trash; returns the paths that went. */
@@ -335,6 +363,46 @@ class CloudController(
         prefs.account(providerId)?.let { prefs.save(providerId, it.copy(trashed = (it.trashed + trashed).coerceAtLeast(0))) }
         if (open?.info?.id == providerId) prefs.setReclaimable(providerId, state().freeable)
         update { it.copy(cards = cards()) }
+    }
+
+    // ---- Similar photos ----
+
+    /**
+     * Photos to compare, newest first. Exact copies count once, as on the device. Left out: photos without a picture,
+     * and those a synced computer or a code project counts on.
+     */
+    fun photosToCompare(): List<MediaFile> {
+        val s = state()
+        val extra = s.groups.flatMapTo(HashSet()) { g -> g.files.drop(1).map { it.path } }
+        return files.values.filter { f ->
+            f.file.kind == FileKind.IMAGE && f.file.remote?.thumbUrl != null && f.file.size >= SimilarPhotoScanner.MIN_BYTES &&
+                f.file.path !in extra && !s.needed(f.file.path)
+        }.map { it.file }.sortedByDescending { it.dateModified }
+    }
+
+    /** What a photo looks like, from the provider's small picture. The photo itself is never downloaded. */
+    suspend fun signature(file: MediaFile): PhotoSignature? {
+        val r = file.remote ?: return null
+        val p = provider(r.provider) ?: return null
+        val url = newPictures[file.path] ?: r.thumbUrl ?: return null
+        val bytes = p.smallPicture(p.sizedImage(url, COMPARE_PX)) ?: try {
+            // Picture addresses stop working after some hours.
+            p.freshPicture(r.id)?.let { link ->
+                newPictures[file.path] = link
+                p.smallPicture(p.sizedImage(link, COMPARE_PX))
+            }
+        } catch (e: CloudException.Refused) {
+            null
+        } ?: return null
+        return withContext(Dispatchers.Default) {
+            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@withContext null
+            val f = files[file.path]
+            // The provider gives the size as the camera saved it; the small picture is upright.
+            val (w, h) = (f?.width ?: 0) to (f?.height ?: 0)
+            val turned = w > 0 && h > 0 && (w > h) != (bmp.width > bmp.height)
+            if (w <= 0 || h <= 0) SimilarPhotoScanner.signatureOf(bmp, 1, bmp.width, bmp.height)
+            else SimilarPhotoScanner.signatureOf(bmp, 1, if (turned) h else w, if (turned) w else h)
+        }
     }
 
     fun imageHeaders(url: String): Map<String, String> =
@@ -374,6 +442,8 @@ class CloudController(
     companion object {
         /** Copies are shown early from this many files on, and at most this often. */
         const val SHOW_FROM = 2_000
+        /** Longest side of the pictures photos are compared by: enough to judge sharpness, a few KB each. */
+        private const val COMPARE_PX = 320
         private const val SHOW_EVERY_MS = 3_000L
 
         fun explain(info: CloudInfo, e: Exception): String = when (e) {

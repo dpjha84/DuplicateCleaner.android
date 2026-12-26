@@ -20,21 +20,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Computer
-import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.RestoreFromTrash
-import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -43,8 +40,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -56,12 +51,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil.ImageLoader
+import com.dpjha.cloneout.CleanType
 import com.dpjha.cloneout.MainViewModel
 import com.dpjha.cloneout.UiState
 import com.dpjha.cloneout.cloud.CloudInfo
@@ -78,8 +73,8 @@ import com.dpjha.cloneout.formatCount
 import com.dpjha.cloneout.formatSize
 
 /**
- * A cloud storage provider: extra copies, large files, and phone files that are in the cloud too. The same
- * screen for every provider, built from the same parts as the phone's results.
+ * A cloud storage provider: the same clean types as the device, and phone files that are in the cloud too. The same
+ * screen for every provider, built from the same parts as the device's results.
  */
 @Composable
 fun CloudScreen(
@@ -96,16 +91,9 @@ fun CloudScreen(
     var previewPath by rememberSaveable { mutableStateOf<String?>(null) }
 
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = vm::leaveResults) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
-            Column(Modifier.weight(1f)) {
-                Text(info.name, style = MaterialTheme.typography.titleLarge)
-                cloud.account?.email?.takeIf { it.isNotEmpty() && cloud.phase == CloudPhase.READY }?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                }
-            }
+        StorageHeader(info.name, vm::leaveResults, cloud.account?.email?.takeIf { it.isNotEmpty() && cloud.phase == CloudPhase.READY }) {
             if (cloud.phase == CloudPhase.READY) {
-                IconButton(onClick = { vm.cloud.retry() }, enabled = !state.cloudCleaning) { Icon(Icons.Rounded.Refresh, "Scan again") }
+                IconButton(onClick = vm::rescanCloud, enabled = !state.cloudCleaning) { Icon(Icons.Rounded.Refresh, "Scan again") }
             }
         }
 
@@ -133,7 +121,9 @@ fun CloudScreen(
                 onAction = { vm.cloud.retry() }
             )
             CloudPhase.READY -> {
-                Sections(cloud, vm)
+                TypeTabs(state, CloudSection.entries.map { it.type }, state::cloudCount) { type ->
+                    vm.showCloud(CloudSection.entries.first { it.type == type })
+                }
                 when {
                     cloud.section == CloudSection.PHONE && cloud.phoneCheck == PhoneCheck.NOT_YET -> EmptyState(
                         icon = Icons.Rounded.PhoneAndroid,
@@ -145,8 +135,8 @@ fun CloudScreen(
                     )
                     cloud.section == CloudSection.PHONE && cloud.phoneCheck == PhoneCheck.RUNNING ->
                         Working("Comparing this device with ${info.name}…", null, cloud.phoneProgress, onCancel = null)
-                    cloud.section == CloudSection.DUPLICATES && cloud.groups.isEmpty() -> Nothing(
-                        "No extra copies", "Every file in your ${info.name} is there only once."
+                    cloud.section == CloudSection.SCREENSHOTS && cloud.screenshots.isEmpty() -> Nothing(
+                        "No screenshots", "There are no screenshots in your ${info.name}."
                     )
                     cloud.section == CloudSection.LARGE && cloud.large.isEmpty() -> Nothing(
                         "No large files", "Nothing over 50 MB in your ${info.name}."
@@ -158,9 +148,9 @@ fun CloudScreen(
                         Nothing("Nothing twice", "No file on this device is also in your ${info.name}.")
                     }
                     else -> {
-                        val summary = remember(cloud) { cloud.summary() }
+                        val summary = remember(cloud, state.similarGroups, state.similarSelected) { state.activeSummary() }
                         CloudResults(state, info, imageLoader, vm, pro, onUpgradeAccess, previewPath, Modifier.weight(1f)) { previewPath = it.path }
-                        BottomBar(state, summary) {
+                        BottomBar(state, summary, scanning = cloud.section == CloudSection.SIMILAR && state.similarRunning && state.isPro) {
                             when {
                                 !state.fits(summary.bytes) -> pro.openPaywall()
                                 state.cleanNeedsConfirm(summary) -> confirming = true
@@ -173,7 +163,9 @@ fun CloudScreen(
         }
     }
 
-    previewPath?.let { path ->
+    if (cloud.section == CloudSection.SIMILAR) previewPath?.let { path ->
+        SimilarPreview(state, path, imageLoader, vm, enabled = !state.cloudCleaning) { previewPath = it }
+    } else previewPath?.let { path ->
         val inGroup = cloud.section == CloudSection.DUPLICATES
         val files = if (inGroup) cloud.groups.firstOrNull { g -> g.files.any { it.path == path } }?.files.orEmpty() else cloud.list
         val idx = files.indexOfFirst { it.path == path }
@@ -204,7 +196,7 @@ fun CloudScreen(
 
     if (confirming) {
         CleanConfirmDialog(
-            state, cloud.summary(),
+            state, state.activeSummary(),
             onConfirm = { confirming = false; vm.cleanSelected() },
             onDismiss = { confirming = false }
         )
@@ -230,28 +222,13 @@ private fun ScanStrip(listed: Int) {
     }
 }
 
-@Composable
-private fun Sections(cloud: CloudState, vm: MainViewModel) {
-    val own = remember(cloud.groups, cloud.synced, cloud.projects) { cloud.splitGroups().first.size }
-    val tabs: List<Triple<CloudSection, String, ImageVector>> = listOf(
-        Triple(CloudSection.DUPLICATES, "Copies ${formatCount(own)}", Icons.Rounded.ContentCopy),
-        Triple(CloudSection.LARGE, "Large ${formatCount(cloud.large.size)}", Icons.Rounded.Storage),
-        Triple(
-            CloudSection.PHONE,
-            if (cloud.phoneCheck == PhoneCheck.DONE) "Device ${formatCount(cloud.phoneFiles.size)}" else "Device",
-            Icons.Rounded.PhoneAndroid
-        )
-    )
-    TabRow(selectedTabIndex = tabs.indexOfFirst { it.first == cloud.section }, containerColor = Color.Transparent) {
-        tabs.forEach { (section, label, icon) ->
-            SectionTab(
-                selected = section == cloud.section,
-                onClick = { vm.cloud.setSection(section) },
-                icon = { Icon(icon, null, Modifier.size(20.dp)) },
-                text = label
-            )
-        }
-    }
+/** How many a tab has; null while that isn't known. */
+private fun UiState.cloudCount(type: CleanType): Int? = when (type) {
+    CleanType.DUPLICATES -> cloud.splitGroups().first.size
+    CleanType.SCREENSHOTS -> cloud.screenshots.size
+    CleanType.LARGE -> cloud.large.size
+    CleanType.ON_DEVICE -> cloud.phoneFiles.size.takeIf { cloud.phoneCheck == PhoneCheck.DONE }
+    else -> countOf(type)
 }
 
 @Composable
@@ -269,22 +246,40 @@ private fun CloudResults(
     val cloud = state.cloud
     val (own, needed) = remember(cloud.groups, cloud.synced, cloud.projects) { cloud.splitGroups() }
     /** "Only selected" is on: what was selected at that moment. */
-    var only by remember(cloud.section, cloud.groups, cloud.large, cloud.phoneFiles) { mutableStateOf<Set<String>?>(null) }
-    val toggleOnly = { only = if (only != null) null else if (cloud.section == CloudSection.DUPLICATES) cloud.selected else cloud.listSelected }
+    var only by remember(cloud.section, cloud.groups, cloud.list, state.similarGroups) { mutableStateOf<Set<String>?>(null) }
+    val toggleOnly = { only = if (only != null) null else when (cloud.section) {
+        CloudSection.DUPLICATES -> cloud.selected
+        CloudSection.SIMILAR -> state.similarSelected
+        else -> cloud.listSelected
+    } }
+    val photos = remember(cloud.groups, cloud.canClean) { if (cloud.canClean) vm.cloud.photosToCompare().size else 0 }
     val total = remember(cloud.groups, cloud.selected) { (cloud.picks() + cloud.selected).size }
     // In groups the card with the open file.
-    val openKey = remember(open, cloud.groups, cloud.section) {
-        if (cloud.section != CloudSection.DUPLICATES) open
-        else cloud.groups.firstOrNull { g -> g.files.any { it.path == open } }?.files?.first()?.path
+    val openKey = remember(open, cloud.groups, cloud.section, state.similarGroups) {
+        when (cloud.section) {
+            CloudSection.DUPLICATES -> cloud.groups.firstOrNull { g -> g.files.any { it.path == open } }?.files?.first()?.path
+            CloudSection.SIMILAR -> state.similarGroups.firstOrNull { g -> g.photos.any { it.file.path == open } }?.bestPath
+            else -> open
+        }
     }
     key(cloud.section) {
-    AdaptiveList(modifier, spacing = if (cloud.section == CloudSection.DUPLICATES) 12.dp else 8.dp, open = openKey) {
-        line("hero") {
+    AdaptiveList(modifier, spacing = if (cloud.section.keepsOne) 12.dp else 8.dp, open = openKey) {
+        if (cloud.section == CloudSection.SIMILAR) {
+            similarItems(
+                state, vm, imageLoader, pro, state.similarGroups.sumOf { it.reclaimable }, state.similarGroups.sumOf { it.photos.size },
+                only = only, onOnly = if (state.similarGroups.size > LONG_LIST) toggleOnly else null
+            ) { path -> state.similarGroups.firstNotNullOfOrNull { g -> g.files.firstOrNull { it.path == path } }?.let(onPreview) }
+        } else if (cloud.section == CloudSection.DUPLICATES && cloud.groups.isEmpty()) {
+            line("hero") { NothingHere("No duplicates", "Every file in your ${info.name} is there only once.") }
+        } else line("hero") {
             val (bytes, text) = when (cloud.section) {
                 CloudSection.DUPLICATES -> cloud.freeable to if (own.isEmpty()) "in extra copies you can clean"
                 else (if (cloud.previewing) "found so far · " else "in extra copies · ") + "${formatCount(own.sumOf { it.files.size })} files in ${countOf(own.size, "group")}"
                 CloudSection.LARGE -> cloud.large.sumOf { it.size } to
                     "in ${countOf(cloud.large.size, "large file")}" + if (cloud.largeSelected.isEmpty()) " · nothing is selected yet" else ""
+                CloudSection.SCREENSHOTS -> cloud.screenshots.sumOf { it.size } to
+                    "in ${countOf(cloud.screenshots.size, "screenshot")}" + if (cloud.screenshotsSelected.isEmpty()) " · nothing is selected yet" else ""
+                CloudSection.SIMILAR -> 0L to ""
                 CloudSection.PHONE -> cloud.phoneFiles.sumOf { it.size } to
                     "on this device is also in ${info.name}. The copy there stays."
             }
@@ -312,7 +307,21 @@ private fun CloudResults(
                     items(needed, key = { it.files.first().path }) { CloudGroupCard(it, cloud, imageLoader, vm, onPreview) }
                 }
             }
-        } else {
+            if (cloud.canClean && only == null) moreToClean(
+                listOfNotNull(
+                    similarRow(photos) { vm.showCloud(CloudSection.SIMILAR) },
+                    listRow(CleanType.SCREENSHOTS, "Screenshots", cloud.screenshots) { vm.showCloud(CloudSection.SCREENSHOTS) },
+                    listRow(CleanType.LARGE, "Large files", cloud.large) { vm.showCloud(CloudSection.LARGE) }
+                )
+            )
+        } else if (cloud.section != CloudSection.SIMILAR) {
+            if (cloud.section == CloudSection.SCREENSHOTS) {
+                val now = System.currentTimeMillis()
+                val old = cloud.screenshots.filter { it.dateModified in 1 until now - 30 * 86_400_000L }
+                if (old.isNotEmpty()) line("quick-picks") {
+                    QuickPicks(listOf(Pick(olderThan(30), old) { vm.cloud.togglePicks(old.mapTo(HashSet()) { it.path }) }), cloud.screenshotsSelected)
+                }
+            }
             cloudList(cloud, imageLoader, vm, only, toggleOnly, onPreview)
         }
         if (cloud.section == CloudSection.PHONE && state.access == StorageAccess.MEDIA) {

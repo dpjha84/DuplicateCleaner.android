@@ -60,6 +60,7 @@ import com.dpjha.cloneout.BuildConfig
 import com.dpjha.cloneout.MainViewModel
 import com.dpjha.cloneout.UiState
 import com.dpjha.cloneout.data.CleanMode
+import com.dpjha.cloneout.data.FileKind
 import com.dpjha.cloneout.data.ThemeMode
 import com.dpjha.cloneout.formatSize
 
@@ -87,7 +88,20 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, pro: ProActions) {
             }
         }
 
-        Section("Scan sizes") {
+        Section("Duplicate scan") {
+            Text("File types", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FileKind.entries.forEach { kind ->
+                    val on = kind in state.scanKinds
+                    FilterChip(
+                        selected = on,
+                        onClick = { vm.toggleKind(kind) },
+                        label = { Text(kind.label) },
+                        leadingIcon = { Icon(if (on) Icons.Rounded.Check else kind.icon, null, Modifier.size(18.dp)) }
+                    )
+                }
+            }
+            Text("File size", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             val options = listOf(1024L to "Any", 100L * 1024 to "100 KB+", 1024L * 1024 to "1 MB+", 10L * 1024 * 1024 to "10 MB+")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 options.forEach { (bytes, label) ->

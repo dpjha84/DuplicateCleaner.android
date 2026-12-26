@@ -67,6 +67,11 @@ class DriveProvider(context: Context) : CloudProvider {
         return md.digest().joinToString("") { "%02x".format(it) }
     }
 
+    override suspend fun smallPicture(url: String): ByteArray? {
+        auth.token() // so that the headers have one that still works
+        return api.picture(url, imageHeaders(url))
+    }
+
     /** The access token only ever goes to Google's own picture servers. */
     override fun imageHeaders(url: String): Map<String, String> {
         val u = url.toHttpUrlOrNull() ?: return emptyMap()

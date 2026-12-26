@@ -13,7 +13,7 @@ class CloudMatcherTest {
         id: String, name: String = "a.pdf", folder: String = "My Drive", hash: String? = "h", size: Long = 100,
         shared: Boolean = false, created: Long = 1, synced: Boolean = false
     ) = CloudFile(
-        MediaFile("cloud:x:$id", name, size, FileKind.DOCUMENT, created, folder, RemoteFile("x", id, null, null)), hash, shared, created, synced
+        MediaFile("cloud:x:$id", name, size, FileKind.DOCUMENT, created, folder, RemoteFile("x", id, null, null)), hash, shared, created, synced = synced
     )
 
     private fun only(vararg files: CloudFile) = CloudMatcher.duplicates(files.toList()).single()
@@ -22,6 +22,28 @@ class CloudMatcherTest {
         assertEquals(2, only(f("1"), f("2"), f("3", hash = "other")).group.files.size)
         assertTrue(CloudMatcher.duplicates(listOf(f("1", hash = null), f("2", hash = null))).isEmpty())
         assertTrue(CloudMatcher.duplicates(listOf(f("1", size = 1), f("2", size = 2))).isEmpty())
+    }
+
+    @Test fun screenshotsByNameOrFolder_notThoseOfAProject() {
+        fun pic(id: String, name: String, folder: String = "My Drive", synced: Boolean = false, at: Long = 1) =
+            f(id, synced = synced).let { it.copy(file = it.file.copy(name = name, folder = folder, kind = FileKind.IMAGE, dateModified = at)) }
+        val found = CloudMatcher.screenshots(
+            listOf(
+                pic("1", "Screenshot_1.png"), pic("2", "a.png", "My Drive/Phone/Screenshots", at = 5), pic("3", "a.png"),
+                pic("4", "Screenshot_2.png", synced = true), pic("5", "Screenshot_3.png", "My Drive/App/docs"),
+                f("6", "Screenshot.pdf"), f("7", "App.sln", "My Drive/App"), pic("8", "a.png", "My Drive/My screenshots app")
+            )
+        )
+        assertEquals("newest first", listOf("cloud:x:2", "cloud:x:1"), found.map { it.path })
+    }
+
+    @Test fun unknownTypesAreShownButNotPicked() {
+        fun other(id: String) = f(id).let { it.copy(file = it.file.copy(name = "$id.dat", kind = FileKind.OTHER)) }
+        val m = only(other("1"), other("2"))
+        assertTrue(m.preselected.isEmpty())
+        assertEquals("nothing is promised", 0L, CloudState().withMatches(listOf(m)).freeable)
+        // One copy says what it is: then the others are the same.
+        assertEquals(1, only(other("1"), f("2")).preselected.size)
     }
 
     @Test fun oneCopyAlwaysStays() {

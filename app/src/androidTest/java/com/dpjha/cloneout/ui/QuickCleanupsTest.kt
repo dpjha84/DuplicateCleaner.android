@@ -95,16 +95,21 @@ class QuickCleanupsTest {
         mediaScan(shot)
     }
 
+    /** Waits for [text] on the page, also below the fold: a small phone shows little of it. */
+    private fun waitOnPage(text: String, part: Boolean = false, ms: Long = 5_000) = rule.waitUntil(ms) {
+        runCatching { rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText(text, substring = part)) }.isSuccess
+    }
+
     @Test
     fun homeShowsFreeSpaceAndQuickCleanups() {
         rule.waitUntilAtLeastOneExists(SCAN_BUTTON, 20_000)
         rule.onNodeWithText("Device storage").assertIsDisplayed()
         rule.onNodeWithText(" free", substring = true).assertIsDisplayed()
         rule.onNodeWithText("used", substring = true).assertIsDisplayed()
-        rule.onNodeWithText("Quick cleanups").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("WhatsApp").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Screenshots").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Large files").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Also clean").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("WhatsApp").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -112,25 +117,23 @@ class QuickCleanupsTest {
         rule.waitUntilAtLeastOneExists(SCAN_BUTTON, 20_000)
         rule.onNodeWithText("WhatsApp").performScrollTo().performClick()
 
-        // One of the two identical files is selected; the other copy and the unique photo are not.
-        rule.waitUntilAtLeastOneExists(hasText("1 of 3 selected"), 60_000)
-        rule.waitForIdle()
-        rule.onNodeWithText("Extra copies", substring = true).assertExists()
+        // The two identical files are a group like any other, with one of them picked.
+        rule.waitUntilAtLeastOneExists(hasText("1 file selected"), 60_000)
+        rule.onNodeWithText("Duplicates 1").assertExists()
 
-        // "Older than 3 months" adds the 2020 photo; tapping again takes it back out.
+        // Old & sent has the 2020 photo; nothing is picked until asked.
+        rule.onNodeWithText("Old & sent 1").performScrollTo().performClick()
+        waitOnPage("0 of 1 selected")
+        waitOnPage("Older than 3 months", part = true)
         rule.onNodeWithText("Older than 3 months", substring = true).performScrollTo().performClick()
-        rule.waitUntilAtLeastOneExists(hasText("2 of 3 selected"), 5_000)
+        waitOnPage("1 of 1 selected")
+        waitOnPage("Older than 3 months", part = true)
         rule.onNodeWithText("Older than 3 months", substring = true).performScrollTo().performClick()
-        rule.waitUntilAtLeastOneExists(hasText("1 of 3 selected"), 5_000)
+        waitOnPage("0 of 1 selected")
 
-        // "Extra copies" off: nothing selected.
-        rule.onNodeWithText("Extra copies", substring = true).performScrollTo().performClick()
-        rule.waitUntilAtLeastOneExists(hasText("0 of 3 selected"), 5_000)
-
-        // The extra copy is labelled in the list (it may sit below the fold).
-        val label = hasText("Extra copy", substring = true)
-        rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(label)
-        rule.onNode(label).assertIsDisplayed()
+        // Back on the duplicates the choice is as it was.
+        rule.onNodeWithText("Duplicates 1").performScrollTo().performClick()
+        rule.waitUntilAtLeastOneExists(hasText("1 file selected"), 5_000)
     }
 
     @Test
@@ -138,10 +141,11 @@ class QuickCleanupsTest {
         rule.waitUntilAtLeastOneExists(SCAN_BUTTON, 20_000)
         rule.onNodeWithText("Screenshots").performScrollTo().performClick()
 
-        rule.waitUntilAtLeastOneExists(hasText("Screenshot_E2E_1.png"), 30_000)
+        waitOnPage("Screenshot_E2E_1.png", ms = 30_000)
         // Nothing is selected until the user picks: screenshots are often the only copy.
-        rule.onNodeWithText("0 of", substring = true).assertIsDisplayed()
-        rule.onNodeWithText("Older than 30 days", substring = true).performClick()
+        waitOnPage("0 of", part = true)
+        waitOnPage("Older than 30 days", part = true)
+        rule.onNodeWithText("Older than 30 days", substring = true).performScrollTo().performClick()
         val picked = hasText(" of ", substring = true) and hasText("selected", substring = true) and !hasText("0 of", substring = true)
         rule.waitUntilAtLeastOneExists(picked, 5_000)
     }
