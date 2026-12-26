@@ -17,6 +17,9 @@ Answer for the build as it is (1.1.0 adds Firebase Analytics and Crashlytics). U
 | Purchase history | Processed by Google Play | No | App functionality | We only receive "Pro unlocked" |
 | Files and docs, photos, videos | **No** | **No** | n/a | Read and processed on the device only; never leave it |
 
+**Google Drive (1.6.0):** no change to the answers. The app reads the Drive file list and the account email on the phone, straight from Google,
+and sends them nowhere else, so neither "Files and docs" nor "Email address" is collected or shared. Re-read the form's definitions when submitting 1.6.0.
+
 Select "Data is processed ephemerally / stays on device" where the form offers it for files. Do not tick "Photos and videos" or "Files and docs" as collected, because nothing is sent off the device.
 
 ## Ads declaration

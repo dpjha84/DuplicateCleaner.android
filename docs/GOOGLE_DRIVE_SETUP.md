@@ -1,0 +1,57 @@
+# Google Drive: setup and verification
+
+The app asks for `https://www.googleapis.com/auth/drive`, a **restricted** scope. No client ID goes in the code: Google
+recognises the app by package name + signing certificate.
+
+## 1. Turn it on for testing (owner, about 15 minutes)
+In [Google Cloud Console](https://console.cloud.google.com), project = the one behind Firebase:
+1. APIs & Services → Library → **Google Drive API** → Enable.
+2. Google Auth Platform → Branding: app name `Cloneout`, support and contact email, logo `docs/store/icon-512.png`,
+   homepage `https://dpjha84.github.io/DuplicateCleaner.android/`, privacy policy `.../privacy.html`, authorised domain `dpjha84.github.io`.
+3. Audience: External, stay in **Testing**, add your own Google accounts as test users.
+4. Data access: add the scope `.../auth/drive`.
+5. Clients → Create → Android, package `com.dpjha.cloneout`, once per SHA-1:
+   - Play Console → Test and release → App integrity → **App signing key** certificate (installs from Play)
+   - the **Upload key** certificate on the same page (CI's `-release.apk`)
+   CI's debug APKs are signed with a different key every time, so Drive sign-in never works in them.
+6. GitHub → Settings → Secrets and variables → Actions → Variables: `DRIVE_ENABLED` = `true`. Without it, release builds have no Drive.
+7. Push, install the `-release.apk`, connect, and try a clean and an Undo with files you can spare.
+
+## 2. Verification (before going to everyone)
+Until it is approved, people see "Google hasn't verified this app", and at most 100 people can ever connect. So **don't put a build with
+`DRIVE_ENABLED=true` on the production track before approval**; internal testing is fine. Allow several weeks.
+1. Merge to `main` so the homepage and the new privacy policy are live. Verify the homepage in [Search Console](https://search.google.com/search-console)
+   (URL prefix, HTML file in `docs/`) with the same Google account.
+   If Google doesn't accept a github.io address as the authorised domain, a domain of your own is needed (about ₹800 a year).
+2. Record the video below, upload it to YouTube as Unlisted.
+3. Audience → Publish app, then Verification centre → submit with the texts below.
+
+The yearly security assessment is for apps that store or send restricted data through a server. Cloneout has none; say so if asked.
+Google decides.
+
+### Scope justification (paste)
+Cloneout is a storage cleaner for Android. With the user's permission it finds files stored more than once in the user's own Google Drive
+and lets the user move the extra copies to Drive's trash. It needs to (1) list all files the user owns with size, md5Checksum, parents, shared
+status and thumbnailLink, because a duplicate can be in any folder and may have been added by any app, and (2) set trashed=true, or false for
+Undo, on the files the user selects.
+drive.file is not enough: it only covers files created with or opened by Cloneout, so no existing duplicate would be visible.
+drive.metadata.readonly and drive.readonly can list files but can't move them to the trash, which is the point of the feature.
+Cloneout never deletes files permanently, never downloads file contents, and shares nothing. All requests go directly from the user's phone to
+the Drive API. There is no backend server, and Drive data is not stored beyond the account email and storage totals shown in the app.
+
+### Demo video (about 90 seconds, English)
+1. Show the app's name and the homepage in a browser.
+2. Open Cloneout → Google Drive → Connect. Show the whole Google consent screen, with the app name and the requested access readable.
+3. Results: extra copies in groups, one of each kept. Say: "Listing all files is needed to find copies in any folder."
+4. Clean up → confirm → open Drive's trash in a browser and show the file there → Undo in the app, and show it back.
+5. Large files, then On phone (compares checksums on the phone).
+6. Settings → Cloud storage → Disconnect.
+Use a test account without private files.
+
+## 3. Going live
+1. Privacy policy live, Data safety re-checked (`docs/DATA_SAFETY.md`), listing text from `docs/store/LISTING.md` ("1.6.0").
+2. `DRIVE_ENABLED=true` in the build you upload. Roll out to 20% first and watch `cloud_*` events and non-fatal errors.
+
+## Adding another provider
+Implement `cloud/CloudProvider.kt` and add it to `cloud/CloudProviders.kt`. Home, the welcome page, results, Settings and Undo pick it up; there is
+no other UI to write. `androidTest/.../FakeCloud.kt` shows the smallest possible one.

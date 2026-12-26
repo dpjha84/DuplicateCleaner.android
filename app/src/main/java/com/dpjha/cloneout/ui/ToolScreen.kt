@@ -212,17 +212,7 @@ fun ToolScreen(
                         }
                     } else {
                         item(key = "select-all") {
-                            val allOn = visible.all { it.path in state.toolSelected }
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    "${summary.count} of ${visible.size} selected",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                TextButton(onClick = vm::toggleSelectAllTool) {
-                                    Text(if (allOn) "Clear" else "Select all")
-                                }
-                            }
+                            SelectAllRow(summary.count, visible.size, onClick = vm::toggleSelectAllTool)
                         }
                         items(visible, key = { it.path }) { file ->
                             ToolRow(
@@ -388,42 +378,15 @@ private fun ToolRow(
     imageLoader: ImageLoader,
     onPreview: () -> Unit,
     onToggle: () -> Unit
-) {
-    val date = remember(file.dateModified) { DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(file.dateModified)) }
-    // "12 pages", "WhatsApp 2.24.1": shown under the name (lengths are on the thumbnail).
-    val details = rememberFileDetails(file)
-    val fact = if (file.kind == FileKind.DOCUMENT || file.kind == FileKind.APP) details?.summary else null
-    Card(
-        Modifier.fillMaxWidth().clickable(onClick = onPreview),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-    ) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            FileThumb(file, imageLoader)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(file.name, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(
-                    "${formatSize(file.size)} · $date" +
-                        (if (fact != null) " · $fact" else "") +
-                        (if (duplicate) " · Extra copy" else "") +
-                        (if (tool == Tool.WHATSAPP && isWaSent(file.path)) " · Sent by you" else ""),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (tool == Tool.LARGE) {
-                    Text(
-                        folderLabel(file.folder),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            Checkbox(checked = selected, onCheckedChange = { onToggle() })
-        }
-    }
-}
+) = FileSelectRow(
+    file = file,
+    facts = listOfNotNull(
+        "Extra copy".takeIf { duplicate },
+        "Sent by you".takeIf { tool == Tool.WHATSAPP && isWaSent(file.path) }
+    ).joinToString(" · ").ifEmpty { null },
+    showFolder = tool == Tool.LARGE,
+    selected = selected,
+    imageLoader = imageLoader,
+    onPreview = onPreview,
+    onToggle = onToggle
+)

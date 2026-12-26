@@ -93,6 +93,28 @@ Caption style: big white text on the brand indigo-violet gradient above the phon
 - Google Play धीरे जुड़े तब भी Pro ख़रीदना आसान
 - विज्ञापन लोड होने पर नतीजे अब अपनी जगह से नहीं हिलते
 
+## 1.6.0 (draft: don't send while the 26 Dec changes are in review)
+**Only in a build with Drive switched on** (docs/GOOGLE_DRIVE_SETUP.md). Without it, use just the first and last release note.
+
+Short description (80 max):
+Clean duplicate photos, WhatsApp junk & Google Drive copies. Get space back.
+
+Full description, new section after OLD SCREENSHOTS:
+GOOGLE DRIVE CLEANUP
+Drive full too? Connect it and Cloneout finds files saved more than once, in any folder, and keeps one of each. See your largest files, and what's on your phone although it's already in Drive. Cleaned files go to Drive's trash, where you can restore them for 30 days.
+
+SAFE BY DESIGN, replace the last line with:
+- No Cloneout account. Your files are never uploaded; Google Drive is optional
+
+Release notes (500 max):
+- New welcome screen: see how full your phone is and start your first scan in one tap
+- Google Drive cleanup: find extra copies and large files in your Drive
+- See which files on your phone are already in Drive, and free that space
+- Undo works in Drive too
+- Small wording and layout fixes
+
+Screenshot to add as number 3: Drive results. Caption: "Cleans Google Drive too"
+
 ### Hindi (hi-IN) listing
 Play Console → Grow users → Store presence → Store listings → Default listing → Manage translations → add Hindi.
 Have a native speaker read it once before publishing. The app itself is in English, and the text says so.

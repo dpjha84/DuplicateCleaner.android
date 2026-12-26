@@ -1,0 +1,100 @@
+package com.dpjha.cloneout.cloud
+
+import com.dpjha.cloneout.SelectionSummary
+import com.dpjha.cloneout.data.DuplicateGroup
+import com.dpjha.cloneout.data.MediaFile
+
+/** A provider on Home and in Settings. */
+data class CloudCard(
+    val info: CloudInfo,
+    /** Null until connected. */
+    val account: CloudAccount? = null,
+    /** Extra copies found by the last scan; null = not scanned yet. */
+    val reclaimable: Long? = null
+)
+
+enum class CloudPhase { CONNECTING, SCANNING, READY, FAILED }
+
+enum class CloudSection {
+    /** The same file more than once in the cloud. */
+    DUPLICATES,
+    LARGE,
+    /** Files on the phone that are in the cloud too. */
+    PHONE
+}
+
+enum class PhoneCheck { NOT_YET, RUNNING, DONE }
+
+/** Everything about cloud storage on screen. One provider is open at a time. */
+data class CloudState(
+    val cards: List<CloudCard> = emptyList(),
+    val open: CloudInfo? = null,
+    val phase: CloudPhase = CloudPhase.CONNECTING,
+    val listed: Int = 0,
+    /** Why it stopped (phase FAILED). */
+    val problem: String? = null,
+    val section: CloudSection = CloudSection.DUPLICATES,
+    val groups: List<DuplicateGroup> = emptyList(),
+    /** Why the kept copy stays, by the path of the file it is about. */
+    val reasons: Map<String, String> = emptyMap(),
+    /** What was picked at first, for "Keep one". */
+    val suggested: Set<String> = emptySet(),
+    val shared: Set<String> = emptySet(),
+    val large: List<MediaFile> = emptyList(),
+    /** Ticked files of Duplicates and Large files, by path. Each section only cleans what it shows. */
+    val selected: Set<String> = emptySet(),
+    val largeSelected: Set<String> = emptySet(),
+    val phoneCheck: PhoneCheck = PhoneCheck.NOT_YET,
+    /** 0..1 while the phone is being compared. */
+    val phoneProgress: Float = 0f,
+    val phoneFiles: List<MediaFile> = emptyList(),
+    val phoneSelected: Set<String> = emptySet()
+) {
+    val account: CloudAccount? get() = cards.firstOrNull { it.info.id == open?.id }?.account
+
+    /** The plain list of the open section; empty for Duplicates. */
+    val list: List<MediaFile>
+        get() = when (section) {
+            CloudSection.DUPLICATES -> emptyList()
+            CloudSection.LARGE -> large
+            CloudSection.PHONE -> phoneFiles
+        }
+    val listSelected: Set<String>
+        get() = when (section) {
+            CloudSection.DUPLICATES -> emptySet()
+            CloudSection.LARGE -> largeSelected
+            CloudSection.PHONE -> phoneSelected
+        }
+
+    fun withListSelected(paths: Set<String>): CloudState = when (section) {
+        CloudSection.DUPLICATES -> this
+        CloudSection.LARGE -> copy(largeSelected = paths)
+        CloudSection.PHONE -> copy(phoneSelected = paths)
+    }
+
+    /** What Clean up acts on in the open section. */
+    fun summary(): SelectionSummary {
+        if (section != CloudSection.DUPLICATES) {
+            val files = list.filter { it.path in listSelected }
+            return SelectionSummary(files, files.sumOf { it.size }, 0)
+        }
+        val files = groups.flatMap { g -> g.files.filter { it.path in selected } }
+        return SelectionSummary(files, files.sumOf { it.size }, emptied(selected))
+    }
+
+    /** Groups that would lose every copy. */
+    fun emptied(paths: Set<String>): Int = groups.count { g -> g.files.all { it.path in paths } }
+
+    /** The lists after [gone] were cleaned. */
+    fun without(gone: Set<String>): CloudState = copy(
+        groups = groups.map { g -> g.copy(files = g.files.filter { it.path !in gone }) }.filter { it.files.size > 1 },
+        selected = selected - gone,
+        large = large.filter { it.path !in gone },
+        largeSelected = largeSelected - gone,
+        phoneFiles = phoneFiles.filter { it.path !in gone },
+        phoneSelected = phoneSelected - gone
+    )
+
+    /** Closed again; only the cards stay. */
+    fun closed(): CloudState = CloudState(cards = cards)
+}

@@ -139,6 +139,25 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, pro: ProActions) {
             }
         }
 
+        val connected = state.cloud.cards.filter { it.account != null }
+        if (connected.isNotEmpty()) {
+            Section("Cloud storage") {
+                connected.forEach { c ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(c.info.name)
+                            Text(
+                                c.account?.email.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        TextButton(onClick = { vm.disconnectCloud(c.info.id) }) { Text("Disconnect") }
+                    }
+                }
+            }
+        }
+
         Section("Appearance") {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(ThemeMode.SYSTEM to "System", ThemeMode.LIGHT to "Light", ThemeMode.DARK to "Dark").forEach { (m, l) ->
@@ -200,7 +219,7 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, pro: ProActions) {
             // Seven quick taps switch the testing aid on or off (shows the Free plan; never grants Pro).
             var taps by remember { mutableStateOf(0) }
             Text(
-                "Version ${BuildConfig.VERSION_NAME} · No account needed · Files never leave your device" +
+                "Version ${BuildConfig.VERSION_NAME} · No account needed · Your files are never uploaded" +
                     if (state.testFree) " · TEST MODE: showing Free" else "",
                 style = MaterialTheme.typography.bodySmall,
                 color = if (state.testFree) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,

@@ -52,7 +52,17 @@ import androidx.compose.ui.unit.dp
 import coil.ImageLoader
 import coil.compose.AsyncImage
 import coil.decode.VideoFrameDecoder
+import coil.request.CachePolicy
 import coil.request.ImageRequest
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.style.TextOverflow
+import com.dpjha.cloneout.formatSize
+import okhttp3.OkHttpClient
+import java.text.DateFormat
+import java.util.Date
 import com.dpjha.cloneout.R
 import com.dpjha.cloneout.data.FileKind
 import com.dpjha.cloneout.data.MediaFile
@@ -106,12 +116,36 @@ fun folderLabel(folder: String): String = com.dpjha.cloneout.data.friendlyFolder
 
 // ---- Images ----
 
-/** One image loader for the whole app (with video frame support), shared via remember. */
+/** Address of a cloud file's picture at about the given size, or null. Set once around the whole app. */
+val LocalCloudPicture = staticCompositionLocalOf<(MediaFile, Int) -> String?> { { _, _ -> null } }
+
+/**
+ * What to load to show [file] at about [px] pixels: the file itself, or the provider's small picture for a
+ * cloud file. Null when there is nothing to show. Cloud pictures are kept in memory only.
+ */
 @Composable
-fun rememberImageLoader(): ImageLoader {
+fun pictureOf(file: MediaFile, px: Int): ImageRequest? {
+    val b = ImageRequest.Builder(LocalContext.current).size(px).crossfade(true)
+    if (file.remote == null) return b.data(File(file.path)).build()
+    val url = LocalCloudPicture.current(file, px) ?: return null
+    return b.data(url).diskCachePolicy(CachePolicy.DISABLED).build()
+}
+
+/**
+ * One image loader for the whole app (with video frame support), shared via remember. [headers] adds what a
+ * cloud provider needs to hand out its pictures.
+ */
+@Composable
+fun rememberImageLoader(headers: (String) -> Map<String, String> = { emptyMap() }): ImageLoader {
     val context = LocalContext.current
     return remember {
         ImageLoader.Builder(context)
+            .okHttpClient {
+                OkHttpClient.Builder().addInterceptor { chain ->
+                    val r = chain.request()
+                    chain.proceed(r.newBuilder().apply { headers(r.url.toString()).forEach { (k, v) -> header(k, v) } }.build())
+                }.build()
+            }
             .components { add(VideoFrameDecoder.Factory()) }
             .crossfade(true)
             .build()
@@ -124,6 +158,7 @@ fun rememberImageLoader(): ImageLoader {
  */
 @Composable
 fun rememberFileDetails(file: MediaFile, size: Dp = 48.dp): FileDetails? {
+    if (file.remote != null) return null
     if (file.kind != FileKind.VIDEO && file.kind != FileKind.AUDIO &&
         file.kind != FileKind.DOCUMENT && file.kind != FileKind.APP
     ) return null
@@ -156,12 +191,13 @@ fun FileThumb(
         contentAlignment = Alignment.Center
     ) {
         val picture = details?.picture
+        val px = with(LocalDensity.current) { size.roundToPx() }
+        // Cloud providers have a picture of documents too.
+        val shown = if (file.kind == FileKind.IMAGE || file.kind == FileKind.VIDEO || file.remote != null) pictureOf(file, px) else null
         when {
-            file.kind == FileKind.IMAGE || file.kind == FileKind.VIDEO -> {
-                val context = LocalContext.current
-                val px = with(LocalDensity.current) { size.roundToPx() }
+            shown != null -> {
                 AsyncImage(
-                    model = ImageRequest.Builder(context).data(File(file.path)).size(px).crossfade(true).build(),
+                    model = shown,
                     imageLoader = imageLoader,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
@@ -227,7 +263,76 @@ fun PlayBadge(size: Dp, modifier: Modifier = Modifier) {
     }
 }
 
+// ---- Rows of the plain lists (large files, WhatsApp, screenshots, cloud) ----
+
+/** "3 of 20 selected", and one tap for all of them. */
+@Composable
+fun SelectAllRow(selected: Int, total: Int, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("$selected of $total selected", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+        TextButton(onClick = onClick) { Text(if (total > 0 && selected == total) "Clear" else "Select all") }
+    }
+}
+
+/** A file in a plain list: tap to preview, checkbox = clean this. [facts] follow its size and date. */
+@Composable
+fun FileSelectRow(
+    file: MediaFile,
+    facts: String?,
+    showFolder: Boolean,
+    selected: Boolean,
+    imageLoader: ImageLoader,
+    onPreview: () -> Unit,
+    onToggle: () -> Unit
+) {
+    val date = remember(file.dateModified) { DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(file.dateModified)) }
+    // "12 pages", "WhatsApp 2.24.1": shown under the name (lengths are on the thumbnail).
+    val details = rememberFileDetails(file)
+    val fact = if (file.kind == FileKind.DOCUMENT || file.kind == FileKind.APP) details?.summary else null
+    Card(
+        Modifier.fillMaxWidth().clickable(onClick = onPreview),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+    ) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            FileThumb(file, imageLoader)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(file.name, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    listOfNotNull(formatSize(file.size), date, fact, facts).joinToString(" · "),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (showFolder) {
+                    Text(
+                        folderLabel(file.folder),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Checkbox(checked = selected, onCheckedChange = { onToggle() })
+        }
+    }
+}
+
 // ---- Small building blocks ----
+
+/** How full a storage is, on the brand gradient (Home, the welcome page). */
+@Composable
+fun StorageBar(fraction: Float, height: Dp = 8.dp) {
+    LinearProgressIndicator(
+        progress = { fraction },
+        modifier = Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(height / 2)),
+        color = Color.White,
+        trackColor = Color.White.copy(alpha = 0.25f)
+    )
+}
 
 /** Round tinted icon, used for card headers and empty states. */
 @Composable

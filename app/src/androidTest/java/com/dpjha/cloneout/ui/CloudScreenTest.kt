@@ -1,0 +1,258 @@
+package com.dpjha.cloneout.ui
+
+import android.app.Application
+import android.content.Context
+import android.media.MediaScannerConnection
+import android.os.Environment
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.dpjha.cloneout.MainViewModel
+import com.dpjha.cloneout.cloud.CloudInfo
+import com.dpjha.cloneout.cloud.ConnectStep
+import com.dpjha.cloneout.data.AndroidMediaIndex
+import com.dpjha.cloneout.data.CleanMode
+import com.dpjha.cloneout.data.StorageAccess
+import com.dpjha.cloneout.ui.theme.AppTheme
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.random.Random
+
+/** Cloud storage from the Home card to Undo, with a stand-in provider. Above all: a last copy never goes unasked. */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+class CloudScreenTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val app: Application = ApplicationProvider.getApplicationContext()
+    private val instr = InstrumentationRegistry.getInstrumentation()
+    private val root = Environment.getExternalStorageDirectory()
+    private val dir = File(root, "Download/CloneoutCloud")
+    private val drive = FakeCloud()
+    private val other = FakeCloud(CloudInfo("fake2", "Other Box", 60, "https://example.com"))
+    private lateinit var vm: MainViewModel
+
+    private fun reset() {
+        listOf("entitlements", "pro_cache", "cloud").forEach {
+            app.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().commit()
+        }
+        File(root, ".cloneout_state").delete()
+    }
+
+    @Before
+    fun setUp() {
+        instr.uiAutomation.executeShellCommand("appops set --uid ${app.packageName} MANAGE_EXTERNAL_STORAGE allow").close()
+        val end = System.currentTimeMillis() + 5_000
+        while (!Environment.isExternalStorageManager() && System.currentTimeMillis() < end) Thread.sleep(50)
+        // No permission prompt over the screen after the first clean.
+        app.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putBoolean("notif_asked", true).commit()
+        reset()
+        rule.runOnUiThread {
+            vm = MainViewModel(app, FakeStore(), AndroidMediaIndex(app), listOf(drive, other))
+            vm.setAccess(StorageAccess.FULL)
+            vm.setCleanMode(CleanMode.TRASH)
+        }
+        val pro = ProActions(
+            openPaywall = { vm.openPaywall() }, closePaywall = { vm.closePaywall() }, buy = {}, watchAd = {},
+            cleanFree = { vm.cleanFreePortion() }, restore = {}
+        )
+        rule.setContent {
+            val state by vm.state.collectAsState()
+            AppTheme(state.themeMode, state.dynamicColor) {
+                Box(Modifier.fillMaxSize()) {
+                    Surface(color = MaterialTheme.colorScheme.background) {
+                        MainScreen(state, vm, onScan = {}, pro = pro, onCheckPhone = { vm.checkPhoneAgainstCloud() })
+                    }
+                }
+            }
+        }
+    }
+
+    @After
+    fun tearDown() {
+        dir.deleteRecursively()
+        File(root, "Cloneout Trash/Download/CloneoutCloud").deleteRecursively()
+        reset()
+    }
+
+    private fun waitText(text: String, ms: Long = 10_000) = rule.waitUntilAtLeastOneExists(hasText(text, substring = true), ms)
+
+    private fun open(name: String = "Test Drive") = rule.onNodeWithText(name).performScrollTo().performClick()
+
+    private fun clean() {
+        rule.onNodeWithText("Clean up").performClick()
+        rule.onNodeWithText("Move to Trash").performClick()
+    }
+
+    private fun twoPlans() {
+        drive.add("orig", "plan.pdf", 10, "h1", "My Drive/Work")
+        drive.add("copy", "Copy of plan.pdf", 10, "h1")
+    }
+
+    @Test
+    fun extraCopyGoes_originalStays_undoBringsItBack() {
+        twoPlans()
+        open()
+        waitText("2 copies")
+        rule.onNodeWithText("Keeps the original name").assertExists()
+        val before = vm.state.value.freeRemaining
+        clean()
+        waitText("to Test Drive's trash")
+        assertEquals(setOf("copy"), drive.trashed)
+        assertEquals("counts against the free cleanup", 10L shl 20, before - vm.state.value.freeRemaining)
+        rule.onNodeWithText("Undo").performClick()
+        waitText("Restored 1 file")
+        assertTrue(drive.trashed.isEmpty())
+        rule.onNodeWithText("2 copies", substring = true).assertExists()
+    }
+
+    @Test
+    fun copyIsNotCleanedWhenTheOneThatStaysIsGone() {
+        twoPlans()
+        open()
+        waitText("2 copies")
+        drive.goneElsewhere += "orig"
+        clean()
+        waitText("Nothing was cleaned")
+        assertTrue("the last copy is still there", drive.trashed.isEmpty())
+    }
+
+    @Test
+    fun offlineCheckCleansNothing_andScanCanBeRetried() {
+        twoPlans()
+        drive.offline = true
+        open()
+        waitText("You seem to be offline")
+        drive.offline = false
+        rule.onNodeWithText("Try again").performClick()
+        waitText("2 copies")
+        drive.offline = true
+        clean()
+        waitText("Nothing was cleaned")
+        assertTrue(drive.trashed.isEmpty())
+    }
+
+    @Test
+    fun overTheAllowance_theProScreenOffersWhatFitsFree() {
+        drive.add("a1", "a.zip", 400, "a"); drive.add("a2", "a.zip", 400, "a")
+        drive.add("b1", "b.zip", 300, "b"); drive.add("b2", "b.zip", 300, "b")
+        open()
+        waitText("2 copies")
+        rule.onNodeWithText("Clean up").performClick()
+        waitText("Unlimited cleanup, phone and cloud")
+        assertTrue("nothing yet", drive.trashed.isEmpty())
+        rule.onNodeWithText("Clean 400.0 MB free", substring = true).performScrollTo().performClick()
+        waitText("to Test Drive's trash")
+        assertEquals(setOf("a2"), drive.trashed)
+        assertEquals(100L shl 20, vm.state.value.freeRemaining)
+    }
+
+    @Test
+    fun largeFilesStartUnselectedAndWarn() {
+        drive.add("big", "film.mp4", 120, "x")
+        open()
+        // No copies: the large files are shown straight away.
+        waitText("film.mp4")
+        rule.onNodeWithText("0 of 1 selected").assertExists()
+        rule.onNodeWithText("Select all").performClick()
+        rule.onNodeWithText("Clean up").performClick()
+        waitText("there may be no other copy")
+        rule.onNodeWithText("Cancel").performClick()
+        assertTrue(drive.trashed.isEmpty())
+    }
+
+    private fun phoneFile(name: String): ByteArray {
+        val bytes = Random(name.hashCode()).nextBytes(200_000)
+        val f = File(dir, name).apply { parentFile!!.mkdirs(); writeBytes(bytes) }
+        val done = CountDownLatch(1)
+        MediaScannerConnection.scanFile(app, arrayOf(f.path), null) { _, _ -> done.countDown() }
+        done.await(20, TimeUnit.SECONDS)
+        return bytes
+    }
+
+    private fun comparePhone(): File {
+        val bytes = phoneFile("both.bin")
+        phoneFile("only_here.bin") // same size, other content
+        drive.add("c", "both.bin", 0, FakeCloud.md5(bytes), bytes = bytes.size.toLong())
+        open()
+        waitText("No extra copies")
+        rule.onNodeWithText("On phone").performClick()
+        rule.onNodeWithText("Check this phone").performClick()
+        waitText("both.bin", 30_000)
+        rule.onNodeWithText("only_here.bin").assertDoesNotExist()
+        rule.onNodeWithText("Select all").performClick()
+        return File(dir, "both.bin")
+    }
+
+    @Test
+    fun phoneFileThatIsInTheCloudTooCanGo_theCloudCopyStays() {
+        val file = comparePhone()
+        clean()
+        waitText("to Trash")
+        assertFalse(file.exists())
+        assertTrue(drive.trashed.isEmpty())
+        rule.onNodeWithText("Undo").performClick()
+        waitText("Restored 1 file")
+        assertTrue(file.exists())
+    }
+
+    @Test
+    fun phoneFileStaysWhenItsCloudCopyIsGone() {
+        val file = comparePhone()
+        drive.goneElsewhere += "c"
+        clean()
+        waitText("Nothing was cleaned")
+        assertTrue(file.exists())
+    }
+
+    @Test
+    fun sayingNoLeadsBackHome_anotherProviderWorksTheSame() {
+        drive.next = ConnectStep.Refused
+        open()
+        waitText("needs your OK")
+        rule.onNodeWithText("Cloud storage").performScrollTo().assertIsDisplayed()
+        other.add("1", "x.zip", 5, "x"); other.add("2", "x.zip", 5, "x")
+        open("Other Box")
+        waitText("2 copies")
+        clean()
+        waitText("to Other Box's trash")
+        assertEquals(setOf("2"), other.trashed)
+    }
+
+    @Test
+    fun disconnectingInSettingsForgetsTheAccount() {
+        open()
+        waitText("No extra copies")
+        rule.runOnIdle { vm.leaveResults() }
+        rule.onNodeWithText("Settings").performClick()
+        rule.onNodeWithText("someone@example.com").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Disconnect").performScrollTo().performClick()
+        waitText("Disconnected from Test Drive")
+        assertTrue(drive.disconnected)
+        rule.onNodeWithText("someone@example.com").assertDoesNotExist()
+    }
+}

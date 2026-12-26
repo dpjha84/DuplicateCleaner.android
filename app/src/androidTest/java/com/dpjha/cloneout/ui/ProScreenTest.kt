@@ -257,7 +257,7 @@ class ProScreenTest {
         showResults(300, 250)
         rule.onNodeWithText("Clean up").performClick()
         rule.onNode(inDialog(" free · 1 file")).performClick()
-        rule.onNodeWithText("Delete 1 files?").assertIsDisplayed()
+        rule.onNodeWithText("Delete 1 file?").assertIsDisplayed()
         rule.onNodeWithText("Cancel").performClick()
         rule.waitForIdle()
         assertEquals("nothing deleted", 4, onDisk())
@@ -293,7 +293,7 @@ class ProScreenTest {
     fun freeChoiceFromAList_asksFirst() {
         connectStore()
         cleanFreeFromList(Tool.SCREENSHOTS)
-        rule.onNodeWithText("Move 1 files to Trash?").assertIsDisplayed()
+        rule.onNodeWithText("Move 1 file to Trash?").assertIsDisplayed()
         rule.onNode(inDialog("These are not duplicates")).assertIsDisplayed()
         assertEquals("nothing moved yet", 4, onDisk())
         rule.onNodeWithText("Move to Trash").performClick()
@@ -309,7 +309,7 @@ class ProScreenTest {
         rule.runOnIdle { vm.setAccess(StorageAccess.MEDIA) }
         for (tool in listOf(Tool.LARGE, Tool.WHATSAPP)) {
             cleanFreeFromList(tool)
-            rule.onNodeWithText("Move 1 files to Trash?").assertIsDisplayed()
+            rule.onNodeWithText("Move 1 file to Trash?").assertIsDisplayed()
             rule.onNodeWithText("Cancel").performClick()
             rule.waitForIdle()
         }

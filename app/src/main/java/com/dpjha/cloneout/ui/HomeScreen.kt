@@ -19,11 +19,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Screenshot
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -101,12 +99,7 @@ fun HomeScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit, onUpg
                 }
                 state.storage?.let { st ->
                     Spacer(Modifier.height(14.dp))
-                    LinearProgressIndicator(
-                        progress = { st.usedFraction },
-                        modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
-                        color = Color.White,
-                        trackColor = Color.White.copy(alpha = 0.25f)
-                    )
+                    StorageBar(st.usedFraction)
                     Spacer(Modifier.height(6.dp))
                     Text(
                         (if (st.isLow) "Almost full · " else "") + "${formatSize(st.used)} of ${formatSize(st.total)} used",
@@ -142,6 +135,29 @@ fun HomeScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit, onUpg
         }
 
         if (state.access == StorageAccess.MEDIA) LimitedAccessBanner(onUpgradeAccess)
+
+        // Cloud storage: one card per provider, connected or not.
+        if (state.cloud.cards.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionTitle("Cloud storage")
+                state.cloud.cards.forEach { c ->
+                    val account = c.account
+                    val total = account?.total
+                    ToolCard(
+                        Icons.Rounded.Cloud, c.info.name,
+                        when {
+                            account == null -> "Find extra copies and large files"
+                            total != null -> "${formatSize(account.used)} of ${formatSize(total)} used"
+                            else -> "${formatSize(account.used)} used"
+                        },
+                        // Like the other cards: what a clean can free, once a scan has counted it.
+                        size = c.reclaimable.takeIf { account != null },
+                        action = "Connect".takeIf { account == null },
+                        onClick = { vm.openCloud(c.info.id) }
+                    )
+                }
+            }
+        }
 
         // Quick cleanups, each with what it can free.
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -304,6 +320,8 @@ private fun ToolCard(
     subtitle: String,
     size: Long? = null,
     counting: Boolean = false,
+    /** A word instead of a size, e.g. "Connect". */
+    action: String? = null,
     onClick: () -> Unit
 ) {
     Card(
@@ -322,6 +340,10 @@ private fun ToolCard(
                 )
             }
             when {
+                action != null -> {
+                    Spacer(Modifier.width(8.dp))
+                    Text(action, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                }
                 size != null && size > 0 -> {
                     Spacer(Modifier.width(8.dp))
                     Text(formatSize(size), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)

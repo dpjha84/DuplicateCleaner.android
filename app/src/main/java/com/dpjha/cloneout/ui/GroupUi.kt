@@ -39,17 +39,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.ImageLoader
 import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import com.dpjha.cloneout.data.FileKind
 import com.dpjha.cloneout.data.formatDuration
 import com.dpjha.cloneout.data.MediaFile
-import java.io.File
 
 /*
  * The one layout for a group of files to choose from, used by both Exact copies and Similar photos:
@@ -153,7 +150,6 @@ fun MediaTile(
     val shape = RoundedCornerShape(16.dp)
     val tile = 140.dp
     val px = with(LocalDensity.current) { tile.roundToPx() }
-    val context = LocalContext.current
 
     Box(
         Modifier
@@ -162,11 +158,14 @@ fun MediaTile(
             .background(scheme.surfaceVariant)
             .clickable(onClick = onOpen)
     ) {
+        // Locked tiles decode a ~10 px thumbnail and stretch it: a blur on every Android version,
+        // and the real picture never reaches the screen.
+        val picture = pictureOf(file, if (locked) 10 else px)
+        if (picture == null) {
+            Icon(file.kind.icon, null, Modifier.align(Alignment.Center).size(40.dp), tint = file.kind.tint)
+        }
         AsyncImage(
-            // Locked tiles decode a ~10 px thumbnail and stretch it: a blur on every Android version,
-            // and the real picture never reaches the screen.
-            model = ImageRequest.Builder(context).data(File(file.path))
-                .size(if (locked) 10 else px).crossfade(true).build(),
+            model = picture,
             imageLoader = imageLoader,
             contentDescription = if (locked) null else file.name,
             contentScale = ContentScale.Crop,

@@ -96,6 +96,8 @@ class AccessAutoReturnTest {
 
     @Test
     fun afterAllFilesAccessTheAppReturnsAndTheScanStarts() {
+        // Not about the welcome page.
+        instr.targetContext.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).edit().putBoolean("welcome_seen", true).commit()
         scenario = ActivityScenario.launch(MainActivity::class.java)
         rule.waitUntilAtLeastOneExists(SCAN_BUTTON, 20_000)
 

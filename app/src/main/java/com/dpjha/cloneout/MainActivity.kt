@@ -61,6 +61,9 @@ class MainActivity : ComponentActivity() {
     /** What to open once access is granted: null = the duplicate scan. */
     private var pendingTool: Tool? = null
 
+    /** What to do once access is granted is comparing the phone with the open cloud account, not a scan. */
+    private var pendingPhoneCheck = false
+
     /** Consent flow state: retried on resume if an attempt ended without an answer (e.g. offline). */
     private var consentReady = false
     private var consentRunning = false
@@ -83,6 +86,11 @@ class MainActivity : ComponentActivity() {
     private var showAccessDialog by mutableStateOf(false)
 
     private fun runPending() {
+        if (pendingPhoneCheck) {
+            pendingPhoneCheck = false
+            viewModel.checkPhoneAgainstCloud()
+            return
+        }
         val t = pendingTool
         pendingTool = null
         if (t == null) viewModel.startScan() else viewModel.openTool(t)
@@ -95,7 +103,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /** "scan" or the list the user asked for: goes on the access events. */
-    private fun pendingName() = pendingTool?.name?.lowercase() ?: "scan"
+    private fun pendingName() = if (pendingPhoneCheck) "cloud_phone" else pendingTool?.name?.lowercase() ?: "scan"
 
     /** Whether Android offered to explain just before the prompt was shown (tells a no from a blocked prompt). */
     private var rationaleBefore = false
@@ -172,6 +180,7 @@ class MainActivity : ComponentActivity() {
         outState.putBoolean("settingsForMedia", settingsForMedia)
         outState.putBoolean("rationaleBefore", rationaleBefore)
         outState.putString("pendingTool", pendingTool?.name)
+        outState.putBoolean("pendingPhoneCheck", pendingPhoneCheck)
     }
 
     private fun restoreAsked(saved: Bundle?) {
@@ -182,6 +191,7 @@ class MainActivity : ComponentActivity() {
         settingsForMedia = saved.getBoolean("settingsForMedia")
         rationaleBefore = saved.getBoolean("rationaleBefore")
         pendingTool = Tool.entries.firstOrNull { it.name == saved.getString("pendingTool") }
+        pendingPhoneCheck = saved.getBoolean("pendingPhoneCheck")
     }
 
     /**
@@ -249,7 +259,7 @@ class MainActivity : ComponentActivity() {
         gatherConsent()
         setContent {
             val state by viewModel.state.collectAsState()
-            AppTheme(state.themeMode, state.dynamicColor) {
+            AppTheme(state.themeMode, state.dynamicColor, onGradient = state.welcome) {
               Box(Modifier.fillMaxSize()) {
                 Surface(color = MaterialTheme.colorScheme.background) {
                     val filesLauncher = rememberLauncherForActivityResult(
@@ -259,6 +269,9 @@ class MainActivity : ComponentActivity() {
                     val systemCleanLauncher = rememberLauncherForActivityResult(
                         ActivityResultContracts.StartIntentSenderForResult()
                     ) { result -> viewModel.onSystemCleanResult(result.resultCode == Activity.RESULT_OK) }
+                    val cloudLauncher = rememberLauncherForActivityResult(
+                        ActivityResultContracts.StartIntentSenderForResult()
+                    ) { result -> viewModel.cloud.onAnswer(result.data.takeIf { result.resultCode == Activity.RESULT_OK }) }
                     val notifLauncher = rememberLauncherForActivityResult(
                         ActivityResultContracts.RequestPermission()
                     ) { granted -> Telemetry.event("notif_permission_result", "granted" to granted) }
@@ -271,6 +284,12 @@ class MainActivity : ComponentActivity() {
                                 } catch (ex: Exception) {
                                     viewModel.onSystemCleanResult(false)
                                 }
+                                is UiEvent.CloudConsent -> try {
+                                    cloudLauncher.launch(IntentSenderRequest.Builder(e.sender).build())
+                                } catch (ex: Exception) {
+                                    Telemetry.error("cloud_consent", ex)
+                                    viewModel.cloud.onAnswer(null)
+                                }
                                 UiEvent.AskNotifications -> if (Build.VERSION.SDK_INT >= 33) {
                                     notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                                 }
@@ -279,23 +298,33 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
+                    // Uses what they allowed, or asks: explained first if they said no before.
+                    val withFiles: () -> Unit = {
+                        val access = refreshAccess()
+                        Telemetry.event("scan_tap", "for" to pendingName(), "access" to access.name.lowercase())
+                        when {
+                            access != StorageAccess.NONE -> runPending()
+                            StorageAccessCheck.mediaModeSupported && Prefs(this@MainActivity).storageDenied -> {
+                                Telemetry.event("access_explainer_view")
+                                showAccessDialog = true
+                            }
+                            // First time: straight to Android's own prompt, then the scan.
+                            else -> askForFiles(filesLauncher)
+                        }
+                    }
+
                     MainScreen(
                         state = state,
                         vm = viewModel,
                         onScan = { tool ->
                             pendingTool = tool
-                            val access = refreshAccess()
-                            Telemetry.event("scan_tap", "for" to pendingName(), "access" to access.name.lowercase())
-                            when {
-                                access != StorageAccess.NONE -> runPending()
-                                // They said no before: explain, and offer both kinds of access.
-                                StorageAccessCheck.mediaModeSupported && Prefs(this@MainActivity).storageDenied -> {
-                                    Telemetry.event("access_explainer_view")
-                                    showAccessDialog = true
-                                }
-                                // First time: straight to Android's own prompt, then the scan.
-                                else -> askForFiles(filesLauncher)
-                            }
+                            pendingPhoneCheck = false
+                            withFiles()
+                        },
+                        onCheckPhone = {
+                            pendingTool = null
+                            pendingPhoneCheck = true
+                            withFiles()
                         },
                         pro = ProActions(
                             openPaywall = viewModel::openPaywall,
@@ -311,6 +340,7 @@ class MainActivity : ComponentActivity() {
                             // list, the same thing runs again, now over everything.
                             val s = viewModel.state.value
                             pendingTool = s.tool
+                            pendingPhoneCheck = s.phase == Phase.CLOUD
                             openAllFilesSettings(runAfter = s.phase != Phase.IDLE)
                         }
                     )
@@ -331,6 +361,7 @@ class MainActivity : ComponentActivity() {
                                 Telemetry.event("access_choice", "choice" to "dismiss")
                                 showAccessDialog = false
                                 pendingTool = null
+                                pendingPhoneCheck = false
                             }
                         )
                     }

@@ -12,6 +12,7 @@ import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onFirst
@@ -124,13 +125,15 @@ class FirstScanTest {
 
     @Test
     fun firstTapAsksAndroid_noIsNotADeadEnd_allowStartsTheScan() {
-        rule.waitUntilAtLeastOneExists(SCAN_BUTTON, 20_000)
-        rule.onNode(SCAN_BUTTON).performClick()
+        // The welcome page: this phone's real storage, and one button to the scan.
+        rule.waitUntilAtLeastOneExists(hasText("Scan my phone"), 20_000)
+        rule.onNodeWithText("GB used", substring = true).assertExists()
+        rule.onNodeWithText("Scan my phone").assertIsDisplayed().performClick()
         // No dialog of ours in between: Android's prompt is the first thing they see.
         pressPrompt("permission_deny_button")
         rule.waitUntilAtLeastOneExists(hasText("needs your photos and videos", substring = true), 10_000)
 
-        // Second try explains, and offers the same prompt again.
+        // Second try, now from Home (the welcome page is shown once), explains and offers the same prompt again.
         rule.onNode(SCAN_BUTTON).performClick()
         rule.onNodeWithText("All files").assertExists()
         rule.onNodeWithText("Photos & videos").performClick()
@@ -146,6 +149,8 @@ class FirstScanTest {
     /** After two noes Android stops asking. Its settings page is the way back in, and the scan carries on from there. */
     @Test
     fun blockedPrompt_allowedInSettings_startsTheScan() {
+        rule.waitUntilAtLeastOneExists(hasText("Skip"), 20_000)
+        rule.onNodeWithText("Skip").performClick()
         rule.waitUntilAtLeastOneExists(SCAN_BUTTON, 20_000)
         rule.onNode(SCAN_BUTTON).performClick()
         pressPrompt("permission_deny_button")

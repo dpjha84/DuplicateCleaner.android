@@ -21,7 +21,7 @@ android {
         targetSdk = 36
         // Play Store needs a higher versionCode for every upload; CI uses the run number.
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-        versionName = "1.5.0"
+        versionName = "1.6.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // AdMob IDs. Release builds read real IDs from the environment (GitHub secrets);
@@ -56,13 +56,18 @@ android {
     }
 
     buildTypes {
+        // Google Drive cleanup. Release builds include it only with DRIVE_ENABLED=true (a repository variable), so a
+        // store build can't offer it before Google's sign-in is set up and verified (docs/GOOGLE_DRIVE_SETUP.md).
+        val drive = System.getenv("DRIVE_ENABLED")?.trim()?.lowercase()
         debug {
+            buildConfigField("boolean", "DRIVE_ENABLED", "${drive != "false"}")
             // Debug builds always use Google's test ads.
             manifestPlaceholders["admobAppId"] = "ca-app-pub-3940256099942544~3347511713"
             buildConfigField("String", "ADMOB_BANNER_ID", "\"ca-app-pub-3940256099942544/6300978111\"")
             buildConfigField("String", "ADMOB_REWARDED_ID", "\"ca-app-pub-3940256099942544/5224354917\"")
         }
         release {
+            buildConfigField("boolean", "DRIVE_ENABLED", "${drive == "true"}")
             signingConfig = signingConfigs.findByName("release")
             // Code shrinking (R8) is off until a release build has been checked on a device;
             // it is the usual cause of crashes that only happen in release builds.
@@ -112,6 +117,9 @@ dependencies {
     implementation("com.android.billingclient:billing:8.0.0")
     implementation("com.google.android.gms:play-services-ads:23.3.0")
     implementation("com.google.android.ump:user-messaging-platform:3.0.0")
+    // Google account access for Drive, and the requests to it (OkHttp is what Coil already uses).
+    implementation("com.google.android.gms:play-services-auth:21.4.0")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     // Weekly "new duplicates" check in the background.
     implementation("androidx.work:work-runtime-ktx:2.9.1")
     // Google Play in-app rating card.
@@ -122,6 +130,12 @@ dependencies {
     implementation("com.google.firebase:firebase-analytics")
     implementation("com.google.firebase:firebase-crashlytics")
     debugImplementation("androidx.compose.ui:ui-tooling")
+
+    // Plain JVM tests (app/src/test): ./gradlew testDebugUnitTest
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")
 
     // On-device UI tests (run in CI on an emulator by .github/workflows/ui-test.yml).
     androidTestImplementation(composeBom)

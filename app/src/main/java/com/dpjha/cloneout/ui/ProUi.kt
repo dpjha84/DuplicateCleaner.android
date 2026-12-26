@@ -147,7 +147,7 @@ fun PaywallDialog(state: UiState, selected: SelectionSummary?, actions: ProActio
                     }
                     Spacer(Modifier.height(4.dp))
                     Perk("Clean similar photos")
-                    Perk("Unlimited cleanup")
+                    Perk(if (state.cloud.cards.isEmpty()) "Unlimited cleanup" else "Unlimited cleanup, phone and cloud")
                     Perk("No ads")
                     Perk("One payment, no subscription")
                     Perk("Works on any phone with your Google account")

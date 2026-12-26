@@ -82,6 +82,7 @@ import com.dpjha.cloneout.data.DuplicateGroup
 import com.dpjha.cloneout.data.FileKind
 import com.dpjha.cloneout.data.MediaFile
 import com.dpjha.cloneout.data.StorageAccess
+import com.dpjha.cloneout.countOf
 import com.dpjha.cloneout.folderStats
 import com.dpjha.cloneout.formatSize
 
@@ -170,7 +171,7 @@ fun ResultsScreen(
                 }
             } else {
                 item(key = "hero") {
-                    HeroSummary(state, totalReclaim, "can be reclaimed · $totalFiles files in ${state.groups.size} groups", pro)
+                    HeroSummary(state, totalReclaim, "can be reclaimed · $totalFiles files in ${countOf(state.groups.size, "group")}", pro)
                 }
                 if (kindCounts.size > 1) {
                     item(key = "filters") {
@@ -308,7 +309,7 @@ fun ResultsScreen(
                         Column(Modifier.weight(1f)) {
                             Text(folderLabel(f.folder), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
-                                "${f.files} files · ${formatSize(f.bytes)}",
+                                "${countOf(f.files, "file")} · ${formatSize(f.bytes)}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -548,7 +549,7 @@ internal fun BottomBar(
                     )
                     if (summary.count > 0) {
                         Text(
-                            breakdown ?: "${summary.count} files selected",
+                            breakdown ?: "${countOf(summary.count, "file")} selected",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -556,14 +557,14 @@ internal fun BottomBar(
                 }
                 Button(
                     onClick = onClean,
-                    enabled = summary.count > 0,
+                    enabled = summary.count > 0 && !state.cloudCleaning,
                     modifier = Modifier.height(48.dp)
                 ) {
                     // Over the free allowance it is still "Clean up": the Pro screen offers what fits free.
                     val locked = state.similarLocked
                     Icon(if (locked) Icons.Rounded.Lock else Icons.Rounded.DeleteSweep, null, Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(if (locked) "Unlock" else "Clean up")
+                    Text(if (locked) "Unlock" else if (state.cloudCleaning) "Cleaning…" else "Clean up")
                 }
             }
         }

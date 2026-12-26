@@ -105,6 +105,8 @@ private val AppTypography = Typography(
 fun AppTheme(
     themeMode: ThemeMode,
     dynamicColor: Boolean,
+    /** The brand gradient reaches behind the system bars (welcome page): white icons there. */
+    onGradient: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val dark = when (themeMode) {
@@ -126,8 +128,8 @@ fun AppTheme(
         SideEffect {
             val window = (view.context as? Activity)?.window ?: return@SideEffect
             val controller = WindowCompat.getInsetsController(window, view)
-            controller.isAppearanceLightStatusBars = !dark
-            controller.isAppearanceLightNavigationBars = !dark
+            controller.isAppearanceLightStatusBars = !dark && !onGradient
+            controller.isAppearanceLightNavigationBars = !dark && !onGradient
         }
     }
 

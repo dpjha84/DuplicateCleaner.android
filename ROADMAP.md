@@ -12,7 +12,8 @@ Ordered by expected value for a freemium cleaner. Build one, measure, then pick 
 5. **Foreground-service scanning.** Long scans survive leaving the app.
 6. **Optimise ads for an in-app event** (`scan_complete`) once it fires ~30 times a week.
 7. **Hindi UI** (the store listing has a Hindi draft in `docs/store/LISTING.md`).
-8. **Cloud duplicates (Drive and similar).** Large effort; needs sign-in and API access. Later bet.
+8. ~~Cloud duplicates (Google Drive)~~ **Built (1.6.0)**, live once Google has verified it (`docs/GOOGLE_DRIVE_SETUP.md`). Next providers
+   (OneDrive, Dropbox) plug into `cloud/CloudProvider.kt`. Google Photos can't be done: its API only shows an app its own uploads.
 
 Done earlier: Firebase analytics and crash reports, EEA consent (UMP SDK).
 

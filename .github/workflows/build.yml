@@ -37,6 +37,8 @@ jobs:
       ADMOB_REWARDED_ID: ${{ secrets.ADMOB_REWARDED_ID }}
       # Public privacy-policy URL shown in Settings (set as a repository variable or secret).
       PRIVACY_URL: ${{ vars.PRIVACY_URL || secrets.PRIVACY_URL }}
+      # Google Drive cleanup in release builds: only when this repository variable is "true".
+      DRIVE_ENABLED: ${{ vars.DRIVE_ENABLED }}
     steps:
       - uses: actions/checkout@v5
 

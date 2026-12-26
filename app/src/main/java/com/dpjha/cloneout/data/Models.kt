@@ -8,8 +8,13 @@ data class MediaFile(
     val size: Long,
     val kind: FileKind,
     val dateModified: Long,
-    val folder: String
+    val folder: String,
+    /** Set for a file in cloud storage; [path] is then only a unique key, not a place on the phone. */
+    val remote: RemoteFile? = null
 )
+
+/** Where a cloud file lives: the provider and its ID there, a small picture, and its page on the web. */
+data class RemoteFile(val provider: String, val id: String, val thumbUrl: String?, val webUrl: String?)
 
 data class DuplicateGroup(
     val size: Long,

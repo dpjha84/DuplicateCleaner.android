@@ -3,6 +3,7 @@ package com.dpjha.cloneout
 import android.app.Activity
 import androidx.activity.ComponentActivity
 import android.app.Application
+import android.content.Intent
 import android.content.IntentSender
 import android.media.MediaScannerConnection
 import android.os.Build
@@ -16,6 +17,11 @@ import com.dpjha.cloneout.billing.BillingManager
 import com.dpjha.cloneout.billing.Entitlements
 import com.dpjha.cloneout.billing.PlayStoreClient
 import com.dpjha.cloneout.billing.StoreClient
+import com.dpjha.cloneout.cloud.CloudController
+import com.dpjha.cloneout.cloud.CloudProvider
+import com.dpjha.cloneout.cloud.CloudProviders
+import com.dpjha.cloneout.cloud.CloudSection
+import com.dpjha.cloneout.cloud.CloudState
 import com.dpjha.cloneout.data.CleanMode
 import com.dpjha.cloneout.data.DuplicateGroup
 import com.dpjha.cloneout.data.DuplicateScanner
@@ -37,6 +43,7 @@ import com.dpjha.cloneout.data.SimilarPhotoScanner
 import com.dpjha.cloneout.data.SmartChoice
 import com.dpjha.cloneout.data.SmartKeeper
 import com.dpjha.cloneout.data.StorageAccess
+import com.dpjha.cloneout.data.StorageAccessCheck
 import com.dpjha.cloneout.data.StorageInfo
 import com.dpjha.cloneout.data.isWaSent
 import com.dpjha.cloneout.widget.StorageWidget
@@ -64,8 +71,11 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** TOOL = the Large files / WhatsApp media screen (its own list, not duplicate groups). */
-enum class Phase { IDLE, SCANNING, RESULTS, TOOL }
+/**
+ * TOOL = the Large files / WhatsApp media screen (its own list, not duplicate groups).
+ * CLOUD = a cloud storage provider (see [CloudState]).
+ */
+enum class Phase { IDLE, SCANNING, RESULTS, TOOL, CLOUD }
 
 /** Free users see this many similar-photo groups in full; the rest are blurred teasers. Tune freely. */
 const val FREE_SIMILAR_GROUPS = 3
@@ -84,6 +94,8 @@ sealed class UiEvent {
     class SystemClean(val sender: IntentSender) : UiEvent()
     /** Android 13+: show the notification permission dialog. */
     object AskNotifications : UiEvent()
+    /** A cloud provider's own "allow access" page. */
+    class CloudConsent(val sender: IntentSender) : UiEvent()
     /** Show the Google Play rating card. */
     object RequestReview : UiEvent()
 }
@@ -162,6 +174,14 @@ data class UiState(
     val toolDupes: Set<String> = emptySet(),
     /** WhatsApp: looking for duplicate copies after listing. */
     val toolHashing: Boolean = false,
+
+    // Cloud storage
+    val cloud: CloudState = CloudState(),
+    /** Files are being moved to a provider's trash (it takes a moment, unlike on the phone). */
+    val cloudCleaning: Boolean = false,
+
+    /** First start: the welcome page is in front. */
+    val welcome: Boolean = false,
 
     // Home
     val storage: StorageInfo? = null,
@@ -261,7 +281,9 @@ data class UiState(
             (f.size <= budget).also { if (it) budget -= f.size }
         }
         val paths = files.mapTo(HashSet()) { it.path }
-        val fully = if (tool != null) 0 else scopedGroups.count { g -> g.files.all { it.path in paths } }
+        val fully = if (phase == Phase.CLOUD) {
+            if (cloud.section == CloudSection.DUPLICATES) cloud.emptied(paths) else 0
+        } else if (tool != null) 0 else scopedGroups.count { g -> g.files.all { it.path in paths } }
         return SelectionSummary(files, files.sumOf { it.size }, fully)
     }
 
@@ -298,6 +320,7 @@ data class UiState(
      * both tabs in one go (fewer taps); free users clean the open tab (similar photos are Pro).
      */
     fun activeSummary(): SelectionSummary = when {
+        phase == Phase.CLOUD -> cloud.summary()
         tool != null -> toolSummary()
         isPro -> combinedSummary()
         resultsTab == ResultsTab.SIMILAR -> similarSummary()
@@ -324,6 +347,7 @@ data class UiState(
      */
     fun cleanNeedsConfirm(summary: SelectionSummary): Boolean = when {
         summary.fullyRemovedGroups > 0 -> true
+        cleansCloud -> cloud.section != CloudSection.DUPLICATES || !isPro
         access == StorageAccess.MEDIA -> false
         cleanMode == CleanMode.DELETE -> true
         else -> !isPro
@@ -335,7 +359,12 @@ data class UiState(
      * ask, as their own Clean up does: those files are often the only copy.
      */
     fun freeCleanNeedsConfirm(summary: SelectionSummary): Boolean =
-        tool != null || summary.fullyRemovedGroups > 0 || (access != StorageAccess.MEDIA && cleanMode == CleanMode.DELETE)
+        tool != null || summary.fullyRemovedGroups > 0 ||
+            (phase == Phase.CLOUD && cloud.section != CloudSection.DUPLICATES) ||
+            (!cleansCloud && access != StorageAccess.MEDIA && cleanMode == CleanMode.DELETE)
+
+    /** Clean up moves files to a cloud provider's trash, not the phone's. */
+    val cleansCloud: Boolean get() = phase == Phase.CLOUD && cloud.section != CloudSection.PHONE
 
     /** Cleaning similar photos is a Pro feature (finding and previewing them stays free). */
     val similarLocked: Boolean get() = tool == null && resultsTab == ResultsTab.SIMILAR && !isPro
@@ -384,7 +413,8 @@ fun folderStats(groups: List<DuplicateGroup>): List<FolderStat> =
 class MainViewModel internal constructor(
     private val app: Application,
     store: StoreClient,
-    private val mediaIndex: MediaIndex = AndroidMediaIndex(app)
+    private val mediaIndex: MediaIndex = AndroidMediaIndex(app),
+    cloudProviders: List<CloudProvider> = CloudProviders.all(app)
 ) : AndroidViewModel(app) {
 
     constructor(app: Application) : this(app, PlayStoreClient(app))
@@ -442,6 +472,25 @@ class MainViewModel internal constructor(
     )
     private var pendingSystemClean: PendingSystemClean? = null
 
+    val cloud = CloudController(
+        app, cloudProviders, viewModelScope,
+        state = { _state.value.cloud },
+        update = { change -> _state.update { it.copy(cloud = change(it.cloud)) } },
+        askUser = { screen -> _events.tryEmit(UiEvent.CloudConsent(screen.intentSender)) },
+        onRefused = { info ->
+            leaveResults()
+            toast("Cloneout needs your OK to look for copies in ${info.name}")
+        }
+    )
+
+    private val newInstall: Boolean by lazy {
+        try {
+            app.packageManager.getPackageInfo(app.packageName, 0).let { it.firstInstallTime == it.lastUpdateTime }
+        } catch (e: Exception) {
+            false
+        }
+    }
+
     private var scanJob: Job? = null
     private var similarJob: Job? = null
     private var regroupJob: Job? = null
@@ -462,6 +511,10 @@ class MainViewModel internal constructor(
     init {
         Telemetry.setUserProperty("weekly_check", if (prefs.weeklyCheck) "on" else "off")
         Telemetry.setUserProperty("cleans", cleansBucket(prefs.cleanCount))
+        // Someone new, who hasn't given access yet. Updaters and everyone who has seen it go straight to Home.
+        val welcome = !prefs.welcomeSeen && newInstall && StorageAccessCheck.current(app) == StorageAccess.NONE
+        _state.update { it.copy(welcome = welcome, cloud = CloudState(cards = cloud.cards())) }
+        if (welcome) Telemetry.screen("welcome")
         refreshTrash()
         billing.connect()
 
@@ -533,6 +586,7 @@ class MainViewModel internal constructor(
     /** Back from the results screen to Home. */
     fun leaveResults() {
         scanJob?.cancel()
+        cloud.stop()
         resetSimilar()
         _state.update {
             it.copy(
@@ -540,7 +594,7 @@ class MainViewModel internal constructor(
                 smart = emptyMap(), reviewed = emptySet(), reviewOnly = false, typeFilter = null,
                 tool = null, toolRunning = false, toolFiles = emptyList(), toolSelected = emptySet(),
                 toolKind = null, waCategory = null, toolDupes = emptySet(), toolHashing = false, showPaywall = false,
-                confirmFreeClean = false, freeCleanLeftovers = false
+                confirmFreeClean = false, freeCleanLeftovers = false, cloud = it.cloud.closed()
             )
         }
         // Something may have been cleaned: count again.
@@ -597,6 +651,51 @@ class MainViewModel internal constructor(
     }
 
     private fun plan(): String = if (_state.value.isPro) "pro" else "free"
+
+    // ---- Welcome and cloud storage ----
+
+    /** The welcome page is done, whichever way they went on. */
+    fun leaveWelcome(choice: String) {
+        if (!_state.value.welcome) return
+        prefs.welcomeSeen = true
+        Telemetry.event("welcome_choice", "choice" to choice)
+        _state.update { it.copy(welcome = false) }
+    }
+
+    /** Opens a cloud provider: connects if needed, then scans it. */
+    fun openCloud(id: String) {
+        refreshAllowance()
+        scanJob?.cancel()
+        homeJob?.cancel()
+        resetSimilar()
+        _state.update {
+            it.copy(
+                tab = Tab.HOME, phase = Phase.CLOUD, tool = null, toolFiles = emptyList(), toolSelected = emptySet(),
+                groups = emptyList(), selected = emptySet(), showPaywall = false, message = null, messageAction = null,
+                freeCleanLeftovers = false
+            )
+        }
+        logFirstScan(id)
+        cloud.open(id)
+    }
+
+    /** Compares the phone with the open cloud account. Needs access to the phone's files. */
+    fun checkPhoneAgainstCloud() {
+        val s = _state.value
+        if (s.phase != Phase.CLOUD || s.access == StorageAccess.NONE) return
+        cloud.checkPhone {
+            val floor = com.dpjha.cloneout.cloud.CloudMatcher.PHONE_FLOOR
+            // With full access the same index also has documents and downloads.
+            MediaLister.list(app, floor, includeAndroidMedia = true).map { it.file }
+        }
+    }
+
+    fun disconnectCloud(id: String) {
+        val name = _state.value.cloud.cards.firstOrNull { it.info.id == id }?.info?.name ?: return
+        cloud.disconnect(id) { ok ->
+            toast(if (ok) "Disconnected from $name" else "Disconnected here. You can also remove access in your $name account.")
+        }
+    }
 
     // ---- Settings ----
 
@@ -764,7 +863,7 @@ class MainViewModel internal constructor(
         ) {
             prefs.reviewAskedAt = now
             prefs.reviewAskCount = prefs.reviewAskCount + 1
-            Telemetry.event("review_prompt", "mb" to (bytes shr 20), "count" to prefs.reviewAskCount)
+            Telemetry.event("review_prompt", "count" to prefs.reviewAskCount)
             _events.tryEmit(UiEvent.RequestReview)
         }
     }
@@ -877,14 +976,6 @@ class MainViewModel internal constructor(
         // People who updated from an older version had their first scan long ago.
         if (!newInstall) return
         Telemetry.event("first_scan", "what" to what, "access" to _state.value.access.name.lowercase())
-    }
-
-    private val newInstall: Boolean by lazy {
-        try {
-            app.packageManager.getPackageInfo(app.packageName, 0).let { it.firstInstallTime == it.lastUpdateTime }
-        } catch (e: Exception) {
-            false
-        }
     }
 
     fun cancelScan() {
@@ -1147,17 +1238,25 @@ class MainViewModel internal constructor(
         clean(_state.value.activeSummary(), freePortion = false)
     }
 
-    private fun clean(summary: SelectionSummary, freePortion: Boolean) {
+    private fun clean(summary: SelectionSummary, freePortion: Boolean, checked: Boolean = false) {
         if (cleaning || summary.count == 0) return
         val s = _state.value
         if (!s.fits(summary.bytes)) {
             openPaywall()
             return
         }
+        if (s.cleansCloud) {
+            cleanCloud(summary, freePortion)
+            return
+        }
+        if (s.phase == Phase.CLOUD && !checked) {
+            cleanPhoneCopies(summary, freePortion)
+            return
+        }
         val paths = summary.files.map { it.path }
         val sizeByPath = summary.files.associate { it.path to it.size }
         val mode = s.cleanMode
-        val tabName = (s.tool?.name ?: if (s.isPro) "all" else s.resultsTab.name).lowercase()
+        val tabName = (if (s.phase == Phase.CLOUD) "cloud_phone" else s.tool?.name ?: if (s.isPro) "all" else s.resultsTab.name).lowercase()
         val startedAt = SystemClock.elapsedRealtime()
         Telemetry.event(
             "clean_start",
@@ -1201,6 +1300,101 @@ class MainViewModel internal constructor(
                 refreshTrash()
             } finally {
                 cleaning = false
+            }
+        }
+    }
+
+    /** Files on the phone that are in the cloud too: only the ones whose cloud copy is there right now. */
+    private fun cleanPhoneCopies(summary: SelectionSummary, freePortion: Boolean) {
+        val info = _state.value.cloud.open ?: return
+        cleaning = true
+        viewModelScope.launch {
+            val safe = try {
+                cloud.stillSafe(summary.files)
+            } catch (e: CancellationException) {
+                cleaning = false
+                throw e
+            } catch (e: Exception) {
+                cleaning = false
+                cloud.logProblem("cloud_check", e)
+                toast("Nothing was cleaned. " + CloudController.explain(info, e))
+                return@launch
+            }
+            cleaning = false
+            // They may have left the screen meanwhile.
+            if (_state.value.cloud.open?.id != info.id) return@launch
+            if (safe.isEmpty()) toast("Nothing was cleaned: these files aren't in ${info.name} any more. Scan again.")
+            else clean(SelectionSummary(safe, safe.sumOf { it.size }, 0), freePortion, checked = true)
+        }
+    }
+
+    /** Moves files to the open cloud provider's own trash, against the same free allowance as the phone's. */
+    private fun cleanCloud(summary: SelectionSummary, freePortion: Boolean) {
+        val s = _state.value
+        val info = s.cloud.open ?: return
+        val tabName = "cloud_" + s.cloud.section.name.lowercase()
+        val startedAt = SystemClock.elapsedRealtime()
+        val countsAgainstAllowance = !s.isPro
+        Telemetry.event(
+            "clean_start",
+            "mode" to "trash", "tab" to tabName, "provider" to info.id, "plan" to plan(), "free_portion" to freePortion
+        )
+        cleaning = true
+        cleaningFreePortion = freePortion
+        _state.update { it.copy(cloudCleaning = true) }
+        viewModelScope.launch {
+            try {
+                val safe = cloud.stillSafe(summary.files)
+                if (safe.isEmpty()) {
+                    toast("Nothing was cleaned: ${info.name} has changed since this scan. Scan again.")
+                    return@launch
+                }
+                // NonCancellable, as on the phone: whatever moved has to be counted.
+                val (gone, bytes, failed) = withContext(NonCancellable) {
+                    val (gone, failed) = cloud.trash(safe)
+                    val bytes = safe.filter { it.path in gone }.sumOf { it.size }
+                    if (countsAgainstAllowance) entitlements.recordUsed(bytes)
+                    Triple(gone, bytes, failed + summary.count - safe.size)
+                }
+                if (gone.isEmpty()) {
+                    toast("${info.name} didn't move the files. Please try again.")
+                    return@launch
+                }
+                val before = _state.value
+                lastClean = UndoSnapshot(
+                    emptyList(), gone, before, cloudId = info.id,
+                    cloudFileIds = safe.filter { it.path in gone }.map { it.remote!!.id }
+                )
+                prefs.cleanCount = prefs.cleanCount + 1
+                Telemetry.setUserProperty("cleans", cleansBucket(prefs.cleanCount))
+                _state.update { st ->
+                    val left = st.cloud.without(gone)
+                    st.copy(
+                        cloud = if (st.cloud.open?.id == info.id) left.copy(phoneFiles = cloud.phoneFilesLeft(left, gone)) else st.cloud,
+                        freeRemaining = entitlements.freeRemaining(), freeTotal = entitlements.freeTotal()
+                    )
+                }
+                val leftovers = freePortion && _state.value.let { !it.fits(it.activeSummary().bytes) }
+                _state.update { it.copy(freeCleanLeftovers = leftovers) }
+                Telemetry.event(
+                    "clean_complete",
+                    "mode" to "trash", "tab" to tabName, "provider" to info.id,
+                    "duration_ms" to (SystemClock.elapsedRealtime() - startedAt), "plan" to plan()
+                )
+                toast(
+                    "Moved ${countOf(gone.size, "file")} (${formatSize(bytes)}) to ${info.name}'s trash" + if (failed > 0) " · $failed failed" else "",
+                    SnackAction.UNDO
+                )
+                cloud.afterChange()
+                afterCleanPrompts(bytes)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                cloud.logProblem("cloud_clean", e)
+                toast("Nothing was cleaned. " + CloudController.explain(info, e))
+            } finally {
+                cleaning = false
+                _state.update { it.copy(cloudCleaning = false) }
             }
         }
     }
@@ -1315,6 +1509,7 @@ class MainViewModel internal constructor(
                 toolFiles = st.toolFiles.filter { it.path !in gone },
                 toolSelected = st.toolSelected - gone,
                 toolDupes = st.toolDupes - gone,
+                cloud = st.cloud.without(gone),
                 freeRemaining = entitlements.freeRemaining(),
                 freeTotal = entitlements.freeTotal(),
                 lifetimeFreedBytes = prefs.lifetimeFreedBytes,
@@ -1331,9 +1526,9 @@ class MainViewModel internal constructor(
             "access" to _state.value.access.name.lowercase()
         )
         val summaryText = when {
-            mode == CleanMode.DELETE -> "Deleted ${gone.size} files · freed ${formatSize(doneBytes)}"
-            ownTrash -> "Moved ${gone.size} files (${formatSize(doneBytes)}) to Trash"
-            else -> "Moved ${gone.size} files (${formatSize(doneBytes)}) to your phone's trash"
+            mode == CleanMode.DELETE -> "Deleted ${countOf(gone.size, "file")} · freed ${formatSize(doneBytes)}"
+            ownTrash -> "Moved ${countOf(gone.size, "file")} (${formatSize(doneBytes)}) to Trash"
+            else -> "Moved ${countOf(gone.size, "file")} (${formatSize(doneBytes)}) to your phone's trash"
         }
         val text = summaryText + if (failed > 0) " · $failed failed" else ""
         toast(text, if (lastClean != null) SnackAction.UNDO else null)
@@ -1342,13 +1537,24 @@ class MainViewModel internal constructor(
         if (gone.isNotEmpty()) afterCleanPrompts(doneBytes)
     }
 
-    private class UndoSnapshot(val trashPaths: List<String>, val gone: Set<String>, val before: UiState)
+    private class UndoSnapshot(
+        val trashPaths: List<String>,
+        val gone: Set<String>,
+        val before: UiState,
+        /** Set when the files went to a cloud provider's trash instead. */
+        val cloudId: String? = null,
+        val cloudFileIds: List<String> = emptyList()
+    )
     private var lastClean: UndoSnapshot? = null
 
     /** Snackbar "Undo": moves the files just cleaned back and restores the lists as they were. */
     fun undoLastClean() {
         val snap = lastClean ?: return
         lastClean = null
+        if (snap.cloudId != null) {
+            undoCloud(snap, snap.cloudId)
+            return
+        }
         viewModelScope.launch {
             val (restored, failed) = withContext(Dispatchers.IO) {
                 val r = Trash.restore(snap.trashPaths)
@@ -1361,7 +1567,8 @@ class MainViewModel internal constructor(
                 val b = snap.before
                 _state.update {
                     // Only if the same screen is still open; otherwise the files are simply back.
-                    if (it.phase != b.phase || it.tool != b.tool) it else it.copy(
+                    if (it.phase != b.phase || it.tool != b.tool || it.cloud.open?.id != b.cloud.open?.id) it else it.copy(
+                        cloud = b.cloud,
                         groups = b.groups, selected = b.selected,
                         similarGroups = b.similarGroups, similarSelected = b.similarSelected,
                         toolFiles = b.toolFiles, toolSelected = b.toolSelected, toolDupes = b.toolDupes,
@@ -1369,8 +1576,24 @@ class MainViewModel internal constructor(
                     )
                 }
             }
-            toast("Restored ${restored.size} files" + if (failed > 0) " · $failed couldn't be restored" else "")
+            toast("Restored ${countOf(restored.size, "file")}" + if (failed > 0) " · $failed couldn't be restored" else "")
             refreshTrash()
+        }
+    }
+
+    private fun undoCloud(snap: UndoSnapshot, id: String) {
+        val info = snap.before.cloud.open ?: return
+        viewModelScope.launch {
+            val r = cloud.restore(id, snap.cloudFileIds)
+            Telemetry.event("clean_undo", "provider" to id)
+            if (r.failed == 0) {
+                _state.update { if (it.phase == Phase.CLOUD && it.cloud.open?.id == id) it.copy(cloud = snap.before.cloud, freeCleanLeftovers = false) else it }
+                cloud.afterChange()
+            }
+            toast(
+                if (r.failed == 0) "Restored ${countOf(r.done.size, "file")}"
+                else "Restored ${countOf(r.done.size, "file")} · ${r.failed} still in ${info.name}'s trash"
+            )
         }
     }
 
@@ -1404,7 +1627,7 @@ class MainViewModel internal constructor(
                 r
             }
             Telemetry.event("trash_restore", "files" to restored.size, "failed" to failed)
-            toast("Restored ${restored.size} files" + if (failed > 0) " · $failed failed" else "")
+            toast("Restored ${countOf(restored.size, "file")}" + if (failed > 0) " · $failed failed" else "")
             refreshTrash()
         }
     }
@@ -1419,7 +1642,7 @@ class MainViewModel internal constructor(
             prefs.addFreed(bytes, removed)
             _state.update { it.copy(lifetimeFreedBytes = prefs.lifetimeFreedBytes, lifetimeFiles = prefs.lifetimeFiles) }
             Telemetry.event("trash_delete_forever", "files" to removed, "mb" to (bytes shr 20))
-            toast("Deleted $removed files · freed ${formatSize(bytes)}")
+            toast("Deleted ${countOf(removed, "file")} · freed ${formatSize(bytes)}")
             refreshTrash()
             refreshHome()
         }
@@ -1436,6 +1659,7 @@ class MainViewModel internal constructor(
         if (s.showPaywall || s.isPro) return
         paywallFrom = when {
             s.tab == Tab.SETTINGS -> "settings"
+            s.phase == Phase.CLOUD -> "cloud"
             s.tool != null -> s.tool.name.lowercase()
             s.resultsTab == ResultsTab.SIMILAR -> "similar"
             else -> "results"
@@ -1443,7 +1667,7 @@ class MainViewModel internal constructor(
         Telemetry.event(
             "paywall_view",
             "from" to paywallFrom,
-            "selected_mb" to (s.activeSummary().bytes shr 20),
+            "selected_mb" to (s.activeSummary().bytes shr 20).takeIf { s.phase != Phase.CLOUD },
             "free_left_mb" to (s.freeRemaining shr 20),
             "ads_left" to s.adsLeftToday
         )
@@ -1517,7 +1741,7 @@ class MainViewModel internal constructor(
         val part = s.freeSummary()
         if (part.count == 0) return
         val confirm = s.freeCleanNeedsConfirm(part)
-        Telemetry.event("paywall_clean_free", "from" to paywallFrom, "mb" to (part.bytes shr 20), "files" to part.count)
+        Telemetry.event("paywall_clean_free", "from" to paywallFrom, "mb" to (part.bytes shr 20).takeIf { s.phase != Phase.CLOUD }, "files" to part.count.takeIf { s.phase != Phase.CLOUD })
         _state.update { it.copy(showPaywall = false, confirmFreeClean = confirm) }
         if (!confirm) clean(part, freePortion = true)
     }
@@ -1576,6 +1800,9 @@ class MainViewModel internal constructor(
         g.files.filter { it.path != keep.path }.map { it.path }
     }.toSet()
 }
+
+/** "1 file", "12 files". */
+fun countOf(n: Int, what: String): String = if (n == 1) "1 $what" else "$n ${what}s"
 
 fun formatSize(bytes: Long): String {
     if (bytes < 1024) return "$bytes B"

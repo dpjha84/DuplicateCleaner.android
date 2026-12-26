@@ -1,0 +1,322 @@
+package com.dpjha.cloneout.cloud
+
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import com.dpjha.cloneout.data.MediaFile
+import com.dpjha.cloneout.telemetry.Telemetry
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * Connecting, scanning and choosing for cloud storage, whichever provider is open. The view model owns the
+ * screen state and the free allowance; it reaches this through [state] and [update], and does the cleaning
+ * with [stillSafe], [trash] and [restore].
+ */
+class CloudController(
+    context: Context,
+    private val providers: List<CloudProvider>,
+    private val scope: CoroutineScope,
+    private val state: () -> CloudState,
+    private val update: ((CloudState) -> CloudState) -> Unit,
+    private val askUser: (PendingIntent) -> Unit,
+    /** The user didn't give access: leave the screen and say so. */
+    private val onRefused: (CloudInfo) -> Unit
+) {
+    private val prefs = CloudPrefs(context)
+    private var job: Job? = null
+    private var phoneJob: Job? = null
+
+    /** Everything the open scan listed, by path. */
+    private var files: Map<String, CloudFile> = emptyMap()
+    private var phoneMatches: List<PhoneMatch> = emptyList()
+
+    fun cards(): List<CloudCard> = providers.map { CloudCard(it.info, prefs.account(it.info.id), prefs.reclaimable(it.info.id)) }
+
+    private fun provider(id: String?): CloudProvider? = providers.firstOrNull { it.info.id == id }
+    private val open: CloudProvider? get() = provider(state().open?.id)
+
+    // ---- Connecting ----
+
+    /** Opens a provider: asks for access if needed, then scans. */
+    fun open(id: String) {
+        val p = provider(id) ?: return
+        stop()
+        files = emptyMap()
+        phoneMatches = emptyList()
+        update { CloudState(cards = it.cards, open = p.info, phase = CloudPhase.CONNECTING) }
+        val account = prefs.account(id)
+        Telemetry.event("cloud_open", "provider" to id, "connected" to (account != null))
+        run(p) { step(p, p.connect(account?.email)) }
+    }
+
+    fun retry() = open?.let { open(it.info.id) }
+
+    /** The user answered the provider's own access page. */
+    fun onAnswer(data: Intent?) {
+        val p = open ?: return
+        if (state().phase != CloudPhase.CONNECTING) return
+        run(p) { step(p, p.finishConnect(data)) }
+    }
+
+    private suspend fun step(p: CloudProvider, step: ConnectStep) {
+        when (step) {
+            is ConnectStep.AskUser -> askUser(step.screen)
+            ConnectStep.Refused -> {
+                Telemetry.event("cloud_connect_result", "provider" to p.info.id, "granted" to false)
+                onRefused(p.info)
+            }
+            ConnectStep.Connected -> {
+                val first = prefs.account(p.info.id) == null
+                refreshAccount(p)
+                if (first) Telemetry.event("cloud_connect_result", "provider" to p.info.id, "granted" to true)
+                scan(p)
+            }
+        }
+    }
+
+    private suspend fun refreshAccount(p: CloudProvider) {
+        prefs.save(p.info.id, p.account())
+        update { it.copy(cards = cards()) }
+    }
+
+    /** Runs [block] for the open provider; what goes wrong is explained on its screen. */
+    private fun run(p: CloudProvider, block: suspend () -> Unit) {
+        job?.cancel()
+        job = scope.launch {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logProblem("cloud_scan", e)
+                update { if (it.open?.id == p.info.id) it.copy(phase = CloudPhase.FAILED, problem = explain(p.info, e)) else it }
+            }
+        }
+    }
+
+    /** Gives access back. The account is forgotten here also when the provider can't be reached. */
+    fun disconnect(id: String, done: (Boolean) -> Unit) {
+        val p = provider(id) ?: return
+        val email = prefs.account(id)?.email ?: return
+        Telemetry.event("cloud_disconnect", "provider" to id)
+        prefs.forget(id)
+        update { it.copy(cards = cards()) }
+        scope.launch {
+            val ok = try {
+                p.disconnect(email)
+                true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logProblem("cloud_disconnect", e)
+                false
+            }
+            done(ok)
+        }
+    }
+
+    fun stop() {
+        job?.cancel()
+        phoneJob?.cancel()
+    }
+
+    // ---- Scanning ----
+
+    private suspend fun scan(p: CloudProvider) {
+        val startedAt = System.currentTimeMillis()
+        update { it.copy(phase = CloudPhase.SCANNING, listed = 0, problem = null) }
+        val all = p.listFiles { n -> update { it.copy(listed = n) } }
+        val (matches, large) = withContext(Dispatchers.Default) { CloudMatcher.duplicates(all) to CloudMatcher.large(all) }
+        files = all.associateBy { it.file.path }
+        val reclaimable = matches.sumOf { it.group.reclaimable }
+        prefs.setReclaimable(p.info.id, reclaimable)
+        // Nothing read from a cloud account goes into analytics, not even counts or sizes: the privacy policy says so.
+        Telemetry.event(
+            "cloud_scan_complete",
+            "provider" to p.info.id, "duration_ms" to (System.currentTimeMillis() - startedAt)
+        )
+        val picked = matches.flatMapTo(HashSet()) { it.preselected }
+        update {
+            it.copy(
+                cards = cards(),
+                phase = CloudPhase.READY,
+                // Nothing twice: show what else there is instead of an empty tab.
+                section = if (matches.isEmpty() && large.isNotEmpty()) CloudSection.LARGE else CloudSection.DUPLICATES,
+                groups = matches.map { m -> m.group },
+                reasons = matches.associate { m -> m.keeper to m.reason },
+                suggested = picked,
+                selected = picked,
+                shared = all.filter { f -> f.shared }.mapTo(HashSet()) { f -> f.file.path },
+                large = large
+            )
+        }
+    }
+
+    /** Looks for phone files whose exact content is in the cloud too. [list] lists the phone's files. */
+    fun checkPhone(list: suspend () -> List<MediaFile>) {
+        val p = open ?: return
+        if (state().phoneCheck == PhoneCheck.RUNNING) return
+        update { it.copy(phoneCheck = PhoneCheck.RUNNING, phoneProgress = 0f, phoneFiles = emptyList(), phoneSelected = emptySet()) }
+        phoneJob?.cancel()
+        phoneJob = scope.launch {
+            try {
+                val byHash = files.values.filter { it.hash != null }.groupBy { it.hash!! to it.file.size }
+                val matches = withContext(Dispatchers.IO) {
+                    val candidates = CloudMatcher.phoneCandidates(list(), files.values.toList())
+                    val total = candidates.sumOf { it.size }.coerceAtLeast(1)
+                    val read = AtomicLong()
+                    val gate = Semaphore(3)
+                    coroutineScope {
+                        candidates.map { f ->
+                            async {
+                                gate.withPermit {
+                                    val hash = runCatching { p.localHash(File(f.path)) }.getOrNull()
+                                    val done = read.addAndGet(f.size).toFloat() / total
+                                    update { if (done > it.phoneProgress) it.copy(phoneProgress = done) else it }
+                                    val twins = hash?.let { h -> byHash[h to f.size] }
+                                    twins?.let { t -> PhoneMatch(f, hash, t.map { c -> c.id }) }
+                                }
+                            }
+                        }.awaitAll().filterNotNull()
+                    }
+                }
+                phoneMatches = matches
+                Telemetry.event("cloud_phone_complete", "provider" to p.info.id)
+                update { it.copy(phoneCheck = PhoneCheck.DONE, phoneFiles = matches.map { m -> m.file }) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logProblem("cloud_phone", e)
+                update { it.copy(phoneCheck = PhoneCheck.NOT_YET) }
+            }
+        }
+    }
+
+    // ---- Choosing ----
+
+    fun setSection(section: CloudSection) = update { it.copy(section = section) }
+
+    fun toggle(file: MediaFile) = update { s ->
+        if (s.section == CloudSection.DUPLICATES) s.copy(selected = s.selected.flip(file.path))
+        else s.withListSelected(s.listSelected.flip(file.path))
+    }
+
+    private fun Set<String>.flip(path: String) = if (path in this) this - path else this + path
+
+    fun toggleAll() = update { s ->
+        val paths = s.list.mapTo(HashSet()) { it.path }
+        s.withListSelected(if (s.listSelected.containsAll(paths)) emptySet() else paths)
+    }
+
+    /** One tap on a group: keep every copy, or go back to keeping one. */
+    fun keepAllOrOne(paths: List<String>) = update { s ->
+        if (paths.any { it in s.selected }) s.copy(selected = s.selected - paths.toSet())
+        else s.copy(selected = s.selected + paths.filter { it in s.suggested }.ifEmpty { paths.drop(1) })
+    }
+
+    // ---- Cleaning (called by the view model) ----
+
+    /**
+     * The files among [picked] that may go now. A lot can change between scan and tap, also from other
+     * devices: before anything is cleaned as "a copy", the provider is asked whether the copy that stays is
+     * really still there with the same content. Files the user picked from a list, and groups they chose to
+     * remove completely, are theirs to decide.
+     */
+    suspend fun stillSafe(picked: List<MediaFile>): List<MediaFile> {
+        val p = open ?: return emptyList()
+        val s = state()
+        when (s.section) {
+            CloudSection.LARGE -> return picked
+            CloudSection.PHONE -> {
+                val byPath = phoneMatches.associateBy { it.file.path }
+                val live = p.liveHashes(picked.flatMapTo(HashSet()) { byPath[it.path]?.cloudIds.orEmpty() })
+                return picked.filter { f -> byPath[f.path]?.let { m -> m.cloudIds.any { live[it] == m.hash } } == true }
+            }
+            CloudSection.DUPLICATES -> {
+                val paths = picked.mapTo(HashSet()) { it.path }
+                val groups = s.groups.filter { g -> g.files.any { it.path in paths } }
+                val kept = groups.associateWith { g -> g.files.filter { it.path !in paths }.mapNotNull { files[it.path] } }
+                val live = p.liveHashes(kept.values.flatten().mapTo(HashSet()) { it.id })
+                val safe = groups.filter { g ->
+                    val stay = kept.getValue(g)
+                    stay.isEmpty() || stay.any { it.hash != null && live[it.id] == it.hash }
+                }.flatMapTo(HashSet()) { g -> g.files.map { it.path } }
+                return picked.filter { it.path in safe }
+            }
+        }
+    }
+
+    /** Moves the files to the provider's trash; returns the paths that went. */
+    suspend fun trash(picked: List<MediaFile>): Pair<Set<String>, Int> {
+        val p = open ?: return emptySet<String>() to picked.size
+        val r = p.trash(picked.map { it.remote!!.id })
+        return picked.filter { it.remote!!.id in r.done }.mapTo(HashSet()) { it.path } to r.failed
+    }
+
+    suspend fun restore(providerId: String, ids: List<String>): CloudResult =
+        provider(providerId)?.restore(ids) ?: CloudResult(emptySet(), ids.size)
+
+    /** After [gone] left the cloud: phone files whose last cloud copy went aren't "in the cloud too" any more. */
+    fun phoneFilesLeft(s: CloudState, gone: Set<String>): List<MediaFile> {
+        val goneIds = gone.mapNotNullTo(HashSet()) { files[it]?.id }
+        val lost = phoneMatches.filter { m -> m.cloudIds.all { it in goneIds } }.mapTo(HashSet()) { it.file.path }
+        return s.phoneFiles.filter { it.path !in lost }
+    }
+
+    /** New numbers for Home after a clean or an undo. */
+    fun afterChange() {
+        val p = open ?: return
+        prefs.setReclaimable(p.info.id, state().groups.sumOf { it.reclaimable })
+        update { it.copy(cards = cards()) }
+        scope.launch {
+            try {
+                refreshAccount(p)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The old numbers stay until the next scan.
+            }
+        }
+    }
+
+    fun imageHeaders(url: String): Map<String, String> =
+        providers.firstNotNullOfOrNull { p -> p.imageHeaders(url).ifEmpty { null } } ?: emptyMap()
+
+    /** Address of a cloud file's picture at about [px] pixels; null when it has none. */
+    fun picture(file: MediaFile, px: Int): String? {
+        val r = file.remote ?: return null
+        return r.thumbUrl?.let { provider(r.provider)?.sizedImage(it, px) }
+    }
+
+    fun nameOf(file: MediaFile): String? = file.remote?.let { provider(it.provider)?.info?.name }
+
+    fun logProblem(where: String, e: Exception) {
+        // Being offline or signed out isn't a bug; the rest is worth knowing about.
+        val expected = e is CloudException.Offline || e is CloudException.NeedsSignIn
+        val code = (e as? CloudException.Refused)?.let { "${it.code}_${it.reason}" } ?: (e as? CloudException.Busy)?.code?.toString()
+        Telemetry.event("cloud_problem", "where" to where, "type" to e.javaClass.simpleName, "code" to code)
+        if (!expected) Telemetry.error(where, e)
+    }
+
+    companion object {
+        fun explain(info: CloudInfo, e: Exception): String = when (e) {
+            is CloudException.Offline -> "You seem to be offline. Check your connection and try again."
+            is CloudException.NeedsSignIn -> "Access to ${info.name} has ended. Try again to reconnect."
+            is CloudException.Busy -> "${info.name} is busy right now. Try again in a minute."
+            is CloudException.Refused -> "${info.name} didn't allow this (${e.code} ${e.reason})."
+            else -> "Something went wrong. Please try again."
+        }
+    }
+}

@@ -67,6 +67,11 @@ class Prefs(context: Context) {
         get() = p.getBoolean(KEY_FIRST_SCAN, false)
         set(v) = p.edit().putBoolean(KEY_FIRST_SCAN, v).apply()
 
+    /** The welcome page has been shown and answered. */
+    var welcomeSeen: Boolean
+        get() = p.getBoolean(KEY_WELCOME, false)
+        set(v) = p.edit().putBoolean(KEY_WELCOME, v).apply()
+
     /**
      * The user turned down the photos & videos (or storage) prompt at least once. Android stops showing it
      * after a second no, so the next step has to be explained instead.
@@ -117,6 +122,7 @@ class Prefs(context: Context) {
 
     private companion object {
         const val KEY_FIRST_SCAN = "first_scan_logged"
+        const val KEY_WELCOME = "welcome_seen"
         const val KEY_STORAGE_DENIED = "storage_denied"
         const val KEY_CLEAN_COUNT = "clean_count"
         const val KEY_LOW_ALERT = "low_storage_alert"

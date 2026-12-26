@@ -20,6 +20,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -36,13 +37,15 @@ fun MainScreen(
     vm: MainViewModel,
     onScan: (Tool?) -> Unit,
     pro: ProActions,
-    onUpgradeAccess: () -> Unit = {}
+    onUpgradeAccess: () -> Unit = {},
+    /** Compare the phone with the open cloud account (asks for access to its files first if needed). */
+    onCheckPhone: () -> Unit = {}
 ) {
     val snackbar = remember { SnackbarHostState() }
-    val imageLoader = rememberImageLoader()
+    val imageLoader = rememberImageLoader(vm.cloud::imageHeaders)
     val inFlow = state.tab == Tab.HOME && state.phase != Phase.IDLE
 
-    BackHandler(enabled = state.tab != Tab.HOME || state.phase == Phase.RESULTS || state.phase == Phase.TOOL) {
+    BackHandler(enabled = state.tab != Tab.HOME || state.phase == Phase.RESULTS || state.phase == Phase.TOOL || state.phase == Phase.CLOUD) {
         if (state.tab != Tab.HOME) vm.setTab(Tab.HOME) else vm.leaveResults()
     }
 
@@ -58,6 +61,8 @@ fun MainScreen(
             },
             duration = if (action == SnackAction.UNDO) SnackbarDuration.Long else SnackbarDuration.Short
         )
+        // Before the action: a quick one already has something new to say, which must not be cleared.
+        vm.messageShown()
         if (result == SnackbarResult.ActionPerformed) {
             when (action) {
                 SnackAction.VIEW_TRASH -> {
@@ -68,9 +73,21 @@ fun MainScreen(
                 null -> Unit
             }
         }
-        vm.messageShown()
     }
 
+    if (state.welcome) {
+        BackHandler { vm.leaveWelcome("back") }
+        WelcomeScreen(
+            storage = state.storage,
+            clouds = state.cloud.cards,
+            onScan = { vm.leaveWelcome("scan"); onScan(null) },
+            onCloud = { vm.leaveWelcome(it); vm.openCloud(it) },
+            onSkip = { vm.leaveWelcome("skip") }
+        )
+        return
+    }
+
+    CompositionLocalProvider(LocalCloudPicture provides vm.cloud::picture) {
     OverlayRoot {
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
@@ -105,6 +122,7 @@ fun MainScreen(
                     Phase.SCANNING -> ScanningScreen(state, vm)
                     Phase.RESULTS -> ResultsScreen(state, vm, imageLoader, pro, onUpgradeAccess)
                     Phase.TOOL -> ToolScreen(state, vm, imageLoader, pro, onUpgradeAccess)
+                    Phase.CLOUD -> CloudScreen(state, vm, imageLoader, pro, onCheckPhone, onUpgradeAccess)
                 }
                 Tab.TRASH -> TrashScreen(state, vm, imageLoader)
                 Tab.SETTINGS -> SettingsScreen(state, vm, pro)
@@ -112,17 +130,18 @@ fun MainScreen(
         }
     }
     }
+    }
 
     if (state.confirmFreeClean) {
         CleanConfirmDialog(
-            state, remember(state.selected, state.toolSelected, state.freeRemaining) { state.freeSummary() },
+            state, remember(state.selected, state.toolSelected, state.cloud, state.freeRemaining) { state.freeSummary() },
             onConfirm = { vm.answerFreeClean(true) },
             onDismiss = { vm.answerFreeClean(false) }
         )
     }
 
     if (state.showPaywall) {
-        val selected = remember(state.tab, state.groups, state.selected, state.similarSelected, state.toolFiles, state.toolSelected) {
+        val selected = remember(state.tab, state.groups, state.selected, state.similarSelected, state.toolFiles, state.toolSelected, state.cloud) {
             if (state.tab == Tab.SETTINGS) null else state.activeSummary()
         }
         PaywallDialog(state, selected, pro)

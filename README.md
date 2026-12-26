@@ -94,6 +94,14 @@ phone. The app must stay open during a scan; there is no background service yet.
 > declaration in Play Console and approval is not guaranteed. If it is rejected, switch to
 > a MediaStore-only scan (media files, no special permission).
 
+## Welcome page and cloud storage (1.6.0)
+- **Welcome page** (`ui/WelcomeScreen.kt`), once on a fresh install: the phone's real storage, one button to the first scan, one per cloud provider.
+- **Google Drive** (`cloud/`): extra copies (by Google's md5 checksum), files of 50 MB and more, and files on the phone that are in Drive too.
+  Only files you own. Files shared with others are marked and never preselected. Docs, Sheets and Slides have no checksum and are left out.
+- Before a clean the copies that stay are looked up again; if one is gone or changed, its group is not touched. Cleaned files go to the
+  provider's trash, Undo takes them back out. Uses the same free allowance as the phone.
+- Another provider = one `CloudProvider` class. Setup, verification and the release switch: `docs/GOOGLE_DRIVE_SETUP.md`.
+
 ## Build locally
 Open in Android Studio (JDK 17) and run, or use any Gradle 8.11+ with `ANDROID_HOME` set:
 `gradle assembleDebug`. CI installs Gradle itself; no wrapper is committed.

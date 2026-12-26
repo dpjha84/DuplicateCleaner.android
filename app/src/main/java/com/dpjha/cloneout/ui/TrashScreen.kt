@@ -53,6 +53,7 @@ import com.dpjha.cloneout.MainViewModel
 import com.dpjha.cloneout.UiState
 import com.dpjha.cloneout.data.MediaFile
 import com.dpjha.cloneout.data.StorageAccess
+import com.dpjha.cloneout.countOf
 import com.dpjha.cloneout.formatSize
 
 private enum class TrashConfirm { DELETE_SELECTED, EMPTY_ALL }
@@ -88,7 +89,7 @@ fun TrashScreen(state: UiState, vm: MainViewModel, imageLoader: ImageLoader) {
                     Text("Trash", style = MaterialTheme.typography.headlineSmall)
                     if (state.trashItems.isNotEmpty()) {
                         Text(
-                            "${state.trashItems.size} files · ${formatSize(state.trashBytes)}",
+                            "${countOf(state.trashItems.size, "file")} · ${formatSize(state.trashBytes)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -228,7 +229,7 @@ fun TrashScreen(state: UiState, vm: MainViewModel, imageLoader: ImageLoader) {
         AlertDialog(
             onDismissRequest = { confirm = null },
             icon = { Icon(Icons.Rounded.DeleteForever, null) },
-            title = { Text(if (all) "Empty Trash?" else "Delete ${paths.size} files forever?") },
+            title = { Text(if (all) "Empty Trash?" else "Delete ${countOf(paths.size, "file")} forever?") },
             text = { Text("This can't be undone.") },
             confirmButton = {
                 TextButton(onClick = { confirm = null; vm.deleteFromTrash(paths) }) { Text("Delete forever") }

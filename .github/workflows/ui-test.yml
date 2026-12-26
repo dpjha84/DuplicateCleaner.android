@@ -62,6 +62,11 @@ jobs:
       - name: Build app and test APKs
         run: gradle assembleDebug assembleDebugAndroidTest --stacktrace
 
+      # Plain JVM tests (cloud matching, Drive requests): the same on every API level, so once is enough.
+      - name: Unit tests
+        if: matrix.api-level == 36 && inputs.app_ref == ''
+        run: gradle testDebugUnitTest --stacktrace
+
       - name: Run tests on emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:

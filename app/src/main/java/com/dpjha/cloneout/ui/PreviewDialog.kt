@@ -132,7 +132,7 @@ fun PreviewDialog(
                         )
                     }
                     IconButton(onClick = { openExternally(context, file) }) {
-                        Icon(Icons.Rounded.OpenInNew, "Open in another app")
+                        Icon(Icons.Rounded.OpenInNew, if (file.remote != null) "Open online" else "Open in another app")
                     }
                 }
 
@@ -187,6 +187,12 @@ fun PreviewDialog(
 
 @Composable
 private fun PreviewBody(file: MediaFile, imageLoader: ImageLoader) {
+    if (file.remote != null) {
+        // The provider's picture is enough to recognise a file; the open button shows the real thing.
+        if (LocalCloudPicture.current(file, 1) != null) ZoomableImage(file, imageLoader)
+        else CantPlay(file.kind, "No preview for this file. Tap the open icon to see it online.")
+        return
+    }
     when (file.kind) {
         FileKind.IMAGE -> ZoomableImage(file, imageLoader)
         FileKind.VIDEO -> VideoPreview(file)
@@ -200,7 +206,7 @@ private fun ZoomableImage(file: MediaFile, imageLoader: ImageLoader) {
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     AsyncImage(
-        model = File(file.path),
+        model = if (file.remote != null) pictureOf(file, 1600) else File(file.path),
         imageLoader = imageLoader,
         contentDescription = file.name,
         contentScale = ContentScale.Fit,
@@ -510,6 +516,16 @@ private fun renderPdfPage(path: String, index: Int): PdfPage = try {
 }
 
 private fun openExternally(context: Context, file: MediaFile) {
+    if (file.remote != null) {
+        val page = file.remote.webUrl
+        try {
+            if (page != null) context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(page)))
+            else Toast.makeText(context, "This file has no page to open", Toast.LENGTH_SHORT).show()
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(context, "No app can open this file", Toast.LENGTH_SHORT).show()
+        }
+        return
+    }
     val f = File(file.path)
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f)
     val mime = MimeTypeMap.getSingleton()

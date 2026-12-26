@@ -1,13 +1,13 @@
 # Privacy Policy: Cloneout
 
-_Last updated: 24 December 2026_
+_Last updated: 26 December 2026_
 
 Cloneout: Duplicate Cleaner ("the app") is published by Divyaprakash Jha ("we"). Contact: dpjha84@gmail.com.
 
 ## What the app does with your files
 The app scans the storage on your device to find identical files and visually similar photos. This happens **entirely on your device**.
 File names, contents, hashes and previews are **not uploaded, sold or shared** with us or anyone else.
-We do not have accounts, and we do not collect your name, email address, contacts, location or messages.
+Cloneout has no accounts of its own, and we do not collect your name, email address, contacts, location or messages.
 
 ## Permissions
 - **Photos and videos:** asked for first, so the app can compare them and find duplicates.
@@ -15,9 +15,30 @@ We do not have accounts, and we do not collect your name, email address, contact
   and other files, and move the files you choose into a trash folder. On Android 10 and earlier, storage access covers all of this.
 - **Notifications:** optional, for the low-storage alert and the weekly check for new duplicates. You can turn both off in Settings.
 
-Nothing is removed unless you choose to clean it.
-- **Internet and network state:** used for ads, Google Play purchases, and analytics and crash reports.
+- **Internet and network state:** used for ads, Google Play purchases, analytics and crash reports, and Google Drive if you connect it.
 - **Advertising ID:** used by the ad provider (see below).
+
+Nothing is removed unless you choose to clean it.
+
+## Google Drive (optional)
+From version 1.6.0 you can connect your Google Drive to find extra copies and large files there. The app works without it,
+and nothing in Drive is read until you connect it and allow access on Google's own screen.
+
+- **What the app reads:** your Google account's email address, how much storage is used, and for the files you own: name, type, size,
+  dates, folder, checksum, sharing status, a link to open the file and Google's small preview picture. It does not download the files themselves.
+- **What it is used for:** only to show you extra copies, large files, and files on your phone that are also in your Drive.
+- **What the app changes:** it moves the files you choose to your Drive's trash, and takes them back out if you tap Undo. It never
+  deletes a file for good. Google empties the trash after 30 days.
+- **Where it goes:** your phone talks directly to Google. Your Drive data is never sent to us or anyone else, we have no server that
+  could receive it, and it is not used for ads, analytics or to train AI models. No person other than you sees it. Usage statistics, if on, only
+  note that Drive was connected, scanned or cleaned, or that an error occurred, never what or how much is in it.
+- **What stays on your phone:** the account's email address, your storage totals and how much the last scan could free, so the app can show them.
+  File lists and preview pictures are kept in memory only while the app is open.
+- **Stopping:** Settings → Cloud storage → Disconnect removes this and withdraws the app's access. You can also do so at
+  https://myaccount.google.com/connections .
+
+Cloneout's use and transfer of information received from Google APIs to any other app will adhere to the
+[Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements.
 
 ## Trash
 With All files access (or storage access on Android 10 and earlier), files you clean are moved to a folder named
@@ -52,7 +73,7 @@ not your payment details.
 
 ## Data stored on your device
 The app stores a small amount of data locally: whether Pro is unlocked and how much free cleanup you
-have used. For similar-photo matching it also keeps a small cache of numeric "fingerprints" of your photos
+have used, and the Google Drive details listed above if you connect it. For similar-photo matching it also keeps a small cache of numeric "fingerprints" of your photos
 so later scans are faster. The fingerprints cannot be turned back into pictures, never leave your device, and
 are deleted when you clear the app's data or uninstall it.
 
@@ -66,7 +87,7 @@ The app is not directed to children under 13 (or the age required in your countr
 knowingly collect personal information from children.
 
 ## Your choices
-You can uninstall the app at any time, revoke file access in Android settings, and delete the trash folder.
+You can uninstall the app at any time, revoke file access in Android settings, disconnect Google Drive, and delete the trash folder.
 For questions or requests about this policy, contact dpjha84@gmail.com.
 
 ## Changes
