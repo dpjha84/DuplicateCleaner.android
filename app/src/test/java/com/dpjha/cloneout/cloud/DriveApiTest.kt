@@ -56,12 +56,12 @@ class DriveApiTest {
             when {
                 noChanges(r) != null -> noChanges(r)!!
                 r.requestUrl!!.encodedPath.endsWith("/files/root") -> json("""{"id":"root0"}""")
-                r.requestUrl!!.queryParameter("pageToken") == null -> json(
-                    """{"nextPageToken":"p2","files":[${file("a")},{"id":"d2","name":"Goa","mimeType":"application/vnd.google-apps.folder","parents":["d1"]}]}"""
-                )
+                " mimeType = " in r.requestUrl!!.queryParameter("q")!! -> if (r.requestUrl!!.queryParameter("pageToken") == null) json(
+                    """{"nextPageToken":"f2","files":[{"id":"d2","name":"Goa","mimeType":"application/vnd.google-apps.folder","parents":["d1"]}]}"""
+                ) else json("""{"files":[{"id":"d1","name":"Trips","mimeType":"application/vnd.google-apps.folder","parents":["root0"]}]}""")
+                r.requestUrl!!.queryParameter("pageToken") == null -> json("""{"nextPageToken":"p2","files":[${file("a")}]}""")
                 else -> json(
-                    """{"files":[{"id":"d1","name":"Trips","mimeType":"application/vnd.google-apps.folder","parents":["root0"]},
-                       ${file("b").replace("\"root0\"", "\"d2\"")}, ${file("c").replace("\"root0\"", "\"elsewhere\"")}]}"""
+                    """{"files":[${file("b").replace("\"root0\"", "\"d2\"")}, ${file("c").replace("\"root0\"", "\"elsewhere\"")}]}"""
                 )
             }
         }
@@ -74,13 +74,14 @@ class DriveApiTest {
         assertEquals(FileKind.IMAGE, files["a"]!!.file.kind)
         assertEquals(1704164645000L, files["a"]!!.created)
         val q = seen.first { it.requestUrl!!.queryParameter("q") != null }.requestUrl!!
-        assertEquals("'me' in owners and trashed = false", q.queryParameter("q"))
+        assertTrue("only the user's own", q.queryParameter("q")!!.startsWith("'me' in owners and trashed = false"))
         assertEquals("Bearer t0", seen.first().getHeader("Authorization"))
     }
 
     @Test fun leavesOutWhatFreesNothingOrCantGo() = runBlocking {
         val api = api { r ->
             noChanges(r) ?: if (r.requestUrl!!.encodedPath.endsWith("/files/root")) json("""{"id":"root0"}""")
+            else if (" mimeType = " in r.requestUrl!!.queryParameter("q")!!) json("""{"files":[]}""")
             else json(
                 """{"files":[${file("ok")},${file("free").replace("\"quotaBytesUsed\":\"2048\"", "\"quotaBytesUsed\":\"0\"")},
                    ${file("locked", ""","capabilities":{"canTrash":false}""")},{"id":"s","name":"link","mimeType":"application/vnd.google-apps.shortcut"}]}"""

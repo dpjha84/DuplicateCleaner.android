@@ -8,6 +8,8 @@ import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -51,10 +53,11 @@ class DriveListingTest {
                         if (expired) { expired = false; return error(410) }
                         """{"newStartPageToken":"c2","changes":[$changes]}"""
                     }
-                    "files" -> {
+                    "files" -> if (" mimeType = " in u.queryParameter("q")!!) only(folders = true, pages.values) else {
+                        assertEquals("biggest first", "quotaBytesUsed desc", u.queryParameter("orderBy"))
                         lists += token
                         if (token == brokenPage) return error(500)
-                        pages.getValue(token)
+                        only(folders = false, listOf(pages.getValue(token)))
                     }
                     else -> return error(404)
                 }
@@ -64,6 +67,19 @@ class DriveListingTest {
         server.start()
         pages[""] = """{"nextPageToken":"p2","files":[${folder("d1", "Trips")},${file("a")},${file("b", "d1")}]}"""
         pages["p2"] = """{"files":[${file("c", "d1")}]}"""
+    }
+
+    /** Drive's answer when asked for only the folders in [from], or for everything else. */
+    private fun only(folders: Boolean, from: Collection<String>): String {
+        val out = JSONObject().put("files", JSONArray())
+        from.map { JSONObject(it) }.forEach { page ->
+            if (!folders && page.has("nextPageToken")) out.put("nextPageToken", page.getString("nextPageToken"))
+            val files = page.getJSONArray("files")
+            for (i in 0 until files.length()) files.getJSONObject(i).let { f ->
+                if (f.getString("mimeType").endsWith(".folder") == folders) out.getJSONArray("files").put(f)
+            }
+        }
+        return out.toString()
     }
 
     @After fun stop() = server.shutdown()
@@ -90,12 +106,12 @@ class DriveListingTest {
         assertTrue("no file list was asked for: $lists", lists.isEmpty())
     }
 
-    @Test fun whileListing_onlyFilesInKnownFoldersAreShown() {
+    @Test fun whileListing_ownFilesAreShownAtOnce_syncedOnesNever() {
         pages[""] = """{"nextPageToken":"p2","files":[${file("a")},${file("b", "d1")},${file("c", "sub")}]}"""
         pages["p2"] = """{"nextPageToken":"p3","files":[${folder("d1", "Trips")},${folder("sub", "code").replace("root0", "pc")}]}"""
         pages["p3"] = """{"files":[{"id":"pc","name":"My Laptop","mimeType":"application/vnd.google-apps.folder"}]}"""
         val all = scan().associateBy { it.id }
-        assertEquals("b waits for its folder, c is never shown early", listOf(setOf("a"), setOf("a", "b"), emptySet()), early)
+        assertEquals("whatever page its folder would be on", listOf(setOf("a", "b"), setOf("a", "b"), emptySet()), early)
         assertTrue(all.getValue("c").synced)
     }
 

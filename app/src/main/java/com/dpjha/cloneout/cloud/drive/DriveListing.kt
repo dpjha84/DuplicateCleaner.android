@@ -27,37 +27,27 @@ internal class DriveListing(
 
     val files = LinkedHashMap<String, Entry>()
     val folders = HashMap<String, Folder>()
+    /** [folders] has all of them; files come after. */
+    var foldersListed = false
     /** Where listing goes on; null at the start and when [complete]. */
     var nextPage: String? = null
     var complete = false
     /** Everything looked at, also what can't be cleaned. */
     var checked = 0
 
-    fun toFiles(): List<CloudFile> = toFiles(files.values)
-
     /**
-     * While listing: the files that are certain to be the user's own in My Drive. Folders come in any order, and until
-     * all of a file's are known it could be synced from a computer. Empty once complete: the result is about to come.
+     * While listing: the files so far, without the ones synced from a computer. Empty until all folders are known,
+     * which is what tells them apart, and once complete: the result is about to come.
      */
     fun soFar(): List<CloudFile> {
-        if (complete) return emptyList()
-        val known = HashMap<String, Boolean>()
-        return toFiles(files.values.filter { e -> e.parent == null || known.getOrPut(e.parent) { inMyDrive(e.parent) } })
+        if (complete || !foldersListed) return emptyList()
+        return toFiles().filter { !it.synced }
     }
 
-    private fun inMyDrive(folder: String): Boolean {
-        var at = folder
-        repeat(MAX_DEPTH) {
-            if (at == rootId) return true
-            at = folders[at]?.parent ?: return false
-        }
-        return false
-    }
-
-    private fun toFiles(from: Collection<Entry>): List<CloudFile> {
+    fun toFiles(): List<CloudFile> {
         val names = HashMap<String, String>()
         val synced = HashMap<String, Boolean>()
-        return from.map { e ->
+        return files.values.map { e ->
             e.file.copy(file = e.file.file.copy(folder = folderName(e.parent, names)), synced = e.parent != null && synced.getOrPut(e.parent) { fromComputer(e.parent) })
         }
     }
@@ -112,6 +102,7 @@ internal class DriveListing(
             o.writeInt(VERSION)
             text(account); text(rootId); text(bookmark); o.writeLong(syncedAt)
             text(nextPage); o.writeBoolean(complete); o.writeInt(checked)
+            o.writeBoolean(foldersListed)
             o.writeInt(folders.size)
             folders.forEach { (id, f) -> text(id); text(f.name); text(f.parent) }
             o.writeInt(files.size)
@@ -129,7 +120,7 @@ internal class DriveListing(
     }
 
     companion object {
-        private const val VERSION = 1
+        private const val VERSION = 2
         private const val MAX_DEPTH = 100
 
         /** The saved list of [account]; null when there is none, or it can't be used. */
@@ -149,6 +140,7 @@ internal class DriveListing(
             if (i.readInt() != VERSION || text() != account) return null
             val l = DriveListing(account, text(), text(), i.readLong())
             l.nextPage = maybe(); l.complete = i.readBoolean(); l.checked = i.readInt()
+            l.foldersListed = i.readBoolean()
             repeat(i.readInt()) { l.folders[text()] = Folder(text(), maybe()) }
             repeat(i.readInt()) {
                 val id = text()

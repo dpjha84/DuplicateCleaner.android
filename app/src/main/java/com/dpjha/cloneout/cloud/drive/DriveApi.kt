@@ -118,13 +118,40 @@ class DriveApi(
         }
     }
 
+    /** All folders first: without them nobody can tell where a file is, or whether a computer is synced with it. */
+    private suspend fun listFolders(l: DriveListing) {
+        var page: String? = null
+        do {
+            val o = call(
+                "files",
+                buildMap {
+                    put("q", "'me' in owners and trashed = false and mimeType = '$FOLDER'")
+                    put("spaces", "drive")
+                    put("pageSize", "1000")
+                    put("fields", "nextPageToken,files(id,name,parents)")
+                    page?.let { put("pageToken", it) }
+                }
+            )
+            val found = o.optJSONArray("files")
+            for (i in 0 until (found?.length() ?: 0)) {
+                val f = found!!.getJSONObject(i)
+                l.folders[f.getString("id")] = DriveListing.Folder(f.optString("name"), parentOf(f))
+            }
+            page = o.optString("nextPageToken").ifEmpty { null }
+        } while (page != null)
+        l.foldersListed = true
+    }
+
     private suspend fun listRest(l: DriveListing, saved: File?, onProgress: ScanProgress) {
+        if (!l.foldersListed) listFolders(l)
         var pages = 0
         while (!l.complete) {
             val o = call(
                 "files",
                 buildMap {
-                    put("q", "'me' in owners and trashed = false")
+                    put("q", "'me' in owners and trashed = false and mimeType != '$FOLDER'")
+                    // The biggest wins show first, and identical files come together.
+                    put("orderBy", "quotaBytesUsed desc")
                     put("spaces", "drive")
                     put("pageSize", "1000")
                     put("fields", "nextPageToken,files($FILE_FIELDS)")
@@ -134,12 +161,8 @@ class DriveApi(
             val files = o.optJSONArray("files")
             for (i in 0 until (files?.length() ?: 0)) {
                 val f = files!!.getJSONObject(i)
-                if (f.optString("mimeType") == FOLDER) {
-                    l.folders[f.getString("id")] = DriveListing.Folder(f.optString("name"), parentOf(f))
-                } else {
-                    l.checked++
-                    toCloudFile(f)?.let { l.files[it.id] = DriveListing.Entry(it, parentOf(f)) }
-                }
+                l.checked++
+                toCloudFile(f)?.let { l.files[it.id] = DriveListing.Entry(it, parentOf(f)) }
             }
             l.nextPage = o.optString("nextPageToken").ifEmpty { null }
             l.complete = l.nextPage == null
