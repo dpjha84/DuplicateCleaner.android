@@ -236,6 +236,8 @@ class CloudScreenTest {
         waitText("needs your OK")
         rule.onNodeWithText("Cloud storage").performScrollTo().assertIsDisplayed()
         other.add("1", "x.zip", 5, "x"); other.add("2", "x.zip", 5, "x")
+        // On a small screen the message covers the second card, and the tap would land on it.
+        rule.waitUntilDoesNotExist(hasText("needs your OK", substring = true), 15_000)
         open("Other Box")
         waitText("2 copies")
         clean()

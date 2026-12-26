@@ -4,7 +4,11 @@ The app asks for `https://www.googleapis.com/auth/drive`, a **restricted** scope
 recognises the app by package name + signing certificate.
 
 ## 1. Turn it on for testing (owner, about 15 minutes)
-In [Google Cloud Console](https://console.cloud.google.com), project = the one behind Firebase:
+**Done on 26 Dec 2026** in the Google Cloud project `cloneout`: 1, 3, 4, 5, and of 2 the name and emails. Still open: logo, homepage, privacy policy and
+domain in 2 (needed for verification, after the merge to `main`), then 6 and 7. Test user: the owner's account.
+
+In [Google Cloud Console](https://console.cloud.google.com), in a **separate project for Cloneout**. Not the Firebase project (Movieverse): its sign-in
+screen, publishing status and 100-user cap are shared with the live MovieBuddy and ColorSort apps, and the steps below would change them:
 1. APIs & Services → Library → **Google Drive API** → Enable.
 2. Google Auth Platform → Branding: app name `Cloneout`, support and contact email, logo `docs/store/icon-512.png`,
    homepage `https://dpjha84.github.io/DuplicateCleaner.android/`, privacy policy `.../privacy.html`, authorised domain `dpjha84.github.io`.
@@ -12,7 +16,9 @@ In [Google Cloud Console](https://console.cloud.google.com), project = the one b
 4. Data access: add the scope `.../auth/drive`.
 5. Clients → Create → Android, package `com.dpjha.cloneout`, once per SHA-1:
    - Play Console → Test and release → App integrity → **App signing key** certificate (installs from Play)
+   - the **previous app signing key** on the same page (the key was upgraded, so some installs may still use it)
    - the **Upload key** certificate on the same page (CI's `-release.apk`)
+   The page also lists a post-quantum key (`14:C4:…`), not registered. If sign-in fails only in installs from Play, add it too.
    CI's debug APKs are signed with a different key every time, so Drive sign-in never works in them.
 6. GitHub → Settings → Secrets and variables → Actions → Variables: `DRIVE_ENABLED` = `true`. Without it, release builds have no Drive.
 7. Push, install the `-release.apk`, connect, and try a clean and an Undo with files you can spare.
