@@ -40,7 +40,7 @@ fun CleanConfirmDialog(state: UiState, summary: SelectionSummary, onConfirm: () 
                     formatSize(summary.bytes) + when {
                         cloud != null -> " · you can undo, or restore them from ${cloud.name}'s trash for ${cloud.trashDays} days."
                         !toTrash -> " · this can't be undone."
-                        byAndroid -> " · Android asks you to confirm, then keeps them in your phone's trash for 30 days."
+                        byAndroid -> " · Android asks you to confirm, then keeps them in your device's trash for 30 days."
                         else -> " · you can undo, or restore them from Trash later."
                     }
                 )

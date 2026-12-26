@@ -1548,7 +1548,7 @@ class MainViewModel internal constructor(
         val summaryText = when {
             mode == CleanMode.DELETE -> "Deleted ${countOf(gone.size, "file")} · freed ${formatSize(doneBytes)}"
             ownTrash -> "Moved ${countOf(gone.size, "file")} (${formatSize(doneBytes)}) to Trash"
-            else -> "Moved ${countOf(gone.size, "file")} (${formatSize(doneBytes)}) to your phone's trash"
+            else -> "Moved ${countOf(gone.size, "file")} (${formatSize(doneBytes)}) to your device's trash"
         }
         val text = summaryText + if (failed > 0) " · $failed failed" else ""
         toast(text, if (lastClean != null) SnackAction.UNDO else null)

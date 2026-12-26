@@ -95,7 +95,7 @@ phone. The app must stay open during a scan; there is no background service yet.
 > a MediaStore-only scan (media files, no special permission).
 
 ## Welcome page and cloud storage (1.6.0)
-- **Welcome story** (`ui/WelcomeScreen.kt`, drawings in `ui/StoryPictures.kt`), once on a fresh install: four slides of 4 seconds, "Scan my phone" on each, the phone's
+- **Welcome story** (`ui/WelcomeScreen.kt`, drawings in `ui/StoryPictures.kt`), once on a fresh install: four slides of 4 seconds, "Scan my device" on each, the phone's
   real storage on the last. All cloud providers share one slide. Tap a side or swipe to move, hold to pause; it stands still with animations off or a
   screen reader on. `welcome_choice` says what they chose (`choice`) and on which slide (`slide`).
 - **Google Drive** (`cloud/`): extra copies (by Google's md5 checksum), files of 50 MB and more, and files on the phone that are in Drive too.

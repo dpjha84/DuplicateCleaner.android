@@ -149,10 +149,10 @@ fun PaywallDialog(state: UiState, selected: SelectionSummary?, actions: ProActio
                     }
                     Spacer(Modifier.height(4.dp))
                     Perk("Clean similar photos")
-                    Perk(if (state.cloud.cards.isEmpty()) "Unlimited cleanup" else "Unlimited cleanup, phone and cloud")
+                    Perk(if (state.cloud.cards.isEmpty()) "Unlimited cleanup" else "Unlimited cleanup, device and cloud")
                     Perk("No ads")
                     Perk("One payment, no subscription")
-                    Perk("Works on any phone with your Google account")
+                    Perk("Works on any device with your Google account")
                     Spacer(Modifier.height(4.dp))
                     // Ads and the free allowance only apply to exact duplicates.
                     if (!state.similarLocked) OutlinedButton(

@@ -46,7 +46,7 @@ fun AccessExplainerDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Bullet(Icons.Rounded.Search, "It compares them to find copies. \"Photos & videos\" is enough to start.")
-                Bullet(Icons.Rounded.Lock, "Everything is checked on your phone. Nothing is uploaded.")
+                Bullet(Icons.Rounded.Lock, "Everything is checked on your device. Nothing is uploaded.")
                 Bullet(Icons.Rounded.RestoreFromTrash, "Nothing is cleaned until you say so.")
                 Bullet(Icons.Rounded.FolderOpen, "\"All files\" also covers documents, downloads and APKs. You turn it on in Android's settings.")
             }

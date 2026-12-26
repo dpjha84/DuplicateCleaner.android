@@ -221,7 +221,7 @@ fun WelcomeScreen(
             ) {
                 Icon(Icons.Rounded.Search, null)
                 Spacer(Modifier.width(8.dp))
-                Text("Scan my phone", fontWeight = FontWeight.SemiBold)
+                Text("Scan my device", fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -257,7 +257,7 @@ private fun PhoneStorage(storage: StorageInfo?) {
         StorageBar(storage.usedFraction, height = 14.dp)
         Spacer(Modifier.height(8.dp))
         Text(
-            "${formatSize(storage.used)} of ${formatSize(storage.total)} used on this phone",
+            "${formatSize(storage.used)} of ${formatSize(storage.total)} used on this device",
             style = MaterialTheme.typography.titleMedium, color = Color.White, textAlign = TextAlign.Center
         )
     }

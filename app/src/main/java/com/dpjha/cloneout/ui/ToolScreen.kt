@@ -150,9 +150,9 @@ fun ToolScreen(
                         Tool.SCREENSHOTS -> "No screenshots"
                     },
                     subtitle = when (tool) {
-                        Tool.LARGE -> "Nothing over 50 MB turned up on your phone."
-                        Tool.WHATSAPP -> "WhatsApp isn't installed here, or it hasn't saved any media on this phone."
-                        Tool.SCREENSHOTS -> "There are no screenshots on this phone."
+                        Tool.LARGE -> "Nothing over 50 MB turned up on your device."
+                        Tool.WHATSAPP -> "WhatsApp isn't installed here, or it hasn't saved any media on this device."
+                        Tool.SCREENSHOTS -> "There are no screenshots on this device."
                     },
                     actionLabel = "Back to Home",
                     onAction = vm::leaveResults,
@@ -193,7 +193,7 @@ fun ToolScreen(
                         line("wa-note") {
                             Text(
                                 "Chats stay. Cleaned photos and videos show as missing inside WhatsApp, and " +
-                                    (if (state.access == StorageAccess.MEDIA) "your phone's trash" else "Trash") +
+                                    (if (state.access == StorageAccess.MEDIA) "your device's trash" else "Trash") +
                                     " can bring them back.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant

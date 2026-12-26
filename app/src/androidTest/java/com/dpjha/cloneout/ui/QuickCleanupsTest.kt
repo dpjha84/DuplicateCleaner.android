@@ -98,7 +98,7 @@ class QuickCleanupsTest {
     @Test
     fun homeShowsFreeSpaceAndQuickCleanups() {
         rule.waitUntilAtLeastOneExists(SCAN_BUTTON, 20_000)
-        rule.onNodeWithText("Phone storage").assertIsDisplayed()
+        rule.onNodeWithText("Device storage").assertIsDisplayed()
         rule.onNodeWithText(" free", substring = true).assertIsDisplayed()
         rule.onNodeWithText("used", substring = true).assertIsDisplayed()
         rule.onNodeWithText("Quick cleanups").performScrollTo().assertIsDisplayed()

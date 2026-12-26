@@ -49,7 +49,7 @@ class WelcomeStoryTest {
 
     private fun onSlide(title: String) {
         rule.onNodeWithText(title).assertIsDisplayed()
-        rule.onNodeWithText("Scan my phone").assertIsDisplayed()
+        rule.onNodeWithText("Scan my device").assertIsDisplayed()
     }
 
     @Test
@@ -99,13 +99,13 @@ class WelcomeStoryTest {
     @Test
     fun everyWayOutNamesItsSlide_andDriveIsOnTheCloudSlide() {
         open(still = true)
-        rule.onNodeWithText("Scan my phone").performClick()
+        rule.onNodeWithText("Scan my device").performClick()
         rule.onNodeWithText("Scan Google Drive").assertDoesNotExist()
         repeat(2) { rule.onNodeWithContentDescription("Next slide").performClick() }
         onSlide(CLOUD)
         rule.onNodeWithText("Scan Google Drive").assertIsDisplayed().performClick()
         rule.onNodeWithContentDescription("Next slide").performClick()
-        rule.onNodeWithText("used on this phone", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("used on this device", substring = true).assertIsDisplayed()
         rule.onNodeWithContentDescription("Next slide").assertDoesNotExist()
         rule.onNodeWithText("Skip").performClick()
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
@@ -117,7 +117,7 @@ class WelcomeStoryTest {
         open(still = true, fontScale = 2f)
         repeat(4) { i ->
             rule.onNodeWithText("Skip").assertIsDisplayed()
-            rule.onNodeWithText("Scan my phone").assertIsDisplayed()
+            rule.onNodeWithText("Scan my device").assertIsDisplayed()
             if (i < 3) rule.onNodeWithContentDescription("Next slide").performClick()
         }
         rule.onRoot().assertIsDisplayed()

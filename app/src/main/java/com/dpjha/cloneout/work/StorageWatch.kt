@@ -58,7 +58,7 @@ object StorageWatch {
         if (!nm.areNotificationsEnabled()) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(CHANNEL, "Low storage", NotificationManager.IMPORTANCE_DEFAULT)
-            channel.description = "Tells you when your phone is almost out of space."
+            channel.description = "Tells you when your device is almost out of space."
             context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
         }
         val intent = Intent(context, MainActivity::class.java)
@@ -70,7 +70,7 @@ object StorageWatch {
         val text = "Only ${formatSize(info.free)} left. Clear WhatsApp junk, duplicates and old screenshots to make room."
         val n = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_launcher_monochrome)
-            .setContentTitle("Phone storage almost full")
+            .setContentTitle("Device storage almost full")
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(pending)

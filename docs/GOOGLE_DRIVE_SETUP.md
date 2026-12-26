@@ -52,7 +52,7 @@ the Drive API. There is no backend server, and Drive data is stored only on the 
 2. Open Cloneout → Google Drive → Connect. Show the whole Google consent screen, with the app name and the requested access readable.
 3. Results: extra copies in groups, one of each kept. Say: "Listing all files is needed to find copies in any folder."
 4. Clean up → confirm → open Drive's trash in a browser and show the file there → Undo in the app, and show it back.
-5. Large files, then On phone (compares checksums on the phone).
+5. Large files, then Device (compares checksums on the device).
 6. Settings → Cloud storage → Disconnect.
 Use a test account without private files.
 
