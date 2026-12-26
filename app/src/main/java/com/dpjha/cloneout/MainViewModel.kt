@@ -257,6 +257,9 @@ data class UiState(
         return SelectionSummary(files, files.sumOf { it.size }, fully)
     }
 
+    /** Everything but the best photo of each group. */
+    fun similarPicks(): Set<String> = similarGroups.flatMapTo(HashSet()) { g -> g.photos.drop(1).map { it.file.path } }
+
     fun similarSummary(): SelectionSummary {
         val files = ArrayList<MediaFile>()
         var fully = 0
@@ -1230,6 +1233,19 @@ class MainViewModel internal constructor(
     fun markReviewed(group: DuplicateGroup) =
         _state.update { it.copy(reviewed = it.reviewed + group.files.map { f -> f.path }) }
 
+    /** What the keep rule picks among the groups shown. */
+    fun picks(s: UiState): Set<String> = selectionFor(s.scopedGroups, s.keepRule, s.keepFolder, s.smart)
+
+    /** One tap for all groups shown: the rule's picks, or nothing. */
+    fun toggleAllPicks() = _state.update { s ->
+        val shown = s.scopedGroups.flatMapTo(HashSet()) { g -> g.files.map { it.path } }
+        s.copy(selected = (s.selected - shown) + allOrNone(s.selected.intersect(shown), picks(s)))
+    }
+
+    fun toggleAllSimilar() = _state.update { s ->
+        s.copy(similarSelected = allOrNone(s.similarSelected, s.similarPicks()))
+    }
+
     fun toggleReviewOnly() = _state.update { it.copy(reviewOnly = !it.reviewOnly) }
 
     // ---- Cleaning ----
@@ -1805,7 +1821,17 @@ class MainViewModel internal constructor(
 }
 
 /** "1 file", "12 files". */
-fun countOf(n: Int, what: String): String = if (n == 1) "1 $what" else "$n ${what}s"
+fun countOf(n: Int, what: String): String = if (n == 1) "1 $what" else "${formatCount(n)} ${what}s"
+
+/** "45,412" */
+fun formatCount(n: Int): String = "%,d".format(n)
+
+/**
+ * One tap for all groups: exactly the safe [picks], or nothing when they are all selected already. Not added to
+ * what was ticked by hand: together they could be every copy of a group.
+ */
+fun allOrNone(selected: Set<String>, picks: Set<String>): Set<String> =
+    if (selected.isNotEmpty() && selected.containsAll(picks)) emptySet() else picks
 
 fun formatSize(bytes: Long): String {
     if (bytes < 1024) return "$bytes B"

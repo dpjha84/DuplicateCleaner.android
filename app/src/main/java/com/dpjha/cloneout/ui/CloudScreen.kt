@@ -46,6 +46,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -54,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil.ImageLoader
 import com.dpjha.cloneout.MainViewModel
@@ -68,6 +70,7 @@ import com.dpjha.cloneout.data.DuplicateGroup
 import com.dpjha.cloneout.data.FileKind
 import com.dpjha.cloneout.data.MediaFile
 import com.dpjha.cloneout.data.StorageAccess
+import com.dpjha.cloneout.formatCount
 import com.dpjha.cloneout.formatSize
 
 /**
@@ -106,7 +109,12 @@ fun CloudScreen(
             CloudPhase.CONNECTING -> Working("Connecting to ${info.name}…", null, null, vm::leaveResults)
             CloudPhase.SCANNING -> Working(
                 "Looking through ${info.name}…",
-                if (cloud.listed > 0) "${countOf(cloud.listed, "file")} checked" else null,
+                when {
+                    cloud.listed == 0 -> null
+                    cloud.listed < BIG_CLOUD -> "${countOf(cloud.listed, "file")} checked"
+                    else -> "${countOf(cloud.listed, "file")} checked\n\nThis takes a few minutes the first time. " +
+                        "If you leave, it goes on from here next time."
+                },
                 null, vm::leaveResults
             )
             CloudPhase.FAILED -> EmptyState(
@@ -195,17 +203,19 @@ fun CloudScreen(
     }
 }
 
+/** From this many files on, the first scan is long enough to say so. */
+private const val BIG_CLOUD = 5_000
 private const val PHONE_LIMITED = "Allow full access to also compare documents, downloads and other files."
 
 @Composable
 private fun Sections(cloud: CloudState, vm: MainViewModel) {
     val own = remember(cloud.groups, cloud.synced) { cloud.splitGroups().first.size }
     val tabs: List<Triple<CloudSection, String, ImageVector>> = listOf(
-        Triple(CloudSection.DUPLICATES, "Copies $own", Icons.Rounded.ContentCopy),
-        Triple(CloudSection.LARGE, "Large ${cloud.large.size}", Icons.Rounded.Storage),
+        Triple(CloudSection.DUPLICATES, "Copies ${formatCount(own)}", Icons.Rounded.ContentCopy),
+        Triple(CloudSection.LARGE, "Large ${formatCount(cloud.large.size)}", Icons.Rounded.Storage),
         Triple(
             CloudSection.PHONE,
-            if (cloud.phoneCheck == PhoneCheck.DONE) "On phone ${cloud.phoneFiles.size}" else "On phone",
+            if (cloud.phoneCheck == PhoneCheck.DONE) "On phone ${formatCount(cloud.phoneFiles.size)}" else "On phone",
             Icons.Rounded.PhoneAndroid
         )
     )
@@ -234,15 +244,16 @@ private fun CloudResults(
 ) {
     val cloud = state.cloud
     val (own, fromComputer) = remember(cloud.groups, cloud.synced) { cloud.splitGroups() }
-    LazyColumn(
-        modifier,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(if (cloud.section == CloudSection.DUPLICATES) 12.dp else 8.dp)
-    ) {
+    /** "Only selected" is on: what was selected at that moment. */
+    var only by remember(cloud.section, cloud.groups, cloud.large, cloud.phoneFiles) { mutableStateOf<Set<String>?>(null) }
+    val toggleOnly = { only = if (only != null) null else if (cloud.section == CloudSection.DUPLICATES) cloud.selected else cloud.listSelected }
+    val total = remember(cloud.groups, cloud.selected) { (cloud.picks() + cloud.selected).size }
+    key(cloud.section) {
+    AdaptiveList(modifier, spacing = if (cloud.section == CloudSection.DUPLICATES) 12.dp else 8.dp) {
         item(key = "hero") {
             val (bytes, text) = when (cloud.section) {
                 CloudSection.DUPLICATES -> cloud.freeable to if (own.isEmpty()) "in extra copies outside synced folders"
-                else "in extra copies · ${own.sumOf { it.files.size }} files in ${countOf(own.size, "group")}"
+                else "in extra copies · ${formatCount(own.sumOf { it.files.size })} files in ${countOf(own.size, "group")}"
                 CloudSection.LARGE -> cloud.large.sumOf { it.size } to
                     "in ${countOf(cloud.large.size, "large file")}" + if (cloud.largeSelected.isEmpty()) " · nothing is selected yet" else ""
                 CloudSection.PHONE -> cloud.phoneFiles.sumOf { it.size } to
@@ -254,7 +265,10 @@ private fun CloudResults(
         if (cloud.section != CloudSection.PHONE && trashed > 0) item(key = "trash") { CloudTrashNote(info, trashed) }
 
         if (cloud.section == CloudSection.DUPLICATES) {
-            items(own, key = { it.files.first().path }) { CloudGroupCard(it, cloud, imageLoader, vm, onPreview) }
+            if (own.size >= BULK_FROM && total > 0) item(key = "select-all") {
+                SelectAllRow(cloud.selected.size, total, only != null, if (own.size > LONG_LIST) toggleOnly else null) { vm.cloud.toggleAll() }
+            }
+            items(only?.let { o -> own.filter { g -> g.files.any { it.path in o } } } ?: own, key = { it.files.first().path }) { CloudGroupCard(it, cloud, imageLoader, vm, onPreview) }
             if (fromComputer.isNotEmpty()) {
                 item(key = "synced") {
                     CloudNote(
@@ -269,19 +283,26 @@ private fun CloudResults(
                 }
             }
         } else {
-            cloudList(cloud, imageLoader, vm, onPreview)
+            cloudList(cloud, imageLoader, vm, only, toggleOnly, onPreview)
         }
         if (cloud.section == CloudSection.PHONE && state.access == StorageAccess.MEDIA) {
             item(key = "limited") { LimitedAccessBanner(onUpgradeAccess, text = PHONE_LIMITED) }
         }
     }
+    }
 }
 
-private fun LazyListScope.cloudList(cloud: CloudState, imageLoader: ImageLoader, vm: MainViewModel, onPreview: (MediaFile) -> Unit) {
+private fun LazyListScope.cloudList(
+    cloud: CloudState, imageLoader: ImageLoader, vm: MainViewModel,
+    only: Set<String>?, onOnly: () -> Unit, onPreview: (MediaFile) -> Unit
+) {
     item(key = "select-all") {
-        SelectAllRow(cloud.listSelected.size, cloud.list.size, onClick = { vm.cloud.toggleAll() })
+        SelectAllRow(
+            cloud.listSelected.size, cloud.list.size, only != null, if (cloud.list.size > LONG_LIST) onOnly else null,
+            onClick = { vm.cloud.toggleAll() }
+        )
     }
-    items(cloud.list, key = { it.path }) { file ->
+    items(only?.let { o -> cloud.list.filter { it.path in o } } ?: cloud.list, key = { it.path }) { file ->
         FileSelectRow(
             file = file,
             facts = cloud.noteOn(file),
@@ -325,7 +346,7 @@ private fun CloudGroupCard(
                 )
             }
         } else {
-            group.files.forEach { file ->
+            GroupRows(group.files, group.files.first().path) { file ->
                 FileCheckRow(
                     file = file,
                     checked = file.path in cloud.selected,
@@ -400,7 +421,10 @@ private fun Working(title: String, detail: String?, progress: Float?, onCancel: 
         Text(title, style = MaterialTheme.typography.titleMedium)
         if (detail != null) {
             Spacer(Modifier.height(4.dp))
-            Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
         }
         if (onCancel != null) {
             Spacer(Modifier.height(24.dp))

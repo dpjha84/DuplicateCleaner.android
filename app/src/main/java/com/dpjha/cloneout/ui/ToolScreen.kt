@@ -58,6 +58,8 @@ import com.dpjha.cloneout.data.Tool
 import com.dpjha.cloneout.data.WaCategory
 import com.dpjha.cloneout.data.isWaSent
 import com.dpjha.cloneout.data.waCategoryOf
+import com.dpjha.cloneout.countOf
+import com.dpjha.cloneout.formatCount
 import com.dpjha.cloneout.formatSize
 import java.text.DateFormat
 import java.util.Date
@@ -80,6 +82,8 @@ fun ToolScreen(
     val visible = remember(state.toolFiles, state.largeMinBytes, state.toolKind, state.waCategory, state.tool) {
         state.toolVisible
     }
+    /** "Only selected" is on: what was selected at that moment. Another filter starts afresh. */
+    var only by remember(state.toolFiles, state.largeMinBytes, state.toolKind, state.waCategory, state.tool) { mutableStateOf<Set<String>?>(null) }
     val summary = remember(visible, state.toolSelected) { state.toolSummary(visible) }
     // Photos & videos only: say what this list leaves out (screenshots are photos, so nothing is missing).
     val limitedText = if (state.access != StorageAccess.MEDIA) null else when (tool) {
@@ -120,7 +124,7 @@ fun ToolScreen(
                     if (state.toolScanned > 0) {
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "${state.toolScanned} files checked",
+                            "${countOf(state.toolScanned, "file")} checked",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -157,16 +161,12 @@ fun ToolScreen(
             }
 
             else -> {
-                LazyColumn(
-                    Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                AdaptiveList(Modifier.weight(1f), spacing = 8.dp) {
                     item(key = "hero") {
                         HeroSummary(
                             state,
                             visible.sumOf { it.size },
-                            "in ${visible.size} " + when (tool) {
+                            "in ${formatCount(visible.size)} " + when (tool) {
                                 Tool.LARGE -> "large files"
                                 Tool.WHATSAPP -> "WhatsApp files"
                                 Tool.SCREENSHOTS -> "screenshots"
@@ -212,9 +212,13 @@ fun ToolScreen(
                         }
                     } else {
                         item(key = "select-all") {
-                            SelectAllRow(summary.count, visible.size, onClick = vm::toggleSelectAllTool)
+                            SelectAllRow(
+                                summary.count, visible.size, only != null,
+                                if (visible.size > LONG_LIST) ({ only = if (only == null) state.toolSelected else null }) else null,
+                                vm::toggleSelectAllTool
+                            )
                         }
-                        items(visible, key = { it.path }) { file ->
+                        items(only?.let { o -> visible.filter { it.path in o } } ?: visible, key = { it.path }) { file ->
                             ToolRow(
                                 file = file,
                                 tool = tool,
@@ -337,7 +341,7 @@ private fun LargeFilters(state: UiState, vm: MainViewModel) {
                     FilterChip(
                         selected = state.toolKind == kind,
                         onClick = { vm.setToolKind(if (state.toolKind == kind) null else kind) },
-                        label = { Text("${kind.label} $n") },
+                        label = { Text("${kind.label} ${formatCount(n)}") },
                         leadingIcon = { Icon(kind.icon, null, Modifier.size(18.dp)) }
                     )
                 }

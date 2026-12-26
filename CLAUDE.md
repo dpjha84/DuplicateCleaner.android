@@ -6,6 +6,8 @@
 - Calm by default: no red banners or coloured pills on every row. Error colour only for real danger
   (deleting for good, removing every copy).
 - Fewest taps that are still safe: undo beats confirm dialogs where the action is reversible.
+- Every list adapts to its volume (a few files or thousands): use `ui/AdaptiveList.kt` for lists, `GroupRows` for long
+  groups, `SelectAllRow` for one tap on everything, and `formatCount` / `countOf` for numbers.
 - Before adding UI, reuse the shared components in `ui/GroupUi.kt` and `ui/Components.kt`.
 - Check new screens against the existing ones before shipping; screenshots from the owner are the
   reference for what "cluttered" means.

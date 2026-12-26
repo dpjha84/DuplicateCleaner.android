@@ -92,6 +92,9 @@ data class CloudState(
     /** Copies in [g] beyond the first, without the synced ones. */
     fun extras(g: DuplicateGroup): Int = (g.files.count { it.path !in synced } - 1).coerceAtLeast(0)
 
+    /** What the scan picked and is still there. */
+    fun picks(): Set<String> = groups.flatMapTo(HashSet()) { g -> g.files.filter { it.path in suggested }.map { it.path } }
+
     /** Groups with extra copies of the user's own, and the ones that only repeat because a computer is synced. */
     fun splitGroups(): Pair<List<DuplicateGroup>, List<DuplicateGroup>> = groups.partition { extras(it) > 0 }
 

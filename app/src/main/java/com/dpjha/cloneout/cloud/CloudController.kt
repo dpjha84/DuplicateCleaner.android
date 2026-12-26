@@ -3,6 +3,7 @@ package com.dpjha.cloneout.cloud
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import com.dpjha.cloneout.allOrNone
 import com.dpjha.cloneout.data.MediaFile
 import com.dpjha.cloneout.telemetry.Telemetry
 import kotlinx.coroutines.CancellationException
@@ -239,6 +240,7 @@ class CloudController(
     private fun Set<String>.flip(path: String) = if (path in this) this - path else this + path
 
     fun toggleAll() = update { s ->
+        if (s.section == CloudSection.DUPLICATES) return@update s.copy(selected = allOrNone(s.selected, s.picks()))
         val paths = s.list.mapTo(HashSet()) { it.path }
         s.withListSelected(if (s.listSelected.containsAll(paths)) emptySet() else paths)
     }

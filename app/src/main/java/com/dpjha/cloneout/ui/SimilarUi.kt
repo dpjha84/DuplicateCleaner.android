@@ -72,6 +72,8 @@ import com.dpjha.cloneout.data.Sensitivity
 import com.dpjha.cloneout.data.SimilarGroup
 import com.dpjha.cloneout.data.SimilarKind
 import com.dpjha.cloneout.data.SimilarPhoto
+import com.dpjha.cloneout.countOf
+import com.dpjha.cloneout.formatCount
 import com.dpjha.cloneout.formatSize
 import java.io.File
 
@@ -83,13 +85,15 @@ fun LazyListScope.similarItems(
     pro: ProActions,
     reclaim: Long,
     photoCount: Int,
+    only: Set<String>?,
+    onOnly: (() -> Unit)?,
     onPreview: (String) -> Unit
 ) {
     if (state.similarRunning) {
         item(key = "similar-progress") { SimilarProgress(state.similarProgress) }
     } else if (state.similarGroups.isNotEmpty()) {
         item(key = "similar-hero") {
-            HeroSummary(state, reclaim, "$photoCount photos in ${state.similarGroups.size} groups", pro)
+            HeroSummary(state, reclaim, "${formatCount(photoCount)} photos in ${countOf(state.similarGroups.size, "group")}", pro)
         }
     }
     item(key = "similar-level") { LevelChips(state.similarLevel, vm::setSimilarLevel) }
@@ -113,9 +117,17 @@ fun LazyListScope.similarItems(
             }
         }
     }
+    // Free users can't clean these, so there is nothing to choose for all of them.
+    if (state.isPro && !state.similarRunning && state.similarGroups.size >= BULK_FROM) {
+        item(key = "similar-select-all") {
+            val total = remember(state.similarGroups, state.similarSelected) { (state.similarPicks() + state.similarSelected).size }
+            SelectAllRow(state.similarSelected.size, total, only != null, onOnly, vm::toggleAllSimilar)
+        }
+    }
     // Free users get a full taste of the first few groups; the rest are blurred teasers.
     val visibleFull = if (state.isPro) state.similarGroups.size else minOf(FREE_SIMILAR_GROUPS, state.similarGroups.size)
-    items(state.similarGroups.take(visibleFull), key = { it.bestPath }) { group ->
+    val full = state.similarGroups.take(visibleFull)
+    items(only?.let { o -> full.filter { g -> g.photos.any { it.file.path in o } } } ?: full, key = { it.bestPath }) { group ->
         SimilarGroupCard(group, state.similarSelected, imageLoader, vm, locked = false, onPreview = onPreview, onLocked = pro.openPaywall)
     }
     val lockedGroups = state.similarGroups.drop(visibleFull)

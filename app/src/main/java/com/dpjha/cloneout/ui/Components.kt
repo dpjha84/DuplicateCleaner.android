@@ -1,5 +1,8 @@
 package com.dpjha.cloneout.ui
 
+import com.dpjha.cloneout.formatCount
+import androidx.compose.material3.IconToggleButton
+import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -273,11 +276,22 @@ fun PlayBadge(size: Dp, modifier: Modifier = Modifier) {
 
 // ---- Rows of the plain lists (large files, WhatsApp, screenshots, cloud) ----
 
-/** "3 of 20 selected", and one tap for all of them. */
+/**
+ * "3 of 20 selected", and one tap for all of them. Long lists also get [onOnly]: show only what was selected
+ * when it was tapped, so unticking something doesn't make it jump away.
+ */
 @Composable
-fun SelectAllRow(selected: Int, total: Int, onClick: () -> Unit) {
+fun SelectAllRow(selected: Int, total: Int, only: Boolean = false, onOnly: (() -> Unit)? = null, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("$selected of $total selected", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+        Text(
+            "${formatCount(selected)} of ${formatCount(total)} selected",
+            style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f)
+        )
+        if (onOnly != null && (only || selected in 1 until total || total > LONG_LIST && selected > 0)) {
+            IconToggleButton(checked = only, onCheckedChange = { onOnly() }) {
+                Icon(Icons.Rounded.FilterList, if (only) "Show all files" else "Show only selected")
+            }
+        }
         TextButton(onClick = onClick) { Text(if (total > 0 && selected == total) "Clear" else "Select all") }
     }
 }

@@ -54,6 +54,7 @@ import com.dpjha.cloneout.UiState
 import com.dpjha.cloneout.data.MediaFile
 import com.dpjha.cloneout.data.StorageAccess
 import com.dpjha.cloneout.countOf
+import com.dpjha.cloneout.formatCount
 import com.dpjha.cloneout.formatSize
 
 private enum class TrashConfirm { DELETE_SELECTED, EMPTY_ALL }
@@ -74,7 +75,7 @@ fun TrashScreen(state: UiState, vm: MainViewModel, imageLoader: ImageLoader) {
             if (selecting) {
                 IconButton(onClick = vm::clearTrashSelection) { Icon(Icons.Rounded.Close, "Clear selection") }
                 Text(
-                    "${state.trashSelected.size} selected",
+                    "${formatCount(state.trashSelected.size)} selected",
                     style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.weight(1f)
                 )
@@ -127,10 +128,7 @@ fun TrashScreen(state: UiState, vm: MainViewModel, imageLoader: ImageLoader) {
                 }
             )
         } else {
-            LazyColumn(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
+            AdaptiveList(spacing = 2.dp) {
                 item(key = "info") {
                     Card(
                         Modifier.fillMaxWidth().padding(bottom = 8.dp),
@@ -165,7 +163,7 @@ fun TrashScreen(state: UiState, vm: MainViewModel, imageLoader: ImageLoader) {
                             onClick = toggle
                         )
                         Text(
-                            if (count == 0) "Select all" else "$count of $total selected",
+                            if (count == 0) "Select all" else "${formatCount(count)} of ${formatCount(total)} selected",
                             style = MaterialTheme.typography.labelLarge
                         )
                     }

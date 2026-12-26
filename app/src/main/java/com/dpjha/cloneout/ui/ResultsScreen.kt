@@ -63,6 +63,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -84,6 +85,7 @@ import com.dpjha.cloneout.data.MediaFile
 import com.dpjha.cloneout.data.StorageAccess
 import com.dpjha.cloneout.countOf
 import com.dpjha.cloneout.folderStats
+import com.dpjha.cloneout.formatCount
 import com.dpjha.cloneout.formatSize
 
 @Composable
@@ -98,6 +100,9 @@ fun ResultsScreen(
     var showSheet by remember { mutableStateOf(false) }
     var previewPath by remember { mutableStateOf<String?>(null) }
     val similarTab = state.resultsTab == ResultsTab.SIMILAR
+    /** "Only selected" is on: what was selected at that moment. After a clean the whole list is back. */
+    var only by remember(similarTab, state.groups, state.similarGroups) { mutableStateOf<Set<String>?>(null) }
+    val toggleOnly = { only = if (only != null) null else if (similarTab) state.similarSelected else state.selected }
 
     // Derived data is cached; the lists can be thousands of groups long.
     val summary = remember(
@@ -151,13 +156,14 @@ fun ResultsScreen(
         TopRow(onBack = vm::leaveResults, onTune = onTune)
         if (state.similarScanned) ResultsTabs(state, vm)
 
-        LazyColumn(
-            Modifier.weight(1f),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+        val many = if (similarTab) state.similarGroups.size > LONG_LIST else state.groups.size > LONG_LIST
+        key(similarTab) {
+        AdaptiveList(Modifier.weight(1f)) {
             if (similarTab) {
-                similarItems(state, vm, imageLoader, pro, similarReclaim, similarPhotos) { previewPath = it }
+                similarItems(
+                    state, vm, imageLoader, pro, similarReclaim, similarPhotos,
+                    only = only, onOnly = if (many) toggleOnly else null
+                ) { previewPath = it }
             } else if (state.groups.isEmpty()) {
                 item(key = "identical-empty") {
                     Column(
@@ -171,7 +177,7 @@ fun ResultsScreen(
                 }
             } else {
                 item(key = "hero") {
-                    HeroSummary(state, totalReclaim, "can be reclaimed · $totalFiles files in ${countOf(state.groups.size, "group")}", pro)
+                    HeroSummary(state, totalReclaim, "can be reclaimed · ${formatCount(totalFiles)} files in ${countOf(state.groups.size, "group")}", pro)
                 }
                 if (kindCounts.size > 1) {
                     item(key = "filters") {
@@ -183,7 +189,17 @@ fun ResultsScreen(
                         ReviewBanner(reviewCount, state.reviewOnly, vm::toggleReviewOnly)
                     }
                 }
-                items(visible, key = { it.files.first().path }) { group ->
+                if (state.scopedGroups.size >= BULK_FROM && !state.reviewOnly) {
+                    item(key = "select-all") {
+                        val picks = remember(state.groups, state.typeFilter, state.keepRule, state.keepFolder, state.smart) { vm.picks(state) }
+                        val on = remember(state.groups, state.typeFilter, state.selected) { state.selectionSummary().files.map { it.path } }
+                        SelectAllRow(
+                            on.size, remember(picks, on) { (picks + on).size },
+                            only != null, if (many) toggleOnly else null, vm::toggleAllPicks
+                        )
+                    }
+                }
+                items(only?.let { o -> visible.filter { g -> g.files.any { it.path in o } } } ?: visible, key = { it.files.first().path }) { group ->
                     GroupCard(group, state, imageLoader, vm) { previewPath = it.path }
                 }
             }
@@ -191,6 +207,7 @@ fun ResultsScreen(
             if (state.access == StorageAccess.MEDIA && !similarTab) {
                 item(key = "limited") { LimitedAccessBanner(onUpgradeAccess) }
             }
+        }
         }
 
         BottomBar(state, summary, breakdown) {
@@ -330,7 +347,7 @@ private fun ResultsTabs(state: UiState, vm: MainViewModel) {
             selected = index == 0,
             onClick = { vm.setResultsTab(ResultsTab.IDENTICAL) },
             icon = { Icon(Icons.Rounded.ContentCopy, null, Modifier.size(20.dp)) },
-            text = { Text("Exact copies ${state.groups.size}") }
+            text = { Text("Exact copies ${formatCount(state.groups.size)}") }
         )
         Tab(
             selected = index == 1,
@@ -342,7 +359,7 @@ private fun ResultsTabs(state: UiState, vm: MainViewModel) {
                     null, Modifier.size(20.dp)
                 )
             },
-            text = { Text(if (state.similarRunning) "Similar" else "Similar ${state.similarGroups.size}") }
+            text = { Text(if (state.similarRunning) "Similar" else "Similar ${formatCount(state.similarGroups.size)}") }
         )
     }
 }
@@ -418,13 +435,13 @@ private fun KindFilters(
         FilterChip(
             selected = selected == null,
             onClick = { vm.setTypeFilter(null) },
-            label = { Text("All $total") }
+            label = { Text("All ${formatCount(total)}") }
         )
         counts.entries.sortedByDescending { it.value }.forEach { (kind, n) ->
             FilterChip(
                 selected = selected == kind,
                 onClick = { vm.setTypeFilter(if (selected == kind) null else kind) },
-                label = { Text("${kind.label} $n") },
+                label = { Text("${kind.label} ${formatCount(n)}") },
                 leadingIcon = { Icon(kind.icon, null, Modifier.size(18.dp)) }
             )
         }
@@ -500,7 +517,7 @@ private fun GroupCard(
                 )
             }
         } else {
-            files.forEach { file ->
+            GroupRows(files, group.files.first().path) { file ->
                 FileCheckRow(
                     file = file,
                     checked = file.path in state.selected,
