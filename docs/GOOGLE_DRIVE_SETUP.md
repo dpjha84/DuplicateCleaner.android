@@ -27,7 +27,8 @@ screen, publishing status and 100-user cap are shared with the live MovieBuddy a
 Until it is approved, people see "Google hasn't verified this app", and at most 100 people can ever connect. So **don't put a build with
 `DRIVE_ENABLED=true` on the production track before approval**; internal testing is fine. Allow several weeks.
 1. Merge to `main` so the homepage and the new privacy policy are live. Verify the homepage in [Search Console](https://search.google.com/search-console)
-   (URL prefix, HTML file in `docs/`) with the same Google account.
+   (URL prefix, HTML file in `docs/`) with the same Google account. Merged on 26 Dec 2026.
+   `docs/googlee03e7addfb902ea0.html` proves ownership: never delete it.
    If Google doesn't accept a github.io address as the authorised domain, a domain of your own is needed (about ₹800 a year).
 2. Record the video below, upload it to YouTube as Unlisted.
 3. Audience → Publish app, then Verification centre → submit with the texts below.
