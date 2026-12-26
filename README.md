@@ -203,6 +203,8 @@ Two list tools on the Home screen, next to the duplicate scan (`data/FileFinder.
 
 ## WhatsApp & photo cleaner (1.4.0)
 Repositioned around what built-in cleaners do badly: WhatsApp junk, duplicate photos and screenshots.
+- **What a scan covers:** all file types, unless narrowed down in Settings → Duplicate scan (Home then says so).
+  Copies of unknown types ("Other") are listed last and never picked: an app or game may need each of them.
 - **Home** (`ui/HomeScreen.kt`): free space from `StatFs` (`data/StorageInfo.kt`, no permission), the
   "Find duplicates" scan with shortcuts to Screenshots and Large files, and "Also clean": WhatsApp and the clouds, with live sizes. Sizes come
   from the same finders the screens use, so the numbers match; counted at most once a minute, off the main thread.

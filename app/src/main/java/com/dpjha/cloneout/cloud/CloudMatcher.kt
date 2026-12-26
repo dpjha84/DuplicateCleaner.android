@@ -3,6 +3,7 @@ package com.dpjha.cloneout.cloud
 import com.dpjha.cloneout.data.DuplicateGroup
 import com.dpjha.cloneout.data.FileKind
 import com.dpjha.cloneout.data.MediaFile
+import com.dpjha.cloneout.data.UNKNOWN_TYPE_NOTE
 
 /** A phone file whose exact content is also in the cloud, with the cloud files that hold it. */
 class PhoneMatch(val file: MediaFile, val hash: String, val cloudIds: List<String>)
@@ -43,17 +44,19 @@ object CloudMatcher {
         val rest = ranked.drop(1)
         // Programs and projects need the same file in several places, and the computer would lose it too.
         // Other people may be using a shared file. The user decides about both.
-        val picked = rest.filter { !it.shared && !it.synced && !inProject(it) }.mapTo(HashSet()) { it.file.path }
+        val group = DuplicateGroup(keep.file.size, ranked.map { it.file }).withSharedKind()
+        val picked = if (group.unknownType) emptySet() else rest.filter { !it.shared && !it.synced && !inProject(it) }.mapTo(HashSet()) { it.file.path }
         val reason = when {
             picked.isEmpty() && rest.any { it.synced } -> "Synced from a computer: nothing is picked for you"
             picked.isEmpty() && rest.any { inProject(it) } -> "In a code project: nothing is picked for you"
+            group.unknownType -> UNKNOWN_TYPE_NOTE
             keep.shared && rest.any { !it.shared } -> "Keeps the one you share"
             !looksCopied(keep.file.name) && rest.all { looksCopied(it.file.name) } -> "Keeps the original name"
             !atTop(keep.file.folder) && rest.all { atTop(it.file.folder) } -> "Keeps the one in a folder"
             else -> "Keeps the oldest"
         }
         return Match(
-            DuplicateGroup(keep.file.size, ranked.map { it.file }).withSharedKind(),
+            group,
             keep.file.path,
             reason,
             picked,

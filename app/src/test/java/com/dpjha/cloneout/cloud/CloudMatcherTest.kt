@@ -37,6 +37,15 @@ class CloudMatcherTest {
         assertEquals("newest first", listOf("cloud:x:2", "cloud:x:1"), found.map { it.path })
     }
 
+    @Test fun unknownTypesAreShownButNotPicked() {
+        fun other(id: String) = f(id).let { it.copy(file = it.file.copy(name = "$id.dat", kind = FileKind.OTHER)) }
+        val m = only(other("1"), other("2"))
+        assertTrue(m.preselected.isEmpty())
+        assertEquals("nothing is promised", 0L, CloudState().withMatches(listOf(m)).freeable)
+        // One copy says what it is: then the others are the same.
+        assertEquals(1, only(other("1"), f("2")).preselected.size)
+    }
+
     @Test fun oneCopyAlwaysStays() {
         val m = only(f("1"), f("2"), f("3"))
         assertEquals(2, m.preselected.size)

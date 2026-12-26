@@ -419,7 +419,7 @@ data class UiState(
     /** Groups where Smart wasn't sure and the user hasn't looked yet. Heavy: wrap in remember(). */
     val reviewGroups: List<DuplicateGroup>
         get() = if (keepRule != KeepRule.SMART) emptyList() else scopedGroups.filter { g ->
-            choiceFor(g)?.confident == false && g.files.none { it.path in reviewed }
+            !g.unknownType && choiceFor(g)?.confident == false && g.files.none { it.path in reviewed }
         }
 
     /** Groups in display order: ones needing review first (or only those, if the filter is on). */
@@ -801,6 +801,7 @@ class MainViewModel internal constructor(
 
     fun toggleKind(kind: FileKind) {
         val next = _state.value.scanKinds.let { if (kind in it) it - kind else it + kind }
+        if (next.isEmpty()) return toast("Keep at least one file type")
         Telemetry.event("settings_change", "setting" to "scan_kind", "value" to "${kind.name.lowercase()}:${if (kind in next) "on" else "off"}")
         prefs.scanKinds = next
         _state.update { it.copy(scanKinds = next) }
@@ -978,10 +979,6 @@ class MainViewModel internal constructor(
     fun startScan(land: CleanType = CleanType.DUPLICATES) {
         refreshAllowance()
         val s = _state.value
-        if (s.scanKinds.isEmpty()) {
-            toast("Pick at least one file type to scan")
-            return
-        }
         closePlace()
         scanStartedAt = SystemClock.elapsedRealtime()
         Telemetry.event(
@@ -2012,7 +2009,7 @@ class MainViewModel internal constructor(
         rule: KeepRule,
         folder: String?,
         smart: Map<String, SmartChoice>
-    ): Set<String> = groups.flatMap { g ->
+    ): Set<String> = groups.filter { !it.unknownType }.flatMap { g ->
         val keep = keeper(g, rule, folder, smart)
         g.files.filter { it.path != keep.path }.map { it.path }
     }.toSet()

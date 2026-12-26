@@ -185,6 +185,43 @@ class TypeTabsTest {
     }
 
     @Test
+    fun unknownFileTypesAreShownButNotTicked_oneCanStillBeChosen() {
+        val data = ByteArray(5_000) { it.toByte() }
+        val same = FakeCloud.scene(3)
+        scanned = listOf("One", "Two").map { file("level.dat", data, it).copy(kind = FileKind.OTHER) } +
+            listOf(file("a.png", same), file("b.png", same, "Copies"))
+        start()
+        scan()
+        rule.runOnIdle {
+            val s = vm.state.value
+            assertEquals("unknown types last", listOf(FileKind.IMAGE, FileKind.OTHER), s.groups.map { it.kind })
+            assertEquals("only the photo's copy", listOf(FileKind.IMAGE), s.selectionSummary().files.map { it.kind })
+            assertTrue("nothing to look at", s.reviewGroups.none { it.unknownType })
+            vm.toggleAllPicks(); vm.toggleAllPicks()
+            assertEquals("select all leaves them out too", 1, vm.state.value.selected.size)
+        }
+        list().performScrollToNode(hasText("Unknown file type: nothing is picked for you"))
+        rule.runOnIdle { vm.resetGroup(vm.state.value.groups.first { it.unknownType }) }
+        rule.runOnIdle { assertEquals(2, vm.state.value.selected.size) }
+    }
+
+    @Test
+    fun scanSettingsAreInSettings_homeSaysWhenTheScanIsNarrowed() {
+        app.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().remove("kinds").commit()
+        start()
+        rule.runOnIdle { vm.setTab(com.dpjha.cloneout.Tab.SETTINGS) }
+        FileKind.entries.drop(1).forEach { rule.onNodeWithText(it.label).performScrollTo().performClick() }
+        rule.onNodeWithText("Photos").performScrollTo().performClick()
+        rule.runOnIdle {
+            assertEquals("the last one stays", setOf(FileKind.IMAGE), vm.state.value.scanKinds)
+            vm.setTab(com.dpjha.cloneout.Tab.HOME)
+        }
+        rule.onNodeWithText("Scans 1 of 7 file types. Change in Settings.").performScrollTo().assertExists()
+        rule.onNodeWithText("Duplicate scan settings").assertDoesNotExist()
+        rule.runOnIdle { FileKind.entries.drop(1).forEach { vm.toggleKind(it) } }
+    }
+
+    @Test
     fun undoWorksFromAnotherTab() {
         shots = listOf(file("Screenshot_1.png", FakeCloud.scene(9), "Screenshots"), file("Screenshot_2.png", FakeCloud.scene(8), "Screenshots"))
         val same = FakeCloud.scene(3)

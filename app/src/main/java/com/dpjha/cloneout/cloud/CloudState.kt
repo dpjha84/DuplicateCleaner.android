@@ -131,7 +131,7 @@ data class CloudState(
     }
 
     /** What the extra copies take up, without files synced from a computer or in code projects. */
-    val freeable: Long get() = groups.sumOf { it.size * extras(it) }
+    val freeable: Long get() = groups.filter { !it.unknownType }.sumOf { it.size * extras(it) }
 
     /** Copies in [g] beyond the first, without the synced ones and those in code projects. */
     fun extras(g: DuplicateGroup): Int = (g.files.count { !needed(it.path) } - 1).coerceAtLeast(0)

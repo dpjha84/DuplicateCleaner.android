@@ -1,5 +1,3 @@
-@file:OptIn(ExperimentalLayoutApi::class)
-
 package com.dpjha.cloneout.ui
 
 import androidx.compose.foundation.layout.widthIn
@@ -7,8 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,7 +23,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.RestoreFromTrash
 import androidx.compose.material.icons.rounded.Search
@@ -38,16 +33,11 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,7 +59,6 @@ import com.dpjha.cloneout.ui.theme.BrandIndigo
 
 @Composable
 fun HomeScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit, onUpgradeAccess: () -> Unit = {}) {
-    var showKinds by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val counts = state.homeCounts
     // Sizes appear once counted; a small spinner only while the first count runs.
@@ -107,7 +96,6 @@ fun HomeScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit, onUpg
                 Spacer(Modifier.height(20.dp))
                 Button(
                     onClick = { onScan(null) },
-                    enabled = state.scanKinds.isNotEmpty(),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Color.White,
                         contentColor = BrandIndigo,
@@ -122,7 +110,9 @@ fun HomeScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit, onUpg
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "One copy of every file always stays.",
+                    // Narrowed down in Settings: say so, or missing results look like a fault.
+                    if (state.scanKinds.size == FileKind.entries.size) "One copy of every file always stays."
+                    else "Scans ${state.scanKinds.size} of ${FileKind.entries.size} file types. Change in Settings.",
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.White.copy(alpha = 0.85f),
                     modifier = Modifier.fillMaxWidth(),
@@ -165,51 +155,6 @@ fun HomeScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit, onUpg
                     action = "Connect".takeIf { account == null },
                     onClick = { vm.openCloud(c.info.id) }
                 )
-            }
-        }
-
-        // What the duplicate scan looks at: folded into one line, since most people never change it.
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-                Modifier.fillMaxWidth().clickable { showKinds = !showKinds },
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    SectionTitle("Duplicate scan settings")
-                    Text(
-                        when {
-                            state.scanKinds.size == FileKind.entries.size ->
-                                if (state.access == StorageAccess.MEDIA) "Photos and videos" else "All file types"
-                            state.scanKinds.isEmpty() -> "Nothing selected"
-                            else -> FileKind.entries.filter { it in state.scanKinds }.joinToString(", ") { it.label }
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                TextButton(onClick = { showKinds = !showKinds }) { Text(if (showKinds) "Done" else "Change") }
-            }
-            if (showKinds) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FileKind.entries.forEach { kind ->
-                        val selected = kind in state.scanKinds
-                        FilterChip(
-                            selected = selected,
-                            onClick = { vm.toggleKind(kind) },
-                            label = { Text(kind.label) },
-                            leadingIcon = {
-                                Icon(
-                                    if (selected) Icons.Rounded.Check else kind.icon,
-                                    null,
-                                    Modifier.size(18.dp)
-                                )
-                            }
-                        )
-                    }
-                }
             }
         }
     }

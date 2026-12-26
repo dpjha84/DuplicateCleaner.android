@@ -97,7 +97,8 @@ object WeeklyCheck {
                 val cache = FileHashCache(context)
                 val groups = DuplicateScanner(cache, parallelism = 2)
                     .findDuplicates(toHash, cache.loadAll(), verify = false)
-                for (g in groups) {
+                // What the results wouldn't tick isn't promised either.
+                for (g in groups.filter { !it.unknownType }) {
                     // Extra copies that are new; the original (or one copy) always stays.
                     val extraNew = minOf(g.files.count { it.path in newPaths }, g.files.size - 1)
                     dupFiles += extraNew

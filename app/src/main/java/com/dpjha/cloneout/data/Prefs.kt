@@ -17,6 +17,7 @@ class Prefs(context: Context) {
             ?.split(',')
             ?.mapNotNull { n -> FileKind.entries.firstOrNull { it.name == n } }
             ?.toSet()
+            ?.takeIf { it.isNotEmpty() }
             ?: FileKind.entries.toSet()
         set(v) = p.edit().putString(KEY_KINDS, v.joinToString(",") { it.name }).apply()
 

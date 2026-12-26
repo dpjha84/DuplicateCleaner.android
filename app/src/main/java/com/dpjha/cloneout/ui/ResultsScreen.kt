@@ -78,6 +78,7 @@ import com.dpjha.cloneout.CleanType
 import com.dpjha.cloneout.MainViewModel
 import com.dpjha.cloneout.Place
 import com.dpjha.cloneout.data.Tool
+import com.dpjha.cloneout.data.UNKNOWN_TYPE_NOTE
 import com.dpjha.cloneout.ResultsTab
 import com.dpjha.cloneout.UiState
 import com.dpjha.cloneout.data.DuplicateGroup
@@ -126,7 +127,9 @@ fun ResultsScreen(
         state.groups, state.smart, state.reviewed, state.keepRule, state.typeFilter
     ) { state.reviewGroups.size }
     val kindCounts = remember(state.groups) { state.groups.groupingBy { it.kind }.eachCount() }
-    val totalReclaim = remember(state.groups) { state.groups.sumOf { it.reclaimable } }
+    // Only what the app would pick; when that is nothing at all, what there is to look through.
+    val allUnknown = remember(state.groups) { state.groups.all { it.unknownType } }
+    val totalReclaim = remember(state.groups) { state.groups.filter { allUnknown || !it.unknownType }.sumOf { it.reclaimable } }
     val totalFiles = remember(state.groups) { state.groups.sumOf { it.files.size } }
     val similarReclaim = remember(state.similarGroups) { state.similarGroups.sumOf { it.reclaimable } }
     val similarPhotos = remember(state.similarGroups) { state.similarGroups.sumOf { it.photos.size } }
@@ -167,7 +170,7 @@ fun ResultsScreen(
                 }
             } else {
                 line("hero") {
-                    HeroSummary(state, totalReclaim, "can be reclaimed · ${formatCount(totalFiles)} files in ${countOf(state.groups.size, "group")}", pro)
+                    HeroSummary(state, totalReclaim, "${if (allUnknown) "in extra copies to look through" else "can be reclaimed"} · ${formatCount(totalFiles)} files in ${countOf(state.groups.size, "group")}", pro)
                 }
                 if (kindCounts.size > 1) {
                     line("filters") {
@@ -179,7 +182,8 @@ fun ResultsScreen(
                         ReviewBanner(reviewCount, state.reviewOnly, vm::toggleReviewOnly)
                     }
                 }
-                if (state.scopedGroups.size >= BULK_FROM && !state.reviewOnly) {
+                // Nothing to select at once when every group is of an unknown type.
+                if (state.scopedGroups.size >= BULK_FROM && !state.reviewOnly && state.scopedGroups.any { !it.unknownType }) {
                     line("select-all") {
                         val picks = remember(state.groups, state.typeFilter, state.keepRule, state.keepFolder, state.smart) { vm.picks(state) }
                         val on = remember(state.groups, state.typeFilter, state.selected) { state.selectionSummary().files.map { it.path } }
@@ -441,13 +445,13 @@ private fun GroupCard(
     onPreview: (MediaFile) -> Unit
 ) {
     val choice = if (state.keepRule == KeepRule.SMART) state.choiceFor(group) else null
-    val needsReview = choice?.confident == false && group.files.none { it.path in state.reviewed }
+    val needsReview = !group.unknownType && choice?.confident == false && group.files.none { it.path in state.reviewed }
     val files = remember(group) { group.files.sortedBy { it.dateModified } }
     val anySelected = files.any { it.path in state.selected }
 
     FileGroupCard(
         title = "${group.files.size} copies · ${formatSize(group.size)} each",
-        subtitle = choice?.reason,
+        subtitle = if (group.unknownType && !anySelected) UNKNOWN_TYPE_NOTE else choice?.reason,
         hint = if (needsReview) "Not sure which to keep. Take a look" else null,
         onHintAccept = { vm.markReviewed(group) },
         // One tap either way: keep every copy, or go back to keeping one.
