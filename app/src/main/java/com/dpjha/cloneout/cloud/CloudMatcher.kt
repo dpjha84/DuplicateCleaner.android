@@ -14,7 +14,7 @@ object CloudMatcher {
     const val PHONE_FLOOR = 100L * 1024
 
     /** One set of identical files: which one stays and why, and which are picked for cleaning. */
-    class Match(val group: DuplicateGroup, val keeper: String, val reason: String, val preselected: Set<String>)
+    class Match(val group: DuplicateGroup, val keeper: String, val reason: String, val preselected: Set<String>, val hash: String? = null)
 
     /** Identical files (same checksum and size). */
     fun duplicates(files: List<CloudFile>): List<Match> =
@@ -52,7 +52,8 @@ object CloudMatcher {
             DuplicateGroup(keep.file.size, ranked.map { it.file }).withSharedKind(),
             keep.file.path,
             reason,
-            picked
+            picked,
+            keep.hash
         )
     }
 

@@ -156,7 +156,16 @@ class CloudController(
     private suspend fun scan(p: CloudProvider) {
         val startedAt = System.currentTimeMillis()
         update { it.copy(phase = CloudPhase.SCANNING, listed = 0, problem = null) }
-        val all = p.listFiles(fresh) { n -> update { it.copy(listed = n) } }
+        var shownAt = 0L
+        val order = HashMap<Pair<String?, Long>, Int>()
+        val all = p.listFiles(fresh) { n, soFar ->
+            update { it.copy(listed = n) }
+            // A small account is done before there is anything to read.
+            if (n >= SHOW_FROM && System.currentTimeMillis() - shownAt >= SHOW_EVERY_MS) {
+                showSoFar(p, order, soFar)
+                shownAt = System.currentTimeMillis()
+            }
+        }
         val (matches, large) = withContext(Dispatchers.Default) { CloudMatcher.duplicates(all) to CloudMatcher.large(all) }
         files = all.associateBy { it.file.path }
         val synced = all.filter { it.synced }.mapTo(HashSet()) { it.file.path }
@@ -168,22 +177,30 @@ class CloudController(
             "cloud_scan_complete",
             "provider" to p.info.id, "duration_ms" to (System.currentTimeMillis() - startedAt)
         )
-        val picked = matches.flatMapTo(HashSet()) { it.preselected }
         update {
-            it.copy(
+            it.withMatches(matches).copy(
                 cards = cards(),
                 phase = CloudPhase.READY,
                 // Nothing to win: show what else there is instead of an empty tab.
                 section = if (freeable == 0L && large.isNotEmpty()) CloudSection.LARGE else CloudSection.DUPLICATES,
-                groups = groups,
-                reasons = matches.associate { m -> m.keeper to m.reason },
-                suggested = picked,
-                selected = picked,
                 shared = all.filter { f -> f.shared }.mapTo(HashSet()) { f -> f.file.path },
                 synced = synced,
                 large = large
             )
         }
+    }
+
+    /** Copies found so far, to look through while the scan goes on. New groups go to the end: nothing on screen moves. */
+    private suspend fun showSoFar(p: CloudProvider, order: HashMap<Pair<String?, Long>, Int>, soFar: () -> List<CloudFile>) {
+        val (matches, shared) = withContext(Dispatchers.Default) {
+            val files = soFar()
+            val found = CloudMatcher.duplicates(files)
+            found.forEach { m -> order.getOrPut(m.hash to m.group.size) { order.size } }
+            found.sortedBy { m -> order.getValue(m.hash to m.group.size) } to
+                files.filter { it.shared }.mapTo(HashSet()) { it.file.path }
+        }
+        if (matches.isEmpty()) return
+        update { if (it.open?.id == p.info.id && it.phase == CloudPhase.SCANNING) it.withMatches(matches).copy(shared = shared) else it }
     }
 
     /** Looks for phone files whose exact content is in the cloud too. [list] lists the phone's files. */
@@ -233,7 +250,7 @@ class CloudController(
     fun toggleSynced() = update { it.copy(showSynced = !it.showSynced) }
 
     fun toggle(file: MediaFile) = update { s ->
-        if (s.section == CloudSection.DUPLICATES) s.copy(selected = s.selected.flip(file.path))
+        if (s.section == CloudSection.DUPLICATES) s.copy(selected = s.selected.flip(file.path), touched = s.touched + file.path)
         else s.withListSelected(s.listSelected.flip(file.path))
     }
 
@@ -246,7 +263,8 @@ class CloudController(
     }
 
     /** One tap on a group: keep every copy, or go back to keeping one. */
-    fun keepAllOrOne(paths: List<String>) = update { s ->
+    fun keepAllOrOne(paths: List<String>) = update { before ->
+        val s = before.copy(touched = before.touched + paths)
         if (paths.any { it in s.selected }) s.copy(selected = s.selected - paths.toSet())
         else s.copy(selected = s.selected + paths.filter { it in s.suggested }.ifEmpty { paths.filter { it !in s.synced }.drop(1) })
     }
@@ -351,6 +369,10 @@ class CloudController(
     }
 
     companion object {
+        /** Copies are shown early from this many files on, and at most this often. */
+        const val SHOW_FROM = 2_000
+        private const val SHOW_EVERY_MS = 3_000L
+
         fun explain(info: CloudInfo, e: Exception): String = when (e) {
             is CloudException.Offline -> "You seem to be offline. Check your connection and try again."
             is CloudException.NeedsSignIn -> "Access to ${info.name} has ended. Try again to reconnect."

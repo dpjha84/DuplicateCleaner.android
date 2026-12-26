@@ -535,6 +535,8 @@ internal fun BottomBar(
     state: UiState,
     summary: com.dpjha.cloneout.SelectionSummary,
     breakdown: String? = null,
+    /** Files are still being found: choosing is fine, cleaning has to wait. */
+    scanning: Boolean = false,
     onClean: () -> Unit
 ) {
     val fits = state.fits(summary.bytes)
@@ -574,14 +576,14 @@ internal fun BottomBar(
                 }
                 Button(
                     onClick = onClean,
-                    enabled = summary.count > 0 && !state.cloudCleaning,
+                    enabled = summary.count > 0 && !state.cloudCleaning && !scanning,
                     modifier = Modifier.height(48.dp)
                 ) {
                     // Over the free allowance it is still "Clean up": the Pro screen offers what fits free.
                     val locked = state.similarLocked
                     Icon(if (locked) Icons.Rounded.Lock else Icons.Rounded.DeleteSweep, null, Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(if (locked) "Unlock" else if (state.cloudCleaning) "Cleaning…" else "Clean up")
+                    Text(if (scanning) "Scanning…" else if (locked) "Unlock" else if (state.cloudCleaning) "Cleaning…" else "Clean up")
                 }
             }
         }

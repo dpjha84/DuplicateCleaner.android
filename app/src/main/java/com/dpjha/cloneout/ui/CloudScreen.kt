@@ -37,6 +37,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Tab
@@ -107,7 +108,11 @@ fun CloudScreen(
 
         when (cloud.phase) {
             CloudPhase.CONNECTING -> Working("Connecting to ${info.name}…", null, null, vm::leaveResults)
-            CloudPhase.SCANNING -> Working(
+            CloudPhase.SCANNING -> if (cloud.previewing) {
+                ScanStrip(cloud.listed)
+                CloudResults(state, info, imageLoader, vm, pro, onUpgradeAccess, Modifier.weight(1f)) { previewPath = it.path }
+                BottomBar(state, remember(cloud) { cloud.summary() }, scanning = true) {}
+            } else Working(
                 "Looking through ${info.name}…",
                 when {
                     cloud.listed == 0 -> null
@@ -207,6 +212,24 @@ fun CloudScreen(
 private const val BIG_CLOUD = 5_000
 private const val PHONE_LIMITED = "Allow full access to also compare documents, downloads and other files."
 
+/** In the place of the tabs and as high as them, so the list doesn't move when the scan ends. */
+@Composable
+private fun ScanStrip(listed: Int) {
+    Column(Modifier.fillMaxWidth().height(TABS_HEIGHT)) {
+        Column(Modifier.weight(1f).padding(horizontal = 16.dp), verticalArrangement = Arrangement.Center) {
+            Text("Still looking · ${countOf(listed, "file")} checked", style = MaterialTheme.typography.titleSmall, maxLines = 1)
+            Text(
+                "Choose now, clean when the scan is done",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1
+            )
+        }
+        LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp))
+    }
+}
+
+/** Material's height for tabs with an icon and a label. */
+private val TABS_HEIGHT = 72.dp
+
 @Composable
 private fun Sections(cloud: CloudState, vm: MainViewModel) {
     val own = remember(cloud.groups, cloud.synced) { cloud.splitGroups().first.size }
@@ -253,7 +276,7 @@ private fun CloudResults(
         item(key = "hero") {
             val (bytes, text) = when (cloud.section) {
                 CloudSection.DUPLICATES -> cloud.freeable to if (own.isEmpty()) "in extra copies outside synced folders"
-                else "in extra copies · ${formatCount(own.sumOf { it.files.size })} files in ${countOf(own.size, "group")}"
+                else (if (cloud.previewing) "found so far · " else "in extra copies · ") + "${formatCount(own.sumOf { it.files.size })} files in ${countOf(own.size, "group")}"
                 CloudSection.LARGE -> cloud.large.sumOf { it.size } to
                     "in ${countOf(cloud.large.size, "large file")}" + if (cloud.largeSelected.isEmpty()) " · nothing is selected yet" else ""
                 CloudSection.PHONE -> cloud.phoneFiles.sumOf { it.size } to
@@ -265,7 +288,8 @@ private fun CloudResults(
         if (cloud.section != CloudSection.PHONE && trashed > 0) item(key = "trash") { CloudTrashNote(info, trashed) }
 
         if (cloud.section == CloudSection.DUPLICATES) {
-            if (own.size >= BULK_FROM && total > 0) item(key = "select-all") {
+            // Not while scanning: "all" would leave out what is still to come.
+            if (cloud.canClean && own.size >= BULK_FROM && total > 0) item(key = "select-all") {
                 SelectAllRow(cloud.selected.size, total, only != null, if (own.size > LONG_LIST) toggleOnly else null) { vm.cloud.toggleAll() }
             }
             items(only?.let { o -> own.filter { g -> g.files.any { it.path in o } } } ?: own, key = { it.files.first().path }) { CloudGroupCard(it, cloud, imageLoader, vm, onPreview) }

@@ -278,7 +278,7 @@ data class UiState(
      * nothing fits, and on the similar photos tab (Pro only).
      */
     fun freeSummary(): SelectionSummary {
-        if (isPro || similarLocked) return SelectionSummary(emptyList(), 0L, 0)
+        if (isPro || similarLocked || phase == Phase.CLOUD && !cloud.canClean) return SelectionSummary(emptyList(), 0L, 0)
         var budget = freeRemaining
         val files = activeSummary().files.sortedByDescending { it.size }.filter { f ->
             (f.size <= budget).also { if (it) budget -= f.size }
@@ -1260,6 +1260,7 @@ class MainViewModel internal constructor(
     private fun clean(summary: SelectionSummary, freePortion: Boolean, checked: Boolean = false) {
         if (cleaning || summary.count == 0) return
         val s = _state.value
+        if (s.phase == Phase.CLOUD && !s.cloud.canClean) return
         if (!s.fits(summary.bytes)) {
             openPaywall()
             return

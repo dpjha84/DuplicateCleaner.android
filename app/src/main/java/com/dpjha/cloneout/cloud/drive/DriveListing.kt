@@ -33,10 +33,31 @@ internal class DriveListing(
     /** Everything looked at, also what can't be cleaned. */
     var checked = 0
 
-    fun toFiles(): List<CloudFile> {
+    fun toFiles(): List<CloudFile> = toFiles(files.values)
+
+    /**
+     * While listing: the files that are certain to be the user's own in My Drive. Folders come in any order, and until
+     * all of a file's are known it could be synced from a computer. Empty once complete: the result is about to come.
+     */
+    fun soFar(): List<CloudFile> {
+        if (complete) return emptyList()
+        val known = HashMap<String, Boolean>()
+        return toFiles(files.values.filter { e -> e.parent == null || known.getOrPut(e.parent) { inMyDrive(e.parent) } })
+    }
+
+    private fun inMyDrive(folder: String): Boolean {
+        var at = folder
+        repeat(MAX_DEPTH) {
+            if (at == rootId) return true
+            at = folders[at]?.parent ?: return false
+        }
+        return false
+    }
+
+    private fun toFiles(from: Collection<Entry>): List<CloudFile> {
         val names = HashMap<String, String>()
         val synced = HashMap<String, Boolean>()
-        return files.values.map { e ->
+        return from.map { e ->
             e.file.copy(file = e.file.file.copy(folder = folderName(e.parent, names)), synced = e.parent != null && synced.getOrPut(e.parent) { fromComputer(e.parent) })
         }
     }

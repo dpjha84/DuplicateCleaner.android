@@ -77,7 +77,9 @@ class DriveListingTest {
         """{"id":"$id","name":"$name","mimeType":"application/vnd.google-apps.folder","parents":["root0"],"createdTime":"$created"$extra}"""
     private fun change(id: String, file: String) = """{"changeType":"file","removed":false,"fileId":"$id","file":$file}"""
 
-    private fun scan(account: String = "me", fresh: Boolean = false) = runBlocking { api.listFiles(saved, account, fresh) {} }
+    private fun scan(account: String = "me", fresh: Boolean = false) = runBlocking { api.listFiles(saved, account, fresh) { _, soFar -> early += soFar().ids() } }
+    /** What could be shown after each page. */
+    private val early = ArrayList<Set<String>>()
     private fun List<CloudFile>.ids() = map { it.id }.toSet()
 
     @Test fun nothingChanged_sameResultWithoutListingAgain() {
@@ -86,6 +88,21 @@ class DriveListingTest {
         lists.clear()
         assertEquals(first, scan())
         assertTrue("no file list was asked for: $lists", lists.isEmpty())
+    }
+
+    @Test fun whileListing_onlyFilesInKnownFoldersAreShown() {
+        pages[""] = """{"nextPageToken":"p2","files":[${file("a")},${file("b", "d1")},${file("c", "sub")}]}"""
+        pages["p2"] = """{"nextPageToken":"p3","files":[${folder("d1", "Trips")},${folder("sub", "code").replace("root0", "pc")}]}"""
+        pages["p3"] = """{"files":[{"id":"pc","name":"My Laptop","mimeType":"application/vnd.google-apps.folder"}]}"""
+        val all = scan().associateBy { it.id }
+        assertEquals("b waits for its folder, c is never shown early", listOf(setOf("a"), setOf("a", "b"), emptySet()), early)
+        assertTrue(all.getValue("c").synced)
+    }
+
+    @Test fun bringingAFinishedListUpToDate_showsNothingEarly() {
+        scan(); early.clear()
+        scan()
+        assertTrue("could be out of date: $early", early.all { it.isEmpty() })
     }
 
     @Test fun changesAreApplied() {

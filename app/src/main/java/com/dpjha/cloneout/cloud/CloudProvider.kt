@@ -68,6 +68,9 @@ sealed class CloudException(message: String, cause: Throwable? = null) : IOExcep
     class Refused(val code: Int, val reason: String) : CloudException("refused ($code $reason)")
 }
 
+/** Called while listing: how many files so far, and what they are. */
+typealias ScanProgress = suspend (listed: Int, soFar: () -> List<CloudFile>) -> Unit
+
 /**
  * A place in the cloud where the user keeps files. To add one: implement this in its own package and list it
  * in [CloudProviders]. Home, Settings, scanning, results, the free allowance and Undo then work for it as is.
@@ -90,11 +93,13 @@ interface CloudProvider {
     suspend fun account(): CloudAccount
 
     /**
-     * Every file the user owns that isn't in the trash. [onProgress] gets the number listed so far. A provider may
-     * keep the list on the phone and only ask for what changed since, or go on with a list that was interrupted;
+     * Every file the user owns that isn't in the trash. [onProgress] gets the number listed so far, and a way to
+     * look at the files found up to then, only valid during that call. It leaves out files that can't be judged yet
+     * (say, whether they are synced from a computer), and is empty when there is nothing worth showing early.
+     * A provider may keep the list on the phone and only ask for what changed since, or go on with a list that was interrupted;
      * [fresh] starts over. [disconnect] removes what it kept.
      */
-    suspend fun listFiles(fresh: Boolean, onProgress: (Int) -> Unit): List<CloudFile>
+    suspend fun listFiles(fresh: Boolean, onProgress: ScanProgress): List<CloudFile>
 
     /** Moves files to the provider's trash. Files that couldn't be moved are counted, not thrown. */
     suspend fun trash(ids: Collection<String>): CloudResult

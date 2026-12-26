@@ -10,6 +10,7 @@ import com.dpjha.cloneout.cloud.CloudInfo
 import com.dpjha.cloneout.cloud.CloudProvider
 import com.dpjha.cloneout.cloud.CloudResult
 import com.dpjha.cloneout.cloud.ConnectStep
+import com.dpjha.cloneout.cloud.ScanProgress
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.AuthorizationResult
 import com.google.android.gms.auth.api.identity.ClearTokenRequest
@@ -47,7 +48,7 @@ class DriveProvider(context: Context) : CloudProvider {
     }
 
     override suspend fun account(): CloudAccount = api.account().also { auth.email = it.email }
-    override suspend fun listFiles(fresh: Boolean, onProgress: (Int) -> Unit): List<CloudFile> =
+    override suspend fun listFiles(fresh: Boolean, onProgress: ScanProgress): List<CloudFile> =
         api.listFiles(saved, auth.email.orEmpty(), fresh, onProgress)
     override suspend fun trash(ids: Collection<String>): CloudResult = api.setTrashed(ids, true)
     override suspend fun restore(ids: Collection<String>): CloudResult = api.setTrashed(ids, false)

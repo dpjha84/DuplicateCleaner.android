@@ -9,6 +9,8 @@ import com.dpjha.cloneout.cloud.CloudInfo
 import com.dpjha.cloneout.cloud.CloudProvider
 import com.dpjha.cloneout.cloud.CloudResult
 import com.dpjha.cloneout.cloud.ConnectStep
+import com.dpjha.cloneout.cloud.ScanProgress
+import kotlinx.coroutines.CompletableDeferred
 import com.dpjha.cloneout.data.FileKind
 import com.dpjha.cloneout.data.MediaFile
 import com.dpjha.cloneout.data.RemoteFile
@@ -22,6 +24,8 @@ class FakeCloud(override val info: CloudInfo = CloudInfo("fake", "Test Drive", 3
     /** Files that vanish between the scan and the clean, as if removed on another device. */
     val goneElsewhere = HashSet<String>()
     var offline = false
+    /** Set: a scan shows the files there are, then waits for this before it finishes with all there are by then. */
+    var rest: CompletableDeferred<Unit>? = null
     var next: ConnectStep = ConnectStep.Connected
     var disconnected = false
     /** For each scan, whether it was asked to start over. */
@@ -43,9 +47,14 @@ class FakeCloud(override val info: CloudInfo = CloudInfo("fake", "Test Drive", 3
     override suspend fun finishConnect(data: Intent?): ConnectStep = if (data == null) ConnectStep.Refused else ConnectStep.Connected
     override suspend fun disconnect(email: String) { disconnected = true }
     override suspend fun account(): CloudAccount { online(); return CloudAccount("someone@example.com", 12L shl 30, 15L shl 30, 0) }
-    override suspend fun listFiles(fresh: Boolean, onProgress: (Int) -> Unit): List<CloudFile> {
+    override suspend fun listFiles(fresh: Boolean, onProgress: ScanProgress): List<CloudFile> {
         online()
         scans += fresh
+        rest?.let { gate ->
+            val now = files.values.toList()
+            onProgress(30_000) { now }
+            gate.await()
+        }
         return files.values.filter { it.id !in trashed }
     }
     override suspend fun trash(ids: Collection<String>): CloudResult { online(); trashed += ids; return CloudResult(ids.toSet(), 0) }

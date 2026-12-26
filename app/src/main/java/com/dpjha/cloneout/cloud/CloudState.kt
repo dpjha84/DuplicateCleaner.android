@@ -47,6 +47,8 @@ data class CloudState(
     val large: List<MediaFile> = emptyList(),
     /** Ticked files of Duplicates and Large files, by path. Each section only cleans what it shows. */
     val selected: Set<String> = emptySet(),
+    /** Files the user ticked or unticked themself. While scanning, their groups stay as they left them. */
+    val touched: Set<String> = emptySet(),
     val largeSelected: Set<String> = emptySet(),
     val phoneCheck: PhoneCheck = PhoneCheck.NOT_YET,
     /** 0..1 while the phone is being compared. */
@@ -55,6 +57,33 @@ data class CloudState(
     val phoneSelected: Set<String> = emptySet()
 ) {
     val account: CloudAccount? get() = cards.firstOrNull { it.info.id == open?.id }?.account
+
+    /** Copies found so far are on screen, but the scan isn't done. */
+    val previewing: Boolean get() = phase == CloudPhase.SCANNING && groups.isNotEmpty()
+
+    /** Only a finished scan knows which copy is best to keep. */
+    val canClean: Boolean get() = phase == CloudPhase.READY
+
+    /** The groups as the scan sees them now. What the user already decided stays. */
+    fun withMatches(matches: List<CloudMatcher.Match>): CloudState {
+        val before = HashMap<String, DuplicateGroup>()
+        groups.forEach { g -> if (g.files.any { it.path in touched }) g.files.forEach { before[it.path] = g } }
+        val picked = HashSet<String>()
+        for (m in matches) {
+            val paths = m.group.files.map { it.path }
+            val old = paths.firstNotNullOfOrNull { before[it] }
+            val mine = paths.filter { it in selected }
+            // What was to stay has gone from the cloud meanwhile: never turn that into cleaning every copy.
+            val lostKeeper = old != null && mine.size == paths.size && old.files.any { it.path !in selected }
+            picked += if (old == null || lostKeeper) m.preselected else mine
+        }
+        return copy(
+            groups = matches.map { it.group },
+            reasons = matches.associate { it.keeper to it.reason },
+            suggested = matches.flatMapTo(HashSet()) { it.preselected },
+            selected = picked
+        )
+    }
 
     /** The plain list of the open section; empty for Duplicates. */
     val list: List<MediaFile>

@@ -65,7 +65,7 @@ class DriveApiTest {
                 )
             }
         }
-        val files = api.listFiles {}.associateBy { it.id }
+        val files = api.listFiles { _, _ -> }.associateBy { it.id }
         assertEquals(setOf("a", "b", "c"), files.keys)
         assertEquals("My Drive", files["a"]!!.file.folder)
         assertEquals("My Drive/Trips/Goa", files["b"]!!.file.folder)
@@ -86,7 +86,7 @@ class DriveApiTest {
                    ${file("locked", ""","capabilities":{"canTrash":false}""")},{"id":"s","name":"link","mimeType":"application/vnd.google-apps.shortcut"}]}"""
             )
         }
-        assertEquals(listOf("ok"), api.listFiles {}.map { it.id })
+        assertEquals(listOf("ok"), api.listFiles { _, _ -> }.map { it.id })
     }
 
     @Test fun trashesOneByOneAndReportsWhatFailed() = runBlocking {

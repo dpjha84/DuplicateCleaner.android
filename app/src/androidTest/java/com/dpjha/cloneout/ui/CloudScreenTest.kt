@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -32,6 +33,7 @@ import com.dpjha.cloneout.data.AndroidMediaIndex
 import com.dpjha.cloneout.data.CleanMode
 import com.dpjha.cloneout.data.StorageAccess
 import com.dpjha.cloneout.ui.theme.AppTheme
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -137,6 +139,33 @@ class CloudScreenTest {
         waitText("Restored 1 file")
         assertTrue(drive.trashed.isEmpty())
         rule.onNodeWithText("2 copies", substring = true).assertExists()
+    }
+
+    @Test
+    fun copiesShowWhileScanning_choicesStay_cleaningWaits() {
+        twoPlans()
+        drive.add("p1", "tax.pdf", 5, "h2", "My Drive/Work")
+        drive.add("p2", "Copy of tax.pdf", 5, "h2")
+        drive.rest = CompletableDeferred()
+        open()
+        waitText("30,000 files checked")
+        rule.onNodeWithText("2 files selected").assertExists()
+        rule.onNodeWithText("Scanning…").assertIsNotEnabled()
+        // Also not by another way than the button.
+        rule.runOnIdle { vm.cleanSelected(); vm.cleanFreePortion() }
+        rule.waitForIdle()
+        assertTrue("nothing goes before the scan is done", drive.trashed.isEmpty())
+        // Keep both plans; then the rest of the scan finds a third one, and another copy of the tax file.
+        rule.runOnIdle { vm.cloud.keepAllOrOne(listOf("cloud:fake:orig", "cloud:fake:copy")) }
+        drive.add("copy2", "plan (1).pdf", 10, "h1")
+        drive.add("p3", "tax (1).pdf", 5, "h2")
+        drive.rest!!.complete(Unit)
+        waitText("Copies 2")
+        rule.onNodeWithText("2 files selected").assertExists()
+        assertEquals("kept as chosen, the other group is complete", setOf("cloud:fake:p2", "cloud:fake:p3"), vm.state.value.cloud.selected)
+        clean()
+        waitText("to Test Drive's trash")
+        assertEquals(setOf("p2", "p3"), drive.trashed)
     }
 
     @Test

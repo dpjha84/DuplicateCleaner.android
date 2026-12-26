@@ -4,6 +4,7 @@ import com.dpjha.cloneout.cloud.CloudAccount
 import com.dpjha.cloneout.cloud.CloudException
 import com.dpjha.cloneout.cloud.CloudFile
 import com.dpjha.cloneout.cloud.CloudResult
+import com.dpjha.cloneout.cloud.ScanProgress
 import com.dpjha.cloneout.data.FileKind
 import com.dpjha.cloneout.data.MediaFile
 import com.dpjha.cloneout.data.RemoteFile
@@ -67,7 +68,7 @@ class DriveApi(
      * an interrupted listing goes on where it stopped, and a finished one only needs Drive's list of changes.
      * [fresh] lists everything again.
      */
-    suspend fun listFiles(saved: File? = null, account: String = "", fresh: Boolean = false, onProgress: (Int) -> Unit): List<CloudFile> {
+    suspend fun listFiles(saved: File? = null, account: String = "", fresh: Boolean = false, onProgress: ScanProgress): List<CloudFile> {
         val before = if (fresh || saved == null) null else withContext(Dispatchers.IO) { DriveListing.read(saved, account) }
         if (before != null) {
             try {
@@ -87,9 +88,9 @@ class DriveApi(
 
     private class StartOver : Exception()
 
-    private suspend fun bringUpToDate(l: DriveListing, saved: File?, onProgress: (Int) -> Unit): List<CloudFile> {
+    private suspend fun bringUpToDate(l: DriveListing, saved: File?, onProgress: ScanProgress): List<CloudFile> {
         val finishedBefore = l.complete
-        if (l.checked > 0) onProgress(l.checked)
+        if (l.checked > 0) onProgress(l.checked) { l.soFar() }
         try {
             listRest(l, saved, onProgress)
             applyChanges(l, finishedBefore)
@@ -117,7 +118,7 @@ class DriveApi(
         }
     }
 
-    private suspend fun listRest(l: DriveListing, saved: File?, onProgress: (Int) -> Unit) {
+    private suspend fun listRest(l: DriveListing, saved: File?, onProgress: ScanProgress) {
         var pages = 0
         while (!l.complete) {
             val o = call(
@@ -142,7 +143,7 @@ class DriveApi(
             }
             l.nextPage = o.optString("nextPageToken").ifEmpty { null }
             l.complete = l.nextPage == null
-            onProgress(l.checked)
+            onProgress(l.checked) { l.soFar() }
             // Android may end the app at any time.
             if (!l.complete && ++pages % SAVE_EVERY == 0) save(l, saved)
         }
