@@ -1383,7 +1383,7 @@ class MainViewModel internal constructor(
                 val before = _state.value
                 lastClean = UndoSnapshot(
                     emptyList(), gone, before, cloudId = info.id,
-                    cloudFileIds = safe.filter { it.path in gone }.map { it.remote!!.id }
+                    cloudFiles = safe.filter { it.path in gone }.associate { it.remote!!.id to it.size }
                 )
                 prefs.cleanCount = prefs.cleanCount + 1
                 Telemetry.setUserProperty("cleans", cleansBucket(prefs.cleanCount))
@@ -1405,7 +1405,7 @@ class MainViewModel internal constructor(
                     "Moved ${countOf(gone.size, "file")} (${formatSize(bytes)}) to ${info.name}'s trash" + if (failed > 0) " · $failed failed" else "",
                     SnackAction.UNDO
                 )
-                cloud.afterChange()
+                cloud.afterChange(info.id, bytes)
                 afterCleanPrompts(bytes)
             } catch (e: CancellationException) {
                 throw e
@@ -1563,7 +1563,8 @@ class MainViewModel internal constructor(
         val before: UiState,
         /** Set when the files went to a cloud provider's trash instead. */
         val cloudId: String? = null,
-        val cloudFileIds: List<String> = emptyList()
+        /** What went there: file id to size. */
+        val cloudFiles: Map<String, Long> = emptyMap()
     )
     private var lastClean: UndoSnapshot? = null
 
@@ -1604,12 +1605,12 @@ class MainViewModel internal constructor(
     private fun undoCloud(snap: UndoSnapshot, id: String) {
         val info = snap.before.cloud.open ?: return
         viewModelScope.launch {
-            val r = cloud.restore(id, snap.cloudFileIds)
+            val r = cloud.restore(id, snap.cloudFiles.keys.toList())
             Telemetry.event("clean_undo", "provider" to id)
             if (r.failed == 0) {
                 _state.update { if (it.phase == Phase.CLOUD && it.cloud.open?.id == id) it.copy(cloud = snap.before.cloud, freeCleanLeftovers = false) else it }
-                cloud.afterChange()
             }
+            cloud.afterChange(id, -r.done.sumOf { snap.cloudFiles[it] ?: 0L })
             toast(
                 if (r.failed == 0) "Restored ${countOf(r.done.size, "file")}"
                 else "Restored ${countOf(r.done.size, "file")} · ${r.failed} still in ${info.name}'s trash"

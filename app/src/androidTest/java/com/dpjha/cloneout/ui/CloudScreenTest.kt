@@ -31,6 +31,7 @@ import com.dpjha.cloneout.cloud.CloudInfo
 import com.dpjha.cloneout.cloud.ConnectStep
 import com.dpjha.cloneout.data.AndroidMediaIndex
 import com.dpjha.cloneout.data.CleanMode
+import com.dpjha.cloneout.data.FileKind
 import com.dpjha.cloneout.data.StorageAccess
 import com.dpjha.cloneout.ui.theme.AppTheme
 import kotlinx.coroutines.CompletableDeferred
@@ -139,6 +140,42 @@ class CloudScreenTest {
         waitText("Restored 1 file")
         assertTrue(drive.trashed.isEmpty())
         rule.onNodeWithText("2 copies", substring = true).assertExists()
+    }
+
+    /** The provider's own figure lags, so it still counts files Undo has already taken out of the trash. */
+    @Test
+    fun trashNoteFollowsTheCleanAndTheUndo() {
+        twoPlans()
+        drive.reportedTrash = 3L shl 20
+        open()
+        waitText("3.0 MB in Test Drive's trash")
+        clean()
+        waitText("to Test Drive's trash")
+        // By now the provider has counted the clean, but it won't have counted the Undo.
+        drive.reportedTrash = 13L shl 20
+        rule.onNodeWithText("Undo").performClick()
+        waitText("Restored 1 file")
+        Thread.sleep(1_000)
+        rule.waitForIdle()
+        assertEquals("only what was there before", 3L shl 20, vm.state.value.cloud.account!!.trashed)
+        rule.onNodeWithText("3.0 MB in Test Drive's trash", substring = true).assertExists()
+    }
+
+    @Test
+    fun trashNoteCountsAFreshCleanAtOnce() {
+        twoPlans()
+        drive.add("big", "holiday.mp4", 200, "h9", kind = FileKind.VIDEO)
+        open()
+        waitText("2 copies")
+        clean()
+        waitText("to Test Drive's trash")
+        Thread.sleep(1_000)
+        rule.onNodeWithText("Large 1").performClick()
+        waitText("10.0 MB in Test Drive's trash still takes up space")
+        rule.onNodeWithText("Undo").performClick()
+        waitText("Restored 1 file")
+        rule.waitForIdle()
+        rule.onNodeWithText("still takes up space", substring = true).assertDoesNotExist()
     }
 
     @Test

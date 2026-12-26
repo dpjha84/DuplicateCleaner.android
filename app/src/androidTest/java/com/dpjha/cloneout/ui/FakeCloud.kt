@@ -24,6 +24,8 @@ class FakeCloud(override val info: CloudInfo = CloudInfo("fake", "Test Drive", 3
     /** Files that vanish between the scan and the clean, as if removed on another device. */
     val goneElsewhere = HashSet<String>()
     var offline = false
+    /** Trash size the account reports. Like the real thing, it does not follow [trash] and [restore] by itself: it lags. */
+    var reportedTrash = 0L
     /** Set: a scan shows the files there are, then waits for this before it finishes with all there are by then. */
     var rest: CompletableDeferred<Unit>? = null
     var next: ConnectStep = ConnectStep.Connected
@@ -46,7 +48,7 @@ class FakeCloud(override val info: CloudInfo = CloudInfo("fake", "Test Drive", 3
     override suspend fun connect(email: String?): ConnectStep { online(); return next }
     override suspend fun finishConnect(data: Intent?): ConnectStep = if (data == null) ConnectStep.Refused else ConnectStep.Connected
     override suspend fun disconnect(email: String) { disconnected = true }
-    override suspend fun account(): CloudAccount { online(); return CloudAccount("someone@example.com", 12L shl 30, 15L shl 30, 0) }
+    override suspend fun account(): CloudAccount { online(); return CloudAccount("someone@example.com", 12L shl 30, 15L shl 30, reportedTrash) }
     override suspend fun listFiles(fresh: Boolean, onProgress: ScanProgress): List<CloudFile> {
         online()
         scans += fresh

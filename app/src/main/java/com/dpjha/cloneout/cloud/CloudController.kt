@@ -318,20 +318,15 @@ class CloudController(
         return s.phoneFiles.filter { it.path !in lost }
     }
 
-    /** New numbers for Home after a clean or an undo. */
-    fun afterChange() {
-        val p = open ?: return
-        prefs.setReclaimable(p.info.id, state().freeable)
+    /**
+     * New numbers for Home and the trash note after a clean or an undo that put [trashed] bytes into the provider's
+     * trash (negative: took them out). Counted here, not asked for: the provider's own figure lags behind, so right
+     * after an undo it still has the files in the trash. The next scan brings the provider's figure.
+     */
+    fun afterChange(providerId: String, trashed: Long) {
+        prefs.account(providerId)?.let { prefs.save(providerId, it.copy(trashed = (it.trashed + trashed).coerceAtLeast(0))) }
+        if (open?.info?.id == providerId) prefs.setReclaimable(providerId, state().freeable)
         update { it.copy(cards = cards()) }
-        scope.launch {
-            try {
-                refreshAccount(p)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // The old numbers stay until the next scan.
-            }
-        }
     }
 
     fun imageHeaders(url: String): Map<String, String> =
