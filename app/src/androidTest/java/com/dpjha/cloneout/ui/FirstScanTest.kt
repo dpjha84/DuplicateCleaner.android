@@ -106,19 +106,26 @@ class FirstScanTest {
         }
     }
 
-    /** Presses a button of Android's permission prompt, by its resource name. */
+    /**
+     * Presses a button of Android's permission prompt, by its resource name. Never repeats the tap that asked for it: a
+     * prompt that is slow on a cold emulator still comes, one that was never asked for doesn't.
+     */
     private fun pressPrompt(vararg ids: String) {
-        val end = System.currentTimeMillis() + 15_000
-        while (System.currentTimeMillis() < end) {
+        val from = System.currentTimeMillis()
+        while (System.currentTimeMillis() < from + 60_000) {
             // Every window: a busy emulator may put an unrelated "isn't responding" box on top.
             val roots = instr.uiAutomation.windows.mapNotNull { it.root }
             for (id in ids) for (root in roots) {
                 val node = root.findAccessibilityNodeInfosByViewId("com.android.permissioncontroller:id/$id")?.firstOrNull()
-                if (node != null && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return
+                if (node != null && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    println("Android's prompt was pressed after ${System.currentTimeMillis() - from} ms")
+                    return
+                }
             }
             Thread.sleep(100)
         }
-        error("Android's permission prompt didn't show ${ids.toList()}")
+        val windows = instr.uiAutomation.windows.map { "${it.title} (${it.root?.packageName})" }
+        error("Android's permission prompt didn't show ${ids.toList()}. On screen: $windows. In front: ${shell("dumpsys activity activities").lines().filter { "ResumedActivity" in it }}")
     }
 
     /** How many of this test's photos Android's index shows the app. */

@@ -31,6 +31,20 @@ keep() {
   return 0
 }
 
+# What the app and Android said around a failure, so the log of this job is enough to find out why.
+show_logs() {
+  local log pid
+  while IFS= read -r -d '' log; do
+    grep -qE " TestRunner: (failed|started): " "$log" || continue
+    grep -qE " TestRunner: finished: " "$log" && ! grep -qE " TestRunner: failed: " "$log" && continue
+    pid=$(awk '/ TestRunner: started: /{ print $3; exit }' "$log")
+    echo "::group::Device log of $(basename "$log")"
+    grep -E "^[^ ]+ [^ ]+ +$pid |cloneout|ActivityTaskManager|ANR in|permissioncontroller|GrantPermissions|exited due to signal|forcing restart" "$log" |
+      grep -vE "NetworkFactory|ConnectivityService|hidden (method|field)" | tail -n 250 | cut -c1-300
+    echo "::endgroup::"
+  done < <(find "$results" -name 'logcat-*.txt' -print0 2>/dev/null)
+}
+
 gradle "${args[@]}"
 code=$?
 if [ $code -ne 0 ] && killed_with_play_services; then
@@ -41,5 +55,8 @@ if [ $code -ne 0 ] && killed_with_play_services; then
   gradle "${args[@]}"
   code=$?
 fi
+[ $code -ne 0 ] && show_logs
+# How long Android took to show its prompts: tells a slow emulator from a lost tap.
+find "$results" -name 'logcat-*.txt' -exec grep -h "prompt was pressed after" {} + 2>/dev/null
 keep "$report"
 exit $code
