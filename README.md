@@ -214,7 +214,7 @@ Repositioned around what built-in cleaners do badly: WhatsApp junk, duplicate ph
 - **What a scan covers:** all known file types, unless changed in Settings → Duplicate scan (Home says so when narrowed).
   Unknown types ("Other") are off by default; when switched on, their copies are listed last and never picked: an app or game may need each of them.
 - **Home** (`ui/HomeScreen.kt`): free space from `StatFs` (`data/StorageInfo.kt`, no permission), the
-  "Find duplicates" scan with shortcuts to Screenshots and Large files, and "Also clean": WhatsApp and the clouds, with live sizes. Sizes come
+  "Find duplicates" scan with shortcuts to Screenshots and Large files, below them the space of connected clouds, and "Also clean": WhatsApp and the clouds, with live sizes. Sizes come
   from the same finders the screens use, so the numbers match; counted at most once a minute, off the main thread.
 - **WhatsApp**: byte-identical copies (the same photo or video received in several chats; full SHA-256 via
   `DuplicateScanner.findDuplicates`, hash cache reused) are pre-selected, one copy of each kept by `SmartKeeper`.

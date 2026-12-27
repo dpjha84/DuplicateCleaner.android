@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.CleaningServices
@@ -48,6 +50,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.background
@@ -100,7 +103,6 @@ fun HomeScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit, onUpg
                         color = Color.White.copy(alpha = 0.85f)
                     )
                 }
-                state.cloud.cards.forEach { c -> c.account?.let { CloudSpace(c.info, it) { vm.openCloud(c.info.id) } } }
                 Spacer(Modifier.height(20.dp))
                 Button(
                     onClick = { onScan(null) },
@@ -128,9 +130,15 @@ fun HomeScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit, onUpg
                 )
                 Spacer(Modifier.height(16.dp))
                 // Straight to a list, without the scan.
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    HeroShortcut(CleanType.SCREENSHOTS.icon, "Screenshots", counts?.shotsBytes, Modifier.weight(1f)) { onScan(Tool.SCREENSHOTS) }
-                    HeroShortcut(CleanType.LARGE.icon, "Large files", counts?.largeBytes, Modifier.weight(1f)) { onScan(Tool.LARGE) }
+                HeroShortcuts(
+                    Shortcut(CleanType.SCREENSHOTS.icon, "Screenshots", counts?.shotsBytes) { onScan(Tool.SCREENSHOTS) },
+                    Shortcut(CleanType.LARGE.icon, "Large files", counts?.largeBytes) { onScan(Tool.LARGE) }
+                )
+                // Below everything about the device: the buttons above don't touch the clouds.
+                val clouds = state.cloud.cards.filter { it.account != null }
+                if (clouds.isNotEmpty()) {
+                    HorizontalDivider(Modifier.padding(top = 16.dp), color = Color.White.copy(alpha = 0.25f))
+                    clouds.forEach { c -> c.account?.let { CloudSpace(c.info, it) { vm.openCloud(c.info.id) } } }
                 }
             }
         }
@@ -271,20 +279,37 @@ private fun CloudSpace(info: CloudInfo, account: CloudAccount, onClick: () -> Un
     }
 }
 
+private class Shortcut(val icon: androidx.compose.ui.graphics.vector.ImageVector, val title: String, val size: Long?, val onClick: () -> Unit)
+
+/** Beside each other when the names fit, without the pictures if that is what it takes, else below each other. */
 @Composable
-private fun HeroShortcut(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, size: Long?, modifier: Modifier, onClick: () -> Unit) {
+private fun HeroShortcuts(vararg all: Shortcut) {
+    val measurer = rememberTextMeasurer()
+    val style = MaterialTheme.typography.labelLarge
+    BoxWithConstraints {
+        val widest = with(LocalDensity.current) { all.maxOf { measurer.measure(it.title, style).size.width }.toDp() } + 1.dp
+        val room = (maxWidth - 10.dp) / 2 - 24.dp
+        val beside = widest <= room
+        val pictures = !beside || widest + 30.dp <= room
+        if (beside) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { all.forEach { HeroShortcut(it, pictures, Modifier.weight(1f)) } }
+        else Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { all.forEach { HeroShortcut(it, pictures, Modifier.fillMaxWidth()) } }
+    }
+}
+
+@Composable
+private fun HeroShortcut(shortcut: Shortcut, picture: Boolean, modifier: Modifier) {
+    val size = shortcut.size
     Row(
         modifier.clip(MaterialTheme.shapes.medium).background(Color.White.copy(alpha = 0.18f))
-            .clickable(onClick = onClick).heightIn(min = 52.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+            .clickable(onClick = shortcut.onClick).heightIn(min = 52.dp).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // With a big font the word needs the room more than the picture does.
-        if (LocalDensity.current.fontScale < 1.2f) {
-            Icon(icon, null, Modifier.size(20.dp), tint = Color.White)
+        if (picture) {
+            Icon(shortcut.icon, null, Modifier.size(20.dp), tint = Color.White)
             Spacer(Modifier.width(10.dp))
         }
         Column {
-            Text(title, style = MaterialTheme.typography.labelLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(shortcut.title, style = MaterialTheme.typography.labelLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (size != null && size > 0) {
                 Text(formatSize(size), style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.85f))
             }
