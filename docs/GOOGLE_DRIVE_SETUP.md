@@ -55,12 +55,12 @@ the Drive API. There is no backend server, and Drive data is stored only on the 
 ### Demo video (about 90 seconds, English)
 1. Show the app's name and the homepage in a browser.
 2. Open Cloneout → Google Drive → Connect. Show the whole Google consent screen, with the app name and the requested access readable.
-3. Results, Duplicates tab: groups of copies, one of each kept. Say: "Listing all files is needed to find copies in any folder."
+3. The summary cards, then Duplicate files: groups of copies, one of each kept. Say: "Listing all files is needed to find copies in any folder."
 4. Clean up → confirm → open Drive's trash in a browser and show the file there → Undo in the app, and show it back.
-5. Similar (say: "Compared on the phone, by Drive's small previews"), Screenshots, Large, then Device (compares checksums on the device).
+5. Back to the cards. Similar photos (say: "Compared on the phone, by Drive's small previews"), Screenshots, Large files, then Also on this device (compares checksums on the device).
 6. Settings → Cloud storage → Disconnect.
 Use a test account without private files.
-The video recorded before build 96 shows the older screens (no Similar and Screenshots tabs): record it again before submitting.
+The video recorded before build 96 shows older screens (no summary cards, similar photos or screenshots): record it again before submitting.
 
 ## 3. Going live
 1. Privacy policy live, Data safety re-checked (`docs/DATA_SAFETY.md`), listing text from `docs/store/LISTING.md` ("1.6.0").

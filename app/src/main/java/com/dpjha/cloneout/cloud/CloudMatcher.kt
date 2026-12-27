@@ -11,7 +11,6 @@ class PhoneMatch(val file: MediaFile, val hash: String, val cloudIds: List<Strin
 /** Finds what can be cleaned in a list of cloud files. Pure logic, the same for every provider. */
 object CloudMatcher {
     const val LARGE_FLOOR = 50L shl 20
-    const val MAX_LARGE = 500
     /** Smaller phone files aren't worth reading to compare. */
     const val PHONE_FLOOR = 100L * 1024
 
@@ -113,7 +112,7 @@ object CloudMatcher {
 
     /** The biggest files, biggest first. */
     fun large(files: List<CloudFile>): List<MediaFile> =
-        files.filter { it.file.size >= LARGE_FLOOR }.sortedByDescending { it.file.size }.take(MAX_LARGE).map { it.file }
+        files.filter { it.file.size >= LARGE_FLOOR }.sortedByDescending { it.file.size }.map { it.file }
 
     /**
      * Pictures named or filed as screenshots, newest first. Not those of a code project or a synced computer: something

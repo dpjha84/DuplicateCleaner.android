@@ -2,6 +2,7 @@
 
 package com.dpjha.cloneout.ui
 
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import android.content.Intent
@@ -163,6 +164,8 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, pro: ProActions) {
             Section("Cloud storage") {
                 connected.forEach { c ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        StorageIcon(listOfNotNull(c.info.app), Icons.Rounded.Cloud, 32.dp)
+                        Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(c.info.name)
                             Text(

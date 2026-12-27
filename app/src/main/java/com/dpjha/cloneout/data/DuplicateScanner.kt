@@ -60,8 +60,8 @@ class DuplicateScanner(
             onProgress(ScanProgress("Found ${all.size} files"))
             val images = all.filter { it.kind == FileKind.IMAGE }
             val known = cache?.let { c -> runCatching { c.loadAll() }.getOrDefault(HashMap()) } ?: HashMap()
-            val groups = findDuplicates(all, known, verify = true, onProgress = onProgress)
-            if (cache != null && lister == null && kinds.size == FileKind.entries.size) {
+            val groups = findDuplicates(all, known, verify = true, onProgress = onProgress).filter { it.kind in kinds }
+            if (cache != null && lister == null && kinds.containsAll(USUAL_KINDS)) {
                 // Only a full scan of everything knows which remembered files are gone.
                 cache.pruneMissing(known.keys, all.mapTo(HashSet()) { it.path })
             }
@@ -203,7 +203,7 @@ class DuplicateScanner(
     private fun toMediaFile(f: File, rootPath: String): MediaFile? {
         if (f.name.startsWith(".")) return null
         val kind = kindOf(f.extension)
-        if (kind !in kinds) return null
+        if (!wanted(kind, f.name, kinds)) return null
         val size = f.length()
         if (size < minBytes) return null
         return MediaFile(
@@ -314,7 +314,14 @@ class DuplicateScanner(
 
     private fun kindOf(ext: String): FileKind = kindOfExtension(ext)
 
-    private companion object {
+    companion object {
+        /**
+         * A file without an extension may be a document WhatsApp saved that way. It is compared, and shown only when it
+         * is a copy of a file of a wanted type.
+         */
+        fun wanted(kind: FileKind, name: String, kinds: Set<FileKind>): Boolean =
+            kind in kinds || kind == FileKind.OTHER && FileKind.DOCUMENT in kinds && name.substringAfterLast('.', "").isEmpty()
+
         const val SAMPLE_BYTES = 64L * 1024
         val WHATSAPP_ANDROID_MEDIA = listOf("Android/media/com.whatsapp", "Android/media/com.whatsapp.w4b")
 

@@ -64,11 +64,10 @@ fun isWaSent(path: String): Boolean = path.contains("/Sent/")
 object FileFinder {
     /** Below this a file is never "large"; the on-screen size chips filter further up from here. */
     const val LARGE_FLOOR = 50L * 1024 * 1024
-    const val MAX_LARGE = 500
     private const val WA_FLOOR = 1024L
     private const val PARALLELISM = 4
 
-    /** Everything on shared storage of at least [minBytes], biggest first (at most [MAX_LARGE]). */
+    /** Everything on shared storage of at least [minBytes], biggest first. */
     suspend fun findLarge(
         minBytes: Long = LARGE_FLOOR,
         root: File = Environment.getExternalStorageDirectory(),
@@ -86,7 +85,7 @@ object FileFinder {
                 async { gate.withPermit { walk(child, rootPath, minBytes, found, visited, onProgress) } }
             }.awaitAll()
         }
-        found.sortedByDescending { it.size }.take(MAX_LARGE)
+        found.sortedByDescending { it.size }
     }
 
     /** Every file in WhatsApp's media folders (regular and Business), biggest first. */
@@ -116,7 +115,6 @@ object FileFinder {
         MediaLister.list(context, minBytes, includeAndroidMedia = true)
             .map { it.file }
             .sortedByDescending { it.size }
-            .take(MAX_LARGE)
 
     /** Media-only mode: WhatsApp's photos, videos and audio, from MediaStore. */
     suspend fun findWhatsAppMedia(context: android.content.Context): List<MediaFile> =

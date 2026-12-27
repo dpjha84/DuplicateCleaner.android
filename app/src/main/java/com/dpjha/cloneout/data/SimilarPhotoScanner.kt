@@ -12,6 +12,9 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.ParsePosition
+import java.text.SimpleDateFormat
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReferenceArray
@@ -132,7 +135,8 @@ class SimilarPhotoScanner(
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             }
             val bmp = BitmapFactory.decodeFile(file.path, opts) ?: return null
-            return signatureOf(bmp, orientationOf(file.path), rw, rh)
+            val (turn, taken) = exifOf(file.path)
+            return signatureOf(bmp, turn, rw, rh, taken)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -142,20 +146,26 @@ class SimilarPhotoScanner(
         }
     }
 
-    private fun orientationOf(path: String): Int = try {
-        ExifInterface(path).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+    /** Which way up the photo is, and when it was taken (0 = it doesn't say). */
+    private fun exifOf(path: String): Pair<Int, Long> = try {
+        val exif = ExifInterface(path)
+        val taken = exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)?.let {
+            // Not thread-safe, so never shared.
+            SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US).parse(it, ParsePosition(0))?.time
+        } ?: 0L
+        exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) to taken
     } catch (e: Exception) {
-        ExifInterface.ORIENTATION_NORMAL
+        ExifInterface.ORIENTATION_NORMAL to 0L
     }
 
     companion object {
         /** The signature of a decoded picture, which is given up. [fullWidth] x [fullHeight] is the photo's own size. */
-        fun signatureOf(bmp: Bitmap, orientation: Int, fullWidth: Int, fullHeight: Int): PhotoSignature? = try {
+        fun signatureOf(bmp: Bitmap, orientation: Int, fullWidth: Int, fullHeight: Int, takenAt: Long = 0): PhotoSignature? = try {
             val w = bmp.width
             val h = bmp.height
             val px = IntArray(w * h)
             bmp.getPixels(px, 0, w, 0, 0, w, h)
-            PhotoHash.signature(px, w, h, orientation, fullWidth, fullHeight)
+            PhotoHash.signature(px, w, h, orientation, fullWidth, fullHeight, takenAt)
         } finally {
             bmp.recycle()
         }

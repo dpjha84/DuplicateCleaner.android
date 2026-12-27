@@ -1,6 +1,7 @@
 package com.dpjha.cloneout.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,15 +18,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -40,6 +41,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.ImageLoader
@@ -52,7 +54,7 @@ import com.dpjha.cloneout.data.MediaFile
  * The one layout for a group of files to choose from, used by both Exact copies and Similar photos:
  *  - header: title, one quiet line of explanation, one text action on the right;
  *  - photos and videos as a row of big tiles (you need to see them), other files as rows;
- *  - everywhere the same control: a checkbox that means "clean this", and "Keep" on what stays.
+ *  - everywhere the same control: a round tick that means "clean this", and "Keep" or "Best" on what stays.
  */
 
 /** Card shell shared by every group. [hint] replaces [subtitle] when something needs the user's eye. */
@@ -132,8 +134,8 @@ fun <T : Any> TileStrip(items: List<T>, key: (T) -> Any, tile: @Composable (T) -
 }
 
 /**
- * A photo or video in a group. Tap opens the preview; the checkbox marks it for cleaning.
- * What stays shows a "Keep" badge. [caption] is the most useful fact: where it lives for exact copies,
+ * A photo or video, in a group or a list. Tap opens the preview; the tick marks it for cleaning.
+ * What stays in a group shows a [badge]. [caption] is the most useful fact: where it lives for exact copies,
  * resolution and size for similar photos.
  */
 @Composable
@@ -144,16 +146,16 @@ fun MediaTile(
     imageLoader: ImageLoader,
     onOpen: () -> Unit,
     onToggle: () -> Unit,
+    modifier: Modifier = Modifier.size(140.dp),
+    badge: TileBadge? = TileBadge.KEEP.takeIf { !checked },
     locked: Boolean = false
 ) {
     val scheme = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(16.dp)
-    val tile = 140.dp
-    val px = with(LocalDensity.current) { tile.roundToPx() }
+    val px = with(LocalDensity.current) { 140.dp.roundToPx() }
 
     Box(
-        Modifier
-            .size(tile)
+        modifier
             .clip(shape)
             .background(scheme.surfaceVariant)
             .clickable(onClick = onOpen)
@@ -188,14 +190,13 @@ fun MediaTile(
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f))))
-                .padding(start = 8.dp, end = 8.dp, top = 14.dp, bottom = 6.dp)
+                .padding(start = 8.dp, end = 34.dp, top = 14.dp, bottom = 6.dp)
         ) {
             // Videos lead with their length: it is what tells two takes apart.
             val length = rememberFileDetails(file)?.durationMs?.let { formatDuration(it) + " · " } ?: ""
-            Text(length + caption, style = MaterialTheme.typography.labelSmall, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(length + caption, style = MaterialTheme.typography.labelSmall, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        // "Keep" badge on what stays
-        if (!checked) {
+        if (badge != null) {
             Row(
                 Modifier
                     .align(Alignment.TopStart)
@@ -205,25 +206,40 @@ fun MediaTile(
                     .padding(horizontal = 8.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Rounded.Check, null, Modifier.size(12.dp), tint = scheme.onPrimary)
+                Icon(badge.icon, null, Modifier.size(12.dp), tint = scheme.onPrimary)
                 Spacer(Modifier.width(3.dp))
-                Text("Keep", style = MaterialTheme.typography.labelSmall, color = scheme.onPrimary)
+                Text(badge.label, style = MaterialTheme.typography.labelSmall, color = scheme.onPrimary)
             }
         }
-        // Same checkbox as the rows: ticked = clean this
+        RoundTick(checked, onToggle, Modifier.align(Alignment.BottomEnd), onPicture = true)
+    }
+}
+
+enum class TileBadge(val label: String, val icon: ImageVector) {
+    KEEP("Keep", Icons.Rounded.Check), BEST("Best", Icons.Rounded.Star)
+}
+
+/** The one way to choose a file, on pictures and in rows: ticked = clean this. */
+@Composable
+fun RoundTick(checked: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier, onPicture: Boolean = false) {
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        modifier.size(48.dp).clip(CircleShape).toggleable(checked, role = Role.Checkbox, onValueChange = { onToggle() })
+            .padding(if (onPicture) 8.dp else 12.dp),
+        contentAlignment = if (onPicture) Alignment.BottomEnd else Alignment.Center
+    ) {
         Box(
-            Modifier.align(Alignment.TopEnd).padding(2.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.3f))
+            Modifier.size(if (onPicture) 22.dp else 24.dp).clip(CircleShape)
+                .background(if (checked) scheme.primary else if (onPicture) Color.Black.copy(alpha = 0.3f) else Color.Transparent)
+                .border(if (onPicture) 1.5.dp else 2.dp, if (onPicture) Color.White else if (checked) scheme.primary else scheme.outline, CircleShape),
+            contentAlignment = Alignment.Center
         ) {
-            Checkbox(
-                checked = checked,
-                onCheckedChange = { onToggle() },
-                colors = CheckboxDefaults.colors(uncheckedColor = Color.White, checkmarkColor = scheme.onPrimary)
-            )
+            if (checked) Icon(Icons.Rounded.Check, null, Modifier.size(15.dp), tint = scheme.onPrimary)
         }
     }
 }
 
-/** A non-visual file in a group (document, audio, archive…): same checkbox, "Keep" on what stays. */
+/** A non-visual file in a group (document, audio, archive…): same tick, "Keep" on what stays. */
 @Composable
 fun FileCheckRow(
     file: MediaFile,
@@ -262,7 +278,7 @@ fun FileCheckRow(
                 )
             }
         }
-        Checkbox(checked = checked, onCheckedChange = { onToggle() })
+        RoundTick(checked, onToggle)
     }
 }
 

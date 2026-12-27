@@ -1,5 +1,6 @@
 package com.dpjha.cloneout.ui
 
+import com.dpjha.cloneout.inOrder
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -90,19 +91,26 @@ fun CloudScreen(
     var confirming by rememberSaveable { mutableStateOf(false) }
     var previewPath by rememberSaveable { mutableStateOf<String?>(null) }
 
+    // As sorted on screen: Previous and Next follow it.
+    val list = remember(cloud.list, state.order) { if (state.fileOrder == null) cloud.list else cloud.list.inOrder(state.order) }
+
     Column(Modifier.fillMaxSize()) {
-        StorageHeader(info.name, vm::leaveResults, cloud.account?.email?.takeIf { it.isNotEmpty() && cloud.phase == CloudPhase.READY }) {
+        if (state.overview || !state.hasOverview) StorageHeader(
+            info.name, vm::back, cloud.account?.email?.takeIf { it.isNotEmpty() && cloud.phase == CloudPhase.READY },
+            icon = { OpenStorageIcon(state) }
+        ) {
             if (cloud.phase == CloudPhase.READY) {
                 IconButton(onClick = vm::rescanCloud, enabled = !state.cloudCleaning) { Icon(Icons.Rounded.Refresh, "Scan again") }
             }
-        }
+        } else TypeHeader(state, vm)
 
         when (cloud.phase) {
             CloudPhase.CONNECTING -> Working("Connecting to ${info.name}…", null, null, vm::leaveResults)
             CloudPhase.SCANNING -> if (cloud.previewing) {
+                if (state.overview) OverviewScreen(state, vm, imageLoader, onUpgradeAccess, Modifier.weight(1f))
+                else CloudResults(state, info, list, imageLoader, vm, pro, onUpgradeAccess, previewPath, Modifier.weight(1f)) { previewPath = it.path }
                 ScanStrip(cloud.listed)
-                CloudResults(state, info, imageLoader, vm, pro, onUpgradeAccess, previewPath, Modifier.weight(1f)) { previewPath = it.path }
-                BottomBar(state, remember(cloud) { cloud.summary() }, scanning = true) {}
+                if (!state.overview) BottomBar(state, remember(cloud) { cloud.summary() }, scanning = true) {}
             } else Working(
                 "Looking through ${info.name}…",
                 when {
@@ -121,10 +129,8 @@ fun CloudScreen(
                 onAction = { vm.cloud.retry() }
             )
             CloudPhase.READY -> {
-                TypeTabs(state, CloudSection.entries.map { it.type }, state::cloudCount) { type ->
-                    vm.showCloud(CloudSection.entries.first { it.type == type })
-                }
                 when {
+                    state.overview -> OverviewScreen(state, vm, imageLoader, onUpgradeAccess, Modifier.weight(1f))
                     cloud.section == CloudSection.PHONE && cloud.phoneCheck == PhoneCheck.NOT_YET -> EmptyState(
                         icon = Icons.Rounded.PhoneAndroid,
                         title = "On your device too",
@@ -143,13 +149,13 @@ fun CloudScreen(
                     )
                     cloud.section == CloudSection.PHONE && cloud.phoneFiles.isEmpty() -> Column(Modifier.fillMaxSize()) {
                         if (state.access == StorageAccess.MEDIA) {
-                            LimitedAccessBanner(onUpgradeAccess, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), PHONE_LIMITED)
+                            LimitedAccessBanner(state.onlyChosen, onUpgradeAccess, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), PHONE_LIMITED)
                         }
                         Nothing("Nothing twice", "No file on this device is also in your ${info.name}.")
                     }
                     else -> {
                         val summary = remember(cloud, state.similarGroups, state.similarSelected) { state.activeSummary() }
-                        CloudResults(state, info, imageLoader, vm, pro, onUpgradeAccess, previewPath, Modifier.weight(1f)) { previewPath = it.path }
+                        CloudResults(state, info, list, imageLoader, vm, pro, onUpgradeAccess, previewPath, Modifier.weight(1f)) { previewPath = it.path }
                         BottomBar(state, summary, scanning = cloud.section == CloudSection.SIMILAR && state.similarRunning && state.isPro) {
                             when {
                                 !state.fits(summary.bytes) -> pro.openPaywall()
@@ -167,7 +173,7 @@ fun CloudScreen(
         SimilarPreview(state, path, imageLoader, vm, enabled = !state.cloudCleaning) { previewPath = it }
     } else previewPath?.let { path ->
         val inGroup = cloud.section == CloudSection.DUPLICATES
-        val files = if (inGroup) cloud.groups.firstOrNull { g -> g.files.any { it.path == path } }?.files.orEmpty() else cloud.list
+        val files = if (inGroup) cloud.groups.firstOrNull { g -> g.files.any { it.path == path } }?.files.orEmpty() else list
         val idx = files.indexOfFirst { it.path == path }
         if (idx >= 0) {
             val cur = files[idx]
@@ -207,34 +213,27 @@ fun CloudScreen(
 private const val BIG_CLOUD = 5_000
 private const val PHONE_LIMITED = "Allow full access to also compare documents, downloads and other files."
 
-/** In the place of the tabs and as high as them, so the list doesn't move when the scan ends. */
+/** Below the list, so nothing in it moves when the scan ends. */
 @Composable
 private fun ScanStrip(listed: Int) {
-    Column(Modifier.fillMaxWidth().height(tabsHeight())) {
-        Column(Modifier.weight(1f).padding(horizontal = 16.dp), verticalArrangement = Arrangement.Center) {
+    Column(Modifier.fillMaxWidth()) {
+        LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp))
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             Text("Still looking · ${countOf(listed, "file")} checked", style = MaterialTheme.typography.titleSmall, maxLines = 1)
             Text(
                 "Choose now, clean when the scan is done",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1
             )
         }
-        LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp))
     }
-}
-
-/** How many a tab has; null while that isn't known. */
-private fun UiState.cloudCount(type: CleanType): Int? = when (type) {
-    CleanType.DUPLICATES -> cloud.splitGroups().first.size
-    CleanType.SCREENSHOTS -> cloud.screenshots.size
-    CleanType.LARGE -> cloud.large.size
-    CleanType.ON_DEVICE -> cloud.phoneFiles.size.takeIf { cloud.phoneCheck == PhoneCheck.DONE }
-    else -> countOf(type)
 }
 
 @Composable
 private fun CloudResults(
     state: UiState,
     info: CloudInfo,
+    /** The files of a plain list, in the order chosen. */
+    list: List<MediaFile>,
     imageLoader: ImageLoader,
     vm: MainViewModel,
     pro: ProActions,
@@ -252,7 +251,7 @@ private fun CloudResults(
         CloudSection.SIMILAR -> state.similarSelected
         else -> cloud.listSelected
     } }
-    val photos = remember(cloud.groups, cloud.canClean) { if (cloud.canClean) vm.cloud.photosToCompare().size else 0 }
+    val pictures = remember(list) { allPictures(list) }
     val total = remember(cloud.groups, cloud.selected) { (cloud.picks() + cloud.selected).size }
     // In groups the card with the open file.
     val openKey = remember(open, cloud.groups, cloud.section, state.similarGroups) {
@@ -263,7 +262,7 @@ private fun CloudResults(
         }
     }
     key(cloud.section) {
-    AdaptiveList(modifier, spacing = if (cloud.section.keepsOne) 12.dp else 8.dp, open = openKey) {
+    AdaptiveList(modifier, spacing = if (cloud.section.keepsOne) 12.dp else 8.dp, open = openKey, tiles = pictures) {
         if (cloud.section == CloudSection.SIMILAR) {
             similarItems(
                 state, vm, imageLoader, pro, state.similarGroups.sumOf { it.reclaimable }, state.similarGroups.sumOf { it.photos.size },
@@ -307,44 +306,35 @@ private fun CloudResults(
                     items(needed, key = { it.files.first().path }) { CloudGroupCard(it, cloud, imageLoader, vm, onPreview) }
                 }
             }
-            if (cloud.canClean && only == null) moreToClean(
-                listOfNotNull(
-                    similarRow(photos) { vm.showCloud(CloudSection.SIMILAR) },
-                    listRow(CleanType.SCREENSHOTS, "Screenshots", cloud.screenshots) { vm.showCloud(CloudSection.SCREENSHOTS) },
-                    listRow(CleanType.LARGE, "Large files", cloud.large) { vm.showCloud(CloudSection.LARGE) }
-                )
-            )
         } else if (cloud.section != CloudSection.SIMILAR) {
-            if (cloud.section == CloudSection.SCREENSHOTS) {
-                val now = System.currentTimeMillis()
-                val old = cloud.screenshots.filter { it.dateModified in 1 until now - 30 * 86_400_000L }
-                if (old.isNotEmpty()) line("quick-picks") {
-                    QuickPicks(listOf(Pick(olderThan(30), old) { vm.cloud.togglePicks(old.mapTo(HashSet()) { it.path }) }), cloud.screenshotsSelected)
-                }
-            }
-            cloudList(cloud, imageLoader, vm, only, toggleOnly, onPreview)
+            // What is in the cloud too is safe to clean at any age.
+            val old = if (cloud.section == CloudSection.PHONE) null
+            else oldPick(cloud.section.type, list) { old -> vm.cloud.togglePicks(old.mapTo(HashSet()) { it.path }) }
+            if (list.size > 1) line("quick-picks") { QuickPicks(listOfNotNull(old), cloud.listSelected, state.order, vm::setOrder) }
+            cloudList(cloud, list, pictures, imageLoader, vm, only, toggleOnly, onPreview)
         }
         if (cloud.section == CloudSection.PHONE && state.access == StorageAccess.MEDIA) {
-            line("limited") { LimitedAccessBanner(onUpgradeAccess, text = PHONE_LIMITED) }
+            line("limited") { LimitedAccessBanner(state.onlyChosen, onUpgradeAccess, text = PHONE_LIMITED) }
         }
     }
     }
 }
 
 private fun LazyGridScope.cloudList(
-    cloud: CloudState, imageLoader: ImageLoader, vm: MainViewModel,
+    cloud: CloudState, list: List<MediaFile>, pictures: Boolean, imageLoader: ImageLoader, vm: MainViewModel,
     only: Set<String>?, onOnly: () -> Unit, onPreview: (MediaFile) -> Unit
 ) {
     line("select-all") {
         SelectAllRow(
-            cloud.listSelected.size, cloud.list.size, only != null, if (cloud.list.size > LONG_LIST) onOnly else null,
+            cloud.listSelected.size, list.size, only != null, if (list.size > LONG_LIST) onOnly else null,
             onClick = { vm.cloud.toggleAll() }
         )
     }
-    items(only?.let { o -> cloud.list.filter { it.path in o } } ?: cloud.list, key = { it.path }) { file ->
-        FileSelectRow(
+    items(only?.let { o -> list.filter { it.path in o } } ?: list, key = { it.path }) { file ->
+        ListedFile(
             file = file,
-            facts = cloud.noteOn(file),
+            asPicture = pictures,
+            note = cloud.noteOn(file),
             showFolder = true,
             selected = file.path in cloud.listSelected,
             imageLoader = imageLoader,
@@ -413,11 +403,11 @@ private fun neededText(groups: List<DuplicateGroup>, cloud: CloudState): String 
 
 /** Trashed files still count towards the storage limit: say so, and lead to where they can be emptied. */
 @Composable
-private fun CloudTrashNote(info: CloudInfo, trashed: Long) {
+internal fun CloudTrashNote(info: CloudInfo, trashed: Long) {
     val context = LocalContext.current
     CloudNote(
         Icons.Rounded.RestoreFromTrash,
-        "${formatSize(trashed)} in ${info.name}'s trash still takes up space. It empties itself after ${info.trashDays} days."
+        "${formatSize(trashed)} in ${info.name}'s ${info.bin} still takes up space. It empties itself after ${info.trashDays} days."
     ) {
         TextButton(onClick = {
             try {

@@ -1,5 +1,6 @@
 package com.dpjha.cloneout.ui
 
+import androidx.compose.ui.test.onNodeWithContentDescription
 import android.app.Application
 import android.content.Context
 import android.graphics.BitmapFactory
@@ -41,7 +42,6 @@ import com.dpjha.cloneout.ui.theme.AppTheme
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -49,15 +49,15 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 
-/** One storage, one tab per clean type: the scan ends with the duplicates, and the tabs belong together. */
+/** One storage, one card per clean type: the scan ends with the cards, each opens its own page, and Back returns to them. */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
-class TypeTabsTest {
+class CleanTypesTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val app: Application = ApplicationProvider.getApplicationContext()
     private val root = Environment.getExternalStorageDirectory()
-    private val dir = File(root, "Download/CloneoutTabs")
+    private val dir = File(root, "Download/CloneoutTypes")
     private lateinit var vm: MainViewModel
     private var scanned: List<MediaFile> = emptyList()
     private var shots: List<MediaFile> = emptyList()
@@ -76,7 +76,7 @@ class TypeTabsTest {
     private fun reset() {
         listOf("entitlements", "pro_cache").forEach { app.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().commit() }
         dir.deleteRecursively()
-        File(Trash.dir, "Download/CloneoutTabs").deleteRecursively()
+        File(Trash.dir, "Download/CloneoutTypes").deleteRecursively()
     }
 
     @Before
@@ -85,7 +85,7 @@ class TypeTabsTest {
             .executeShellCommand("appops set --uid ${app.packageName} MANAGE_EXTERNAL_STORAGE allow").close()
         val end = System.currentTimeMillis() + 5_000
         while (!Environment.isExternalStorageManager() && System.currentTimeMillis() < end) Thread.sleep(50)
-        app.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putBoolean("notif_asked", true).commit()
+        app.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putBoolean("notif_asked", true).remove("kinds").remove("kinds_2").commit()
         reset()
     }
 
@@ -113,7 +113,7 @@ class TypeTabsTest {
 
     private fun file(name: String, bytes: ByteArray, folder: String = "Photos", modified: Long = 1_600_000_000_000L): MediaFile {
         val f = File(dir, "$folder/$name").apply { parentFile!!.mkdirs(); writeBytes(bytes); setLastModified(modified) }
-        return MediaFile(f.path, name, f.length(), FileKind.IMAGE, modified, "Download/CloneoutTabs/$folder")
+        return MediaFile(f.path, name, f.length(), FileKind.IMAGE, modified, "Download/CloneoutTypes/$folder")
     }
 
     /** One scene as saved twice: a photo and a smaller version of it. */
@@ -131,57 +131,114 @@ class TypeTabsTest {
         rule.waitForIdle()
     }
 
-    private fun tab(text: String) = rule.onNodeWithText(text).performScrollTo().performClick()
+    private fun back() { rule.runOnIdle { vm.back() }; rule.waitForIdle() }
     private fun list() = rule.onAllNodes(hasScrollToNodeAction()).onFirst()
 
-    /** Waits for [text] on the page, also below the fold: a small phone shows little of it. */
-    private fun waitOnPage(text: String, part: Boolean = false) = rule.waitUntil(5_000) {
-        runCatching { rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText(text, substring = part)) }.isSuccess
-    }
+    private fun waitOnPage(text: String, part: Boolean = false) = rule.waitOnPage(text, part)
 
     @Test
-    fun scanEndsWithTheDuplicates_similarIsCheckedWhenItsTabOpens() {
+    fun scanEndsWithOneCardPerType_similarIsCheckedWhenItIsOpened() {
         scanned = twoAlike(1) + twoAlike(2)
         shots = listOf(file("Screenshot_1.png", FakeCloud.scene(9), "Screenshots"))
         start()
         scan()
         rule.runOnIdle {
             val s = vm.state.value
-            assertEquals("stays on the duplicates, also without any", CleanType.DUPLICATES, s.cleanType)
+            assertTrue("the page with the cards", s.overview)
             assertFalse("nothing goes on in the background", s.similarRunning || s.similarScanned)
-            assertNull("no number that isn't known", s.countOf(CleanType.SIMILAR))
         }
-        rule.onNodeWithText("No duplicate photos or videos").assertExists()
-        // What there is to clean elsewhere, right there.
-        rule.waitUntilAtLeastOneExists(hasText("Screenshots 1"), 10_000)
-        list().performScrollToNode(hasText("1 screenshot"))
-        list().performScrollToNode(hasText("Similar photos"))
-        rule.onNodeWithText("Similar photos").performClick()
+        waitOnPage("in 1 screenshot.")
+        waitOnPage("Tap to compare 4 photos", part = true)
+        waitOnPage("Nothing to clean in: Duplicate files, Large files")
+        rule.onNodeWithText("Clean up").assertDoesNotExist()
+        rule.openCard(CleanType.SIMILAR)
         rule.waitUntil(20_000) { vm.state.value.run { similarScanned && !similarRunning } }
-        rule.runOnIdle { assertEquals(2, vm.state.value.similarGroups.size) }
-        rule.onNodeWithText("Similar 2").assertExists()
         rule.runOnIdle { assertEquals(setOf(1, 2), vm.state.value.similarGroups.mapTo(HashSet()) { g -> if ("scene1" in g.bestPath) 1 else 2 }) }
+        // The one to keep has a name, the other a tick.
+        rule.waitUntilAtLeastOneExists(hasText("Best"), 5_000)
+        back()
+        waitOnPage("of 2 groups of photos that look alike", part = true)
+        rule.runOnIdle { assertEquals("Back is the cards first, then Home", Phase.RESULTS, vm.state.value.phase) }
+        back()
+        rule.runOnIdle { assertEquals(Phase.IDLE, vm.state.value.phase) }
     }
 
     @Test
-    fun tabsKeepWhatWasTicked_andADuplicateScanStartsWhenAskedFor() {
+    fun aCardSaysWhatItsPageHas() {
+        shots = (1..7).map { file("Screenshot_$it.png", FakeCloud.scene(9) + ByteArray(it), "Screenshots") }
+        val same = FakeCloud.scene(3)
+        scanned = listOf(file("a.png", same), file("b.png", same, "Copies"), file("c.png", same, "More"))
+        start()
+        scan()
+        rule.waitUntil(10_000) { vm.state.value.toolLists.size == 2 }
+        rule.runOnIdle {
+            val cards = summariesOf(vm.state.value, vm.state.value.similarPhotos).associateBy { it.type }
+            assertEquals(same.size * 2L, cards.getValue(CleanType.DUPLICATES).bytes)
+            assertEquals("in 2 extra copies. One of each always stays.", cards.getValue(CleanType.DUPLICATES).text)
+            assertEquals(shots.sumOf { it.size }, cards.getValue(CleanType.SCREENSHOTS).bytes)
+            assertEquals(7, cards.getValue(CleanType.SCREENSHOTS).count)
+            assertTrue(cards.getValue(CleanType.LARGE).nothing)
+            assertTrue("one photo is left to compare", cards.getValue(CleanType.SIMILAR).nothing)
+        }
+        rule.openCard(CleanType.DUPLICATES)
+        rule.runOnIdle { assertEquals("the page ticks what the card promised", same.size * 2L, vm.state.value.activeSummary().bytes) }
+    }
+
+    @Test
+    fun straightFromHome_backGoesHome_andTicksStayWithinAStorage() {
         shots = listOf(file("Screenshot_1.png", FakeCloud.scene(9), "Screenshots"), file("Screenshot_2.png", FakeCloud.scene(8), "Screenshots"))
         val same = FakeCloud.scene(3)
         scanned = listOf(file("a.png", same), file("b.png", same, "Copies"))
         start()
-        // Straight from Home, without a scan.
         rule.runOnIdle { vm.openTool(Tool.SCREENSHOTS) }
         waitOnPage("0 of 2 selected")
-        tab("Duplicates")
-        rule.waitUntilAtLeastOneExists(hasText("Duplicates 1"), 20_000)
-        rule.waitUntilAtLeastOneExists(hasText("Screenshots 2"), 10_000)
-        tab("Screenshots 2")
+        back()
+        rule.runOnIdle { assertEquals(Phase.IDLE, vm.state.value.phase) }
+        scan()
+        rule.openCard(CleanType.SCREENSHOTS)
+        waitOnPage("Select all")
         rule.onNodeWithText("Select all").performClick()
         waitOnPage("2 of 2 selected")
-        tab("Duplicates 1")
+        back()
+        rule.openCard(CleanType.DUPLICATES)
         rule.waitUntilAtLeastOneExists(hasText("1 file selected"), 5_000)
-        tab("Screenshots 2")
+        back()
+        rule.openCard(CleanType.SCREENSHOTS)
         waitOnPage("2 of 2 selected")
+    }
+
+    @Test
+    fun oldestFirst_andOldOnesInOneTap() {
+        val now = System.currentTimeMillis()
+        val day = 86_400_000L
+        shots = listOf(1L, 40, 400).map { file("Screenshot_$it.png", FakeCloud.scene(9) + ByteArray(it.toInt()), "Screenshots", now - it * day) }
+        start()
+        rule.runOnIdle { vm.openTool(Tool.SCREENSHOTS) }
+        waitOnPage("Newest first")
+        rule.onNodeWithText("Newest first").performClick()
+        rule.onNodeWithText("Oldest first").performClick()
+        rule.runOnIdle {
+            assertEquals(listOf("400", "40", "1"), vm.state.value.toolVisible.map { it.name.filter(Char::isDigit) })
+            vm.toggleQuickPick(com.dpjha.cloneout.QuickPick.OLD)
+            assertEquals("over 30 days", 2, vm.state.value.toolSummary().count)
+        }
+    }
+
+    @Test
+    fun theUsualScanLeavesUnknownTypesOut_butFindsDocumentsWithoutAnEnding() {
+        app.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().remove("kinds").remove("kinds_2").commit()
+        start()
+        rule.runOnIdle { assertFalse(FileKind.OTHER in vm.state.value.scanKinds) }
+        val data = ByteArray(9_000) { (it * 7).toByte() }
+        file("a.dat", data); file("b.dat", data)
+        val doc = ByteArray(8_000) { (it * 5).toByte() }
+        file("DOC-1-WA0000.", doc); file("bill.pdf", doc)
+        rule.runOnUiThread { vm.setAccess(StorageAccess.FULL) }
+        scan()
+        rule.runOnIdle {
+            val mine = vm.state.value.groups.map { g -> g.files.map { it.name }.toSet() }.filter { g -> g.any { it == "a.dat" || it == "bill.pdf" } }
+            assertEquals(listOf(setOf("DOC-1-WA0000.", "bill.pdf")), mine)
+        }
     }
 
     @Test
@@ -191,6 +248,7 @@ class TypeTabsTest {
         scanned = listOf("One", "Two").map { file("level.dat", data, it).copy(kind = FileKind.OTHER) } +
             listOf(file("a.png", same), file("b.png", same, "Copies"))
         start()
+        rule.runOnIdle { vm.toggleKind(FileKind.OTHER) }
         scan()
         rule.runOnIdle {
             val s = vm.state.value
@@ -200,6 +258,7 @@ class TypeTabsTest {
             vm.toggleAllPicks(); vm.toggleAllPicks()
             assertEquals("select all leaves them out too", 1, vm.state.value.selected.size)
         }
+        rule.openCard(CleanType.DUPLICATES)
         list().performScrollToNode(hasText("Unknown file type: nothing is picked for you"))
         rule.runOnIdle { vm.resetGroup(vm.state.value.groups.first { it.unknownType }) }
         rule.runOnIdle { assertEquals(2, vm.state.value.selected.size) }
@@ -207,10 +266,11 @@ class TypeTabsTest {
 
     @Test
     fun scanSettingsAreInSettings_homeSaysWhenTheScanIsNarrowed() {
-        app.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().remove("kinds").commit()
+        app.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().remove("kinds").remove("kinds_2").commit()
         start()
+        rule.onNodeWithText("One copy of every file always stays.").assertExists()
         rule.runOnIdle { vm.setTab(com.dpjha.cloneout.Tab.SETTINGS) }
-        FileKind.entries.drop(1).forEach { rule.onNodeWithText(it.label).performScrollTo().performClick() }
+        (FileKind.entries.drop(1) - FileKind.OTHER).forEach { rule.onNodeWithText(it.label).performScrollTo().performClick() }
         rule.onNodeWithText("Photos").performScrollTo().performClick()
         rule.runOnIdle {
             assertEquals("the last one stays", setOf(FileKind.IMAGE), vm.state.value.scanKinds)
@@ -218,34 +278,35 @@ class TypeTabsTest {
         }
         rule.onNodeWithText("Scans 1 of 7 file types. Change in Settings.").performScrollTo().assertExists()
         rule.onNodeWithText("Duplicate scan settings").assertDoesNotExist()
-        rule.runOnIdle { FileKind.entries.drop(1).forEach { vm.toggleKind(it) } }
+        rule.runOnIdle { (FileKind.entries.drop(1) - FileKind.OTHER).forEach { vm.toggleKind(it) } }
     }
 
     @Test
-    fun undoWorksFromAnotherTab() {
+    fun undoWorksFromAnotherPage() {
         shots = listOf(file("Screenshot_1.png", FakeCloud.scene(9), "Screenshots"), file("Screenshot_2.png", FakeCloud.scene(8), "Screenshots"))
         val same = FakeCloud.scene(3)
         scanned = listOf(file("a.png", same), file("b.png", same, "Copies"))
         start(pro = true)
         scan()
-        rule.waitUntilAtLeastOneExists(hasText("Screenshots 2"), 10_000)
-        tab("Screenshots 2")
+        rule.waitUntil(10_000) { vm.state.value.toolList(CleanType.SCREENSHOTS)?.files?.size == 2 }
+        rule.openCard(CleanType.SCREENSHOTS)
         rule.runOnIdle {
             vm.toggleTool(shots[0])
             vm.setAccess(StorageAccess.FULL)
             vm.cleanSelected()
         }
-        rule.waitUntilAtLeastOneExists(hasText("Screenshots 1"), 10_000)
+        rule.waitUntil(10_000) { vm.state.value.toolFiles.size == 1 }
         assertFalse(File(shots[0].path).exists())
-        tab("Duplicates 1")
+        rule.runOnIdle { vm.back(); vm.showType(CleanType.DUPLICATES) }
+        rule.waitUntilAtLeastOneExists(hasText("Undo"), 5_000)
         rule.onNodeWithText("Undo").performClick()
-        rule.waitUntilAtLeastOneExists(hasText("Screenshots 2"), 10_000)
+        rule.waitUntil(10_000) { vm.state.value.toolList(CleanType.SCREENSHOTS)?.files?.size == 2 }
         assertTrue(File(shots[0].path).exists())
         rule.runOnIdle { assertEquals("still where they were", CleanType.DUPLICATES, vm.state.value.cleanType) }
     }
 
     @Test
-    fun whatsAppHasTheSameTabs() {
+    fun whatsAppHasTheSameCards() {
         val same = FakeCloud.scene(3)
         val now = System.currentTimeMillis()
         whatsApp = listOf(
@@ -255,15 +316,21 @@ class TypeTabsTest {
         ) + MediaFile("/none/VID-WA5.mp4", "VID-WA5.mp4", 8L shl 20, FileKind.VIDEO, now, "WhatsApp Video") + twoAlike(6).map { it.copy(dateModified = now) }
         start()
         rule.runOnIdle { vm.openTool(Tool.WHATSAPP) }
-        rule.waitUntilAtLeastOneExists(hasText("Duplicates 1"), 20_000)
+        rule.openCard(CleanType.DUPLICATES)
         rule.runOnIdle { assertEquals(Place.WHATSAPP, vm.state.value.place) }
         rule.onNodeWithText("1 file selected").assertExists()
-        tab("Large 1")
-        waitOnPage("VID-WA5.mp4")
-        tab("Old & sent 2")
+        back()
+        rule.openCard(CleanType.LARGE)
+        waitOnPage("0 of 1 selected")
+        rule.onNodeWithContentDescription("VID-WA5.mp4").assertExists()
+        back()
+        rule.openCard(CleanType.OLD_SENT)
         waitOnPage("0 of 2 selected")
-        tab("Similar")
-        rule.waitUntilAtLeastOneExists(hasText("Similar 1"), 20_000)
+        back()
+        rule.openCard(CleanType.SIMILAR)
+        rule.waitUntil(20_000) { vm.state.value.run { similarScanned && !similarRunning } }
+        rule.runOnIdle { assertEquals(1, vm.state.value.similarGroups.size) }
+        back()
         rule.onNodeWithText("Screenshots", substring = true).assertDoesNotExist()
     }
 }

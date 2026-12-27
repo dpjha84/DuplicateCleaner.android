@@ -18,6 +18,9 @@ class CloudMatcherTest {
 
     private fun only(vararg files: CloudFile) = CloudMatcher.duplicates(files.toList()).single()
 
+    /** The list and its total used to stop at 500 files without saying so. */
+    @Test fun allLargeFilesCount() = assertEquals(700, CloudMatcher.large(List(900) { f("$it", size = if (it < 700) 60L shl 20 else 1) }).size)
+
     @Test fun sameContentIsAGroup_differentOrUnknownContentIsNot() {
         assertEquals(2, only(f("1"), f("2"), f("3", hash = "other")).group.files.size)
         assertTrue(CloudMatcher.duplicates(listOf(f("1", hash = null), f("2", hash = null))).isEmpty())

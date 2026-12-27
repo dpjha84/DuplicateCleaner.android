@@ -1,5 +1,6 @@
 package com.dpjha.cloneout.ui
 
+import com.dpjha.cloneout.CleanType
 import android.graphics.Bitmap
 import android.os.Environment
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -88,7 +89,8 @@ class FullAppPreviewTest {
     fun scanThenPreviewArrowsSwitchFiles() {
         rule.waitUntilAtLeastOneExists(SCAN_BUTTON, 20_000)
         rule.onNode(SCAN_BUTTON).performClick()
-        rule.waitUntilAtLeastOneExists(hasContentDescription("E2E_copy.png"), 120_000)
+        rule.openCard(CleanType.DUPLICATES, 120_000)
+        rule.waitUntilAtLeastOneExists(hasContentDescription("E2E_copy.png"), 20_000)
         rule.waitForIdle()
 
         // On a small screen the first card starts below the fold; performScrollTo alone only moves its row sideways.
@@ -107,7 +109,8 @@ class FullAppPreviewTest {
     fun extensionlessCopyOfPdfPreviewsAsPdf() {
         rule.waitUntilAtLeastOneExists(SCAN_BUTTON, 20_000)
         rule.onNode(SCAN_BUTTON).performClick()
-        rule.waitUntilAtLeastOneExists(hasContentDescription("E2E_copy.png"), 120_000)
+        rule.openCard(CleanType.DUPLICATES, 120_000)
+        rule.waitUntilAtLeastOneExists(hasContentDescription("E2E_copy.png"), 20_000)
         rule.waitForIdle()
         // The PDF group sits below the photo group: bring it into the lazy list first.
         val row = hasText("DOC-E2E-WA0000.")

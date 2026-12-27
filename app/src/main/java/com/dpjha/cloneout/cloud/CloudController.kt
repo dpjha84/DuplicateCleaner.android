@@ -105,7 +105,34 @@ class CloudController(
 
     private suspend fun refreshAccount(p: CloudProvider) {
         prefs.save(p.info.id, p.account())
+        accountsAt[p.info.id] = System.currentTimeMillis()
         update { it.copy(cards = cards()) }
+    }
+
+    private val accountsAt = HashMap<String, Long>()
+
+    /** For Home: how full the connected accounts are now. Without a question to the user, and not more often than it changes. */
+    fun refreshAccounts() {
+        val now = System.currentTimeMillis()
+        for (p in providers) {
+            val account = prefs.account(p.info.id) ?: continue
+            if (now - (accountsAt[p.info.id] ?: 0L) < ACCOUNT_AGAIN_MS) continue
+            accountsAt[p.info.id] = now
+            scope.launch {
+                try {
+                    if (p.connect(account.email) != ConnectStep.Connected) return@launch
+                    val fresh = p.account()
+                    // Disconnected or cleaned meanwhile: then what is known here is newer.
+                    if (prefs.account(p.info.id) != account || fresh.email != account.email) return@launch
+                    prefs.save(p.info.id, fresh)
+                    update { it.copy(cards = cards()) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Offline, say: the last known figures stay.
+                }
+            }
+        }
     }
 
     /** Runs [block] for the open provider; what goes wrong is explained on its screen. */
@@ -194,8 +221,6 @@ class CloudController(
             it.withMatches(matches).copy(
                 cards = cards(),
                 phase = CloudPhase.READY,
-                // Nothing to win: show what else there is instead of an empty tab.
-                section = if (freeable == 0L && large.isNotEmpty()) CloudSection.LARGE else CloudSection.DUPLICATES,
                 shared = all.filter { f -> f.shared }.mapTo(HashSet()) { f -> f.file.path },
                 synced = synced,
                 projects = projects,
@@ -360,6 +385,7 @@ class CloudController(
      * after an undo it still has the files in the trash. The next scan brings the provider's figure.
      */
     fun afterChange(providerId: String, trashed: Long) {
+        accountsAt[providerId] = System.currentTimeMillis()
         prefs.account(providerId)?.let { prefs.save(providerId, it.copy(trashed = (it.trashed + trashed).coerceAtLeast(0))) }
         if (open?.info?.id == providerId) prefs.setReclaimable(providerId, state().freeable)
         update { it.copy(cards = cards()) }
@@ -440,6 +466,7 @@ class CloudController(
     }
 
     companion object {
+        private const val ACCOUNT_AGAIN_MS = 10 * 60_000L
         /** Copies are shown early from this many files on, and at most this often. */
         const val SHOW_FROM = 2_000
         /** Longest side of the pictures photos are compared by: enough to judge sharpness, a few KB each. */

@@ -52,8 +52,8 @@ phone. The app must stay open during a scan; there is no background service yet.
 
 ## Permissions
 - Android 11+, asked first (since 1.5.0): **"Photos & videos only"** through Android's normal prompt,
-  `READ_MEDIA_IMAGES/VIDEO` (13+) or `READ_EXTERNAL_STORAGE` (11–12, which also covers audio). "Select photos" (14+)
-  does not count as access: the app asks for "Allow all" instead of reporting on a few picked photos. Files are listed through MediaStore (`data/MediaAccess.kt`) and cleaned
+  `READ_MEDIA_IMAGES/VIDEO` (13+) or `READ_EXTERNAL_STORAGE` (11–12, which also covers audio). "Allow limited access" (14+)
+  counts as access: the app works with the photos chosen, doesn't ask again, and one banner says so and offers "Allow all". Files are listed through MediaStore (`data/MediaAccess.kt`) and cleaned
   through Android's own trash / delete confirmation (kept 30 days by the system), not the app's Trash.
   Needs the Play declaration in `docs/PHOTO_VIDEO_PERMISSION_DECLARATION.md`. The allowance marker can't
   be written in this mode, so the allowance relies on app data and Auto Backup only.
@@ -70,11 +70,11 @@ phone. The app must stay open during a scan; there is no background service yet.
   Laplacian variance at 160 px), exposure (×1), where it lives (camera beats WhatsApp / Telegram / Downloads /
   screenshots, ×0.5) and file size (×0.5). The group shows the reason; photos under half the sharpest are tagged
   Blurry. Weights are in `SimilarGrouper.build` (`data/Similar.kt`).
-- **Bursts**: shots in the same folder up to 15 s apart are compared at the Loose level (not in Strict), and a
+- **Bursts**: shots taken close together need less likeness to count (see Similar photos below), and a
   group of 3+ shots within 60 s is titled "Burst".
 - **WhatsApp**: duplicate, similar and Large files scans include `Android/media/com.whatsapp*`; `Databases` and
   `Backups` folders under WhatsApp are always skipped.
-- **Fewer taps**: Pro cleans both tabs (exact + similar) in one go; moving to Trash skips the confirm dialog for
+- **Fewer taps**: a clean takes what is ticked on the open page, never on another one; moving to Trash skips the confirm dialog for
   Pro and shows Undo (free users still confirm, with how much allowance it uses; deleting for good and removing
   every copy always confirm; Large files / WhatsApp media always confirm).
 
@@ -95,20 +95,25 @@ phone. The app must stay open during a scan; there is no background service yet.
 > a MediaStore-only scan (media files, no special permission).
 
 ## One screen per storage (1.6.0)
-Every storage opens the same screen, with one tab per kind of clutter (`Place.kt`, shared parts in `ui/TypeUi.kt`):
+Every storage opens on the same page of summary cards, one per kind of clutter (`ui/OverviewScreen.kt`): size, what it is in a few words, and
+small pictures of what is inside. A card opens its own page; Back returns to the cards, then Home. The Screenshots and Large files shortcuts on Home
+open their list straight away, and Back goes Home. Types and rules are in `Place.kt`, shared parts in `ui/TypeUi.kt`:
 
 | | Device | WhatsApp | Cloud |
 |---|---|---|---|
-| Duplicates | yes | yes | yes |
+| Duplicate files | yes | yes | yes |
 | Similar photos (cleaning is Pro) | yes | yes | yes, by the provider's small pictures |
 | Screenshots | yes | no: WhatsApp renames what it saves | yes, by file or folder name |
 | Large files | 50 MB and more | 5 MB and more | 50 MB and more |
-| Old & sent | no | older than 3 months, or sent by you | no |
-| On this device too | | | yes |
+| Old and sent files | no | older than 3 months, or sent by you | no |
+| Also on this device | | | yes |
 
-- The scan ends with the duplicates. **Similar photos are compared only when their tab is opened**, newest first; groups show while it goes on.
-  Screenshots and large files are counted right after the scan, for the numbers on their tabs and the "More to clean" rows under the duplicates.
-- Tabs keep what was ticked. A clean or Undo in one updates the others; if the kept copy of a group is cleaned from another tab, the next one is kept.
+- **Similar photos are compared only when their card is opened**, newest first; groups show while it goes on.
+  Screenshots and large files are counted right after the scan, for their cards. Types with nothing in them share one line.
+- Pages keep what was ticked. A clean or Undo in one updates the others; if the kept copy of a group is cleaned from another page, the next one is kept.
+- The one to keep is marked Keep, or Best for similar photos; a round tick means "clean this". Lists with only photos and videos show them as picture
+  tiles, and can be put biggest, oldest or newest first.
+- Drive's trash is called what Drive calls it in the phone's region: "trash" in the US, Canada and the Philippines, "bin" elsewhere (`binWord`).
 - WhatsApp's files are on the device too, so never add the amounts of two storages up.
 - Similar photos in the cloud: fingerprints of 320 px pictures, 8 at a time, cached until the account is disconnected. Files that a synced computer or
   a code project counts on are left out, shared ones never picked, and the photo that stays is looked up again before a clean.
@@ -132,7 +137,7 @@ Every storage opens the same screen, with one tab per kind of clutter (`Place.kt
 
 ## Every screen size (1.6.0)
 - One set of rules in `ui/Adaptive.kt`, based on the room there is (Material window size classes), never on the device: phones both ways round, foldables, tablets, split screen, desktop windows.
-- From 600 dp wide: navigation rail instead of the bottom bar, one-line tabs. Windows wider than high: Home in two columns. Lists (`AdaptiveList`) take as many columns as fit.
+- From 600 dp wide: navigation rail instead of the bottom bar, more pictures per card. Windows wider than high: Home in two columns. Lists (`AdaptiveList`) take as many columns as fit.
 - From 840 dp wide: the preview opens beside the list (`OverlayRoot`), the open file is outlined and the list follows it. Left / Right / Escape work on a keyboard.
 - Low windows (a phone on its side): the preview has its buttons beside the picture. The ad banner stands before the clean-up bar where both fit; it stays the same banner, so resizing makes no new ad request.
 - An open preview or question survives rotating, folding and resizing. Tests: `WindowSizesTest`.
@@ -181,36 +186,37 @@ Signing when you create the app in Play Console.
 ## Similar photos (v1.1)
 - Finds photos that look alike even when the files differ: resized, recompressed, brightness or contrast
   edits, light watermarks, copies saved with a different rotation tag.
-- Runs when its tab is opened (since 1.6.0), and fills in as groups are found.
-- Method: 512-bit brightness-gradient fingerprint per photo (17x17 grid) + a hue fingerprint and aspect check,
-  matched with locality-sensitive hashing. About 100k photos group in about a second; fingerprints are cached
-  in a local SQLite file, so rescans only decode new or changed photos.
+- Runs when its card is opened (since 1.6.0), and fills in as groups are found.
+- Method (`data/Similar.kt`): a small grey picture of each photo is laid over the other's, moved and slightly zoomed until they fit best, and the
+  colours are compared. How alike they must be depends on when they were taken: least within a minute, more within the hour, most at any other time.
+  Candidates come from locality-sensitive hashing and from the photos taken just before and after. The app decides; there is no level to choose.
+  Fingerprints are cached in a local SQLite file, so rescans only decode new or changed photos.
+- Only sure matches are ticked; looser ones are shown in the group unticked. Pages of text, screenshots and blank pictures are never ticked.
 - Monetization: cleaning similar photos is a Pro feature (the free allowance and rewarded ads only apply to
   exact duplicates). Free users get a taste: the first `FREE_SIMILAR_GROUPS` (3, in `MainViewModel.kt`) groups
   are shown in full with keep/clean marks; the rest appear as blurred, locked teaser cards under an
   "Unlock to see N more groups" banner that opens the paywall.
 - Safety: the best photo (highest resolution, then largest, then oldest) is kept by default, every other
-  photo goes to Trash (restorable). Match level (Strict / Balanced / Loose) re-groups instantly.
-- Known limits: crops, large camera shifts and photos taken seconds apart from different angles are not matched
-  at Strict/Balanced; Loose catches some. Line-art icons that differ only in small details can match each other.
+  photo goes to Trash (restorable).
+- Known limits: heavy crops, large camera shifts and different angles are not matched. Exact copies are under Duplicate files, not here.
 
 ## Large files and WhatsApp media (v1.2)
 Two list tools on the Home screen, next to the duplicate scan (`data/FileFinder.kt`, `ui/ToolScreen.kt`).
-- **Large files**: files of 50 MB or more on shared storage, biggest first (top 500). Size chips (50 MB / 100 MB / 500 MB / 1 GB) and a type filter narrow the list on screen.
+- **Large files**: files of 50 MB or more on shared storage, biggest first, all of them. Size chips (50 MB / 100 MB / 500 MB / 1 GB) and a type filter narrow the list on screen.
 - **WhatsApp media**: everything under `Android/media/com.whatsapp/WhatsApp/Media`, the legacy `WhatsApp/Media`, and the Business equivalents. Stickers, profile photos and hidden status caches are left out. Filter by Photos, Videos, Voice notes, Audio, Documents or GIFs.
 - Nothing is pre-selected (these are not duplicates). Cleaning uses the same Trash, free allowance, rewarded-ad top-ups and Pro rules as duplicates, and only acts on files that are currently shown.
 - Events: `tool_open`, `tool_scan_complete`, and the usual `clean_*` / `paywall_view` with `tool` or `tab` = `large` / `whatsapp`.
 
 ## WhatsApp & photo cleaner (1.4.0)
 Repositioned around what built-in cleaners do badly: WhatsApp junk, duplicate photos and screenshots.
-- **What a scan covers:** all file types, unless narrowed down in Settings → Duplicate scan (Home then says so).
-  Copies of unknown types ("Other") are listed last and never picked: an app or game may need each of them.
+- **What a scan covers:** all known file types, unless changed in Settings → Duplicate scan (Home says so when narrowed).
+  Unknown types ("Other") are off by default; when switched on, their copies are listed last and never picked: an app or game may need each of them.
 - **Home** (`ui/HomeScreen.kt`): free space from `StatFs` (`data/StorageInfo.kt`, no permission), the
   "Find duplicates" scan with shortcuts to Screenshots and Large files, and "Also clean": WhatsApp and the clouds, with live sizes. Sizes come
   from the same finders the screens use, so the numbers match; counted at most once a minute, off the main thread.
 - **WhatsApp**: byte-identical copies (the same photo or video received in several chats; full SHA-256 via
   `DuplicateScanner.findDuplicates`, hash cache reused) are pre-selected, one copy of each kept by `SmartKeeper`.
-  They are the Duplicates tab since 1.6.0. Quick select chips on Old & sent: Older than 3 months, Sent by you. Each selects the matching files shown;
+  They are under Duplicate files since 1.6.0. Quick select chips on Old and sent files: Older than 3 months, Sent by you. Each selects the matching files shown;
   tapping again unselects them.
 - **Screenshots** (`FileFinder.findScreenshots`): images in any folder named like "Screenshots" (one MediaStore
   query, works in both access modes), newest first. Nothing pre-selected; quick select "Older than 30 days".

@@ -1,55 +1,77 @@
 package com.dpjha.cloneout.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.grid.LazyGridScope
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Screenshot
 import androidx.compose.material.icons.rounded.Storage
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ScrollableTabRow
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.drawable.toBitmap
 import coil.ImageLoader
 import com.dpjha.cloneout.CleanType
+import com.dpjha.cloneout.FileOrder
 import com.dpjha.cloneout.MainViewModel
+import com.dpjha.cloneout.Phase
 import com.dpjha.cloneout.Place
 import com.dpjha.cloneout.UiState
-import com.dpjha.cloneout.countOf
+import com.dpjha.cloneout.data.FileKind
 import com.dpjha.cloneout.data.MediaFile
-import com.dpjha.cloneout.formatCount
 import com.dpjha.cloneout.formatSize
-import com.dpjha.cloneout.type
-import com.dpjha.cloneout.types
+import com.dpjha.cloneout.oldDays
+import com.dpjha.cloneout.oldOnes
+import java.text.DateFormat
+import java.util.Date
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
-// What every storage's screen shares: the header, one tab per clean type, and what else there is to clean.
+// What the pages of every storage share: the header, one-tap selections and the order of a list.
 
 val CleanType.icon: ImageVector
     get() = when (this) {
@@ -61,70 +83,35 @@ val CleanType.icon: ImageVector
         CleanType.ON_DEVICE -> Icons.Rounded.PhoneAndroid
     }
 
+/** The top of a page: Back, what it is, and below it the storage or account it is about. */
 @Composable
-fun StorageHeader(title: String, onBack: () -> Unit, subtitle: String? = null, actions: @Composable RowScope.() -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+fun StorageHeader(
+    title: String, onBack: () -> Unit, subtitle: String? = null,
+    icon: (@Composable () -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}
+) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
+        if (icon != null) {
+            icon()
+            Spacer(Modifier.width(12.dp))
+        }
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleLarge)
+            Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (subtitle != null) {
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                Text(
+                    subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
             }
         }
         actions()
     }
 }
 
-/** The tabs of a storage. They share the width where they all fit, and scroll on a narrow window. */
+/** The header of one clean type. */
 @Composable
-fun TypeTabs(state: UiState, types: List<CleanType>, count: (CleanType) -> Int?, onPick: (CleanType) -> Unit) {
-    val current = state.cleanType
-    val index = types.indexOf(current).coerceAtLeast(0)
-    val tabs = @Composable {
-        types.forEach { type ->
-            SectionTab(
-                selected = type == current,
-                onClick = { onPick(type) },
-                icon = {
-                    if (type == CleanType.SIMILAR && state.similarRunning) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                    else Icon(if (type == CleanType.SIMILAR && !state.isPro) Icons.Rounded.Lock else type.icon, null, Modifier.size(20.dp))
-                },
-                text = type.label + (count(type)?.let { " " + formatCount(it) } ?: "")
-            )
-        }
-    }
-    if (LocalRoom.current.width >= TAB_ROOM * types.size) {
-        TabRow(selectedTabIndex = index, containerColor = Color.Transparent, tabs = tabs)
-    } else {
-        ScrollableTabRow(selectedTabIndex = index, containerColor = Color.Transparent, edgePadding = 4.dp, tabs = tabs)
-    }
-}
-
-/** What the longest label needs, with its icon. */
-private val TAB_ROOM = 150.dp
-
-/** The header and tabs of the device and WhatsApp. */
-@Composable
-fun PlaceTop(state: UiState, vm: MainViewModel, actions: @Composable RowScope.() -> Unit = {}) {
-    StorageHeader(if (state.place == Place.WHATSAPP) "WhatsApp" else "Device", vm::leaveResults, actions = actions)
-    TypeTabs(state, state.place.types, state::countOf, vm::showType)
-}
-
-/** One line of "what else there is": a clean type of the same storage, or WhatsApp. */
-class MoreToClean(val icon: ImageVector, val title: String, val text: String, val bytes: Long?, val open: () -> Unit)
-
-/** After the duplicates, or instead of them when there are none: what the other tabs can free. */
-fun LazyGridScope.moreToClean(rows: List<MoreToClean>) {
-    if (rows.isEmpty()) return
-    line("more") { SectionTitle("More to clean", Modifier.padding(top = 8.dp)) }
-    items(rows, key = { "more " + it.title }) { ToolCard(it.icon, it.title, it.text, size = it.bytes, onClick = it.open) }
-}
-
-fun similarRow(photos: Int, open: () -> Unit) =
-    if (photos < 2) null else MoreToClean(CleanType.SIMILAR.icon, "Similar photos", "Bursts, edits and near-copies among ${countOf(photos, "photo")}", null, open)
-
-fun listRow(type: CleanType, title: String, files: List<MediaFile>?, open: () -> Unit) =
-    if (files.isNullOrEmpty()) null else MoreToClean(type.icon, title, countOf(files.size, if (type == CleanType.SCREENSHOTS) "screenshot" else "file"), files.sumOf { it.size }, open)
+fun TypeHeader(state: UiState, vm: MainViewModel, actions: @Composable RowScope.() -> Unit = {}) =
+    StorageHeader(state.cleanType.label, vm::back, state.storageName, actions = actions)
 
 /** A selection in one tap: [label] and the files it picks. */
 class Pick(val label: String, val files: List<MediaFile>, val toggle: () -> Unit)
@@ -134,10 +121,14 @@ class Pick(val label: String, val files: List<MediaFile>, val toggle: () -> Unit
  * tapping it selects them all, or unselects them when it is on.
  */
 @Composable
-fun QuickPicks(picks: List<Pick>, selected: Set<String>) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        SectionTitle("Quick select")
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+fun QuickPicks(picks: List<Pick>, selected: Set<String>, order: FileOrder, onOrder: (FileOrder) -> Unit) {
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (picks.isNotEmpty()) SectionTitle("Quick select")
+            Spacer(Modifier.weight(1f))
+            OrderButton(order, onOrder)
+        }
+        if (picks.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             picks.forEach { pick ->
                 val on = pick.files.all { it.path in selected }
                 FilterChip(
@@ -153,7 +144,80 @@ fun QuickPicks(picks: List<Pick>, selected: Set<String>) {
     }
 }
 
-fun olderThan(days: Int) = if (days >= 90) "Older than ${days / 30} months" else "Older than $days days"
+@Composable
+private fun OrderButton(order: FileOrder, onOrder: (FileOrder) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { open = true }) {
+            Icon(Icons.AutoMirrored.Rounded.Sort, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(order.label)
+        }
+        DropdownMenu(open, onDismissRequest = { open = false }) {
+            FileOrder.entries.forEach { o ->
+                DropdownMenuItem(
+                    text = { Text(o.label) },
+                    leadingIcon = { if (o == order) Icon(Icons.Rounded.Check, null) else Spacer(Modifier.size(24.dp)) },
+                    onClick = { open = false; onOrder(o) }
+                )
+            }
+        }
+    }
+}
+
+/** A list with nothing but photos and videos shows them as pictures. */
+fun allPictures(files: List<MediaFile>): Boolean = files.isNotEmpty() && files.all { it.kind == FileKind.IMAGE || it.kind == FileKind.VIDEO }
+
+/** One file of a plain list: a picture where all of them are ([allPictures]), otherwise a row. [note]: something to know about it. */
+@Composable
+fun ListedFile(
+    file: MediaFile, asPicture: Boolean, note: String?, showFolder: Boolean, selected: Boolean,
+    imageLoader: ImageLoader, onPreview: () -> Unit, onToggle: () -> Unit
+) {
+    if (asPicture) {
+        val date = remember(file.dateModified) { DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(file.dateModified)) }
+        MediaTile(
+            file, formatSize(file.size) + "\n" + (note ?: date), selected, imageLoader, onPreview, onToggle,
+            Modifier.fillMaxWidth().aspectRatio(1f), badge = null
+        )
+    } else FileSelectRow(file, note, showFolder, selected, imageLoader, onPreview, onToggle)
+}
+
+fun olderThan(days: Int) = when {
+    days >= 365 -> "Older than 1 year"
+    days >= 90 -> "Older than ${days / 30} months"
+    else -> "Older than $days days"
+}
+
+fun oldPick(type: CleanType, files: List<MediaFile>, toggle: (List<MediaFile>) -> Unit): Pick? =
+    type.oldOnes(files).ifEmpty { null }?.let { old -> Pick(olderThan(type.oldDays), old) { toggle(old) } }
+
+private val appIcons = java.util.concurrent.ConcurrentHashMap<String, ImageBitmap>()
+
+/** The icon of the first of [apps] that is installed, so a storage looks as it does on the Home screen; otherwise [fallback]. */
+@Composable
+fun StorageIcon(apps: List<String>, fallback: ImageVector, size: Dp = 40.dp) {
+    val pm = LocalContext.current.packageManager
+    val px = with(LocalDensity.current) { 48.dp.roundToPx() }
+    val icon by produceState(apps.firstNotNullOfOrNull { appIcons[it] }, apps) {
+        if (value == null) value = withContext(Dispatchers.IO) {
+            apps.firstNotNullOfOrNull { app ->
+                runCatching { pm.getApplicationIcon(app).toBitmap(px, px).asImageBitmap() }.getOrNull()?.also { appIcons[app] = it }
+            }
+        }
+    }
+    icon?.let { Image(it, null, Modifier.size(size)) } ?: IconCircle(fallback, size = size)
+}
+
+val WHATSAPP_APPS = listOf("com.whatsapp", "com.whatsapp.w4b")
+
+/** The icon of the open storage. */
+@Composable
+fun OpenStorageIcon(state: UiState, size: Dp = 36.dp) = when {
+    state.phase == Phase.CLOUD -> StorageIcon(listOfNotNull(state.cloud.open?.app), Icons.Rounded.Cloud, size)
+    state.place == Place.WHATSAPP -> StorageIcon(WHATSAPP_APPS, Icons.Rounded.Chat, size)
+    else -> IconCircle(Icons.Rounded.PhoneAndroid, size = size)
+}
 
 /** The open photo of a group of similar ones, on any storage. */
 @Composable

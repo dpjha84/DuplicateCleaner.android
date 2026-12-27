@@ -80,6 +80,7 @@ jobs:
           script: |
             if [ -f app/src/androidTest/java/com/dpjha/cloneout/ui/FirstScanTest.kt ]; then gradle connectedDebugAndroidTest --stacktrace -Pandroid.testInstrumentationRunnerArguments.class=com.dpjha.cloneout.ui.FirstScanTest#firstTapAsksAndroid_noIsNotADeadEnd_allowStartsTheScan && mv app/build/reports/androidTests app/build/reports/androidTestsFirstScan; fi
             if [ -f app/src/androidTest/java/com/dpjha/cloneout/ui/FirstScanTest.kt ]; then gradle connectedDebugAndroidTest --stacktrace -Pandroid.testInstrumentationRunnerArguments.class=com.dpjha.cloneout.ui.FirstScanTest#blockedPrompt_allowedInSettings_startsTheScan && mv app/build/reports/androidTests app/build/reports/androidTestsBlockedPrompt; fi
+            if grep -q onlyChosenPhotos app/src/androidTest/java/com/dpjha/cloneout/ui/FirstScanTest.kt; then gradle connectedDebugAndroidTest --stacktrace -Pandroid.testInstrumentationRunnerArguments.class=com.dpjha.cloneout.ui.FirstScanTest#onlyChosenPhotos_areScannedWithoutAskingAgain && mv app/build/reports/androidTests app/build/reports/androidTestsChosenPhotos; fi
             if [ -f app/src/androidTest/java/com/dpjha/cloneout/ui/AccessAutoReturnTest.kt ]; then gradle connectedDebugAndroidTest --stacktrace -Pandroid.testInstrumentationRunnerArguments.class=com.dpjha.cloneout.ui.AccessAutoReturnTest && mv app/build/reports/androidTests app/build/reports/androidTestsAccessReturn; fi
             gradle connectedDebugAndroidTest --stacktrace
 

@@ -12,8 +12,11 @@ import kotlin.math.ln
  *    which survives resizing, recompression, mild edits and small camera movement;
  *  - a coarse 2x2 colour fingerprint, which rejects pictures that share a layout but not colours;
  *  - the upright pixel size, used for the aspect check and for picking the best copy.
- * Signatures are compared with Hamming distance; candidate pairs come from locality-sensitive
- * hashing, so big libraries do not need an all-pairs comparison.
+ *  - a 24x24 map of what stands out from its surroundings, which is slid over the other photo's to find
+ *    shots of one scene taken from a slightly different spot;
+ *  - when it was taken: moments apart, a weaker likeness is enough.
+ * Copies are found with locality-sensitive hashing and shots of one scene among neighbours in time, so
+ * big libraries do not need an all-pairs comparison.
  */
 
 class PhotoSignature(
@@ -27,16 +30,25 @@ class PhotoSignature(
     /** Detail at a fixed working size (variance of the Laplacian). Higher = sharper; compare within a group only. */
     val sharpness: Float = 0f,
     /** How far from a good exposure: 0 = well exposed, ~1 = very dark, blown out or clipped. */
-    val exposure: Float = 0f
+    val exposure: Float = 0f,
+    /** [PhotoHash.FINE] x [PhotoHash.FINE] cells of local contrast, for [PhotoHash.likeness]. Empty when there is hardly any. */
+    val detail: ByteArray = NO_DETAIL,
+    /** When the camera took it (from the photo itself), or 0. The file's date changes when a photo is copied. */
+    val takenAt: Long = 0,
+    /** Looks like a page of paper: two pages look alike at this size though they say different things. */
+    val page: Boolean = false
 ) {
     val pixels: Long get() = width.toLong() * height
-}
 
-/** How eager the matcher is. Looser finds more (and riskier) matches. */
-enum class Sensitivity(val maxBits: Int, val maxColor: Int, val maxAspect: Double) {
-    STRICT(24, 6, 0.05),
-    BALANCED(48, 10, 0.10),
-    LOOSE(80, 16, 0.20)
+    /** [detail] at half the size, for a quick first look. */
+    internal val coarse: IntArray by lazy(LazyThreadSafetyMode.PUBLICATION) { PhotoHash.halve(detail) }
+
+    /** Only an edge or two in front of nothing much: many such pictures look alike by chance. */
+    internal val plain: Boolean by lazy(LazyThreadSafetyMode.PUBLICATION) { detail.count { it > 9 || it < -9 } < PhotoHash.FINE * PhotoHash.FINE * 28 / 100 }
+
+    private companion object {
+        val NO_DETAIL = ByteArray(0)
+    }
 }
 
 class SimilarCandidate(val file: MediaFile, val sig: PhotoSignature)
@@ -46,7 +58,9 @@ class SimilarPhoto(
     val width: Int,
     val height: Int,
     /** Clearly blurrier than the sharpest photo of its group. */
-    val blurry: Boolean = false
+    val blurry: Boolean = false,
+    /** So close to the best one that it is ticked for the user. The others they look at first. */
+    val sure: Boolean = true
 ) {
     val megapixels: Double get() = width.toDouble() * height / 1_000_000.0
 }
@@ -87,7 +101,7 @@ object PhotoHash {
      */
     fun signature(
         pixels: IntArray, w: Int, h: Int,
-        orientation: Int, fullWidth: Int, fullHeight: Int
+        orientation: Int, fullWidth: Int, fullHeight: Int, takenAt: Long = 0
     ): PhotoSignature? {
         if (w <= 0 || h <= 0 || pixels.size < w * h) return null
         val turned = orientation in 5..8
@@ -162,7 +176,126 @@ object PhotoHash {
             }
         }
         val (sharp, expo) = quality(p, ow, oh)
-        return PhotoSignature(bits, color, upW, upH, sharp, expo)
+        return PhotoSignature(bits, color, upW, upH, sharp, expo, detail(p, ow, oh), takenAt, isPage(p))
+    }
+
+    /** Cells per side of [PhotoSignature.detail]. */
+    const val FINE = 24
+    /** How far two shots may be moved against each other, in cells: an eighth of the picture. */
+    private const val SHIFT = 3
+    /** Less local contrast than this (of 255) is noise, not a scene. */
+    private const val MIN_CONTRAST = 1.5f
+
+    /**
+     * What stands out from its surroundings, cell by cell: edges and objects, not the overall light. That is what stays
+     * when the light, the exposure or the compression changes, and what tells two bright-sky-over-dark-ground pictures apart.
+     */
+    private fun detail(p: IntArray, w: Int, h: Int): ByteArray {
+        val g = FloatArray(FINE * FINE)
+        for (cy in 0 until FINE) {
+            val y0 = cy * h / FINE
+            val y1 = maxOf(y0 + 1, (cy + 1) * h / FINE)
+            for (cx in 0 until FINE) {
+                val x0 = cx * w / FINE
+                val x1 = maxOf(x0 + 1, (cx + 1) * w / FINE)
+                var sum = 0L
+                for (y in y0 until minOf(y1, h)) for (x in x0 until minOf(x1, w)) sum += gray(p[y * w + x])
+                g[cy * FINE + cx] = sum.toFloat() / ((y1 - y0) * (x1 - x0))
+            }
+        }
+        val d = FloatArray(g.size)
+        var power = 0.0
+        for (cy in 0 until FINE) for (cx in 0 until FINE) {
+            var sum = 0f
+            var n = 0
+            for (y in maxOf(0, cy - 2)..minOf(FINE - 1, cy + 2)) for (x in maxOf(0, cx - 2)..minOf(FINE - 1, cx + 2)) { sum += g[y * FINE + x]; n++ }
+            val v = g[cy * FINE + cx] - sum / n
+            d[cy * FINE + cx] = v
+            power += v * v
+        }
+        val spread = kotlin.math.sqrt(power / d.size).toFloat()
+        if (spread < MIN_CONTRAST) return ByteArray(0)
+        return ByteArray(d.size) { (d[it] / spread * 32f).coerceIn(-127f, 127f).toInt().toByte() }
+    }
+
+    /** Half of the picture or more is bright and without colour. Snow and white walls count too; they are only treated with more care. */
+    private fun isPage(p: IntArray): Boolean {
+        var n = 0
+        var all = 0
+        var i = 0
+        while (i < p.size) {
+            val c = flatten(p[i])
+            val r = (c shr 16) and 0xFF
+            val g = (c shr 8) and 0xFF
+            val b = c and 0xFF
+            val hi = maxOf(r, g, b)
+            if (hi > 140 && hi - minOf(r, g, b) < hi / 5) n++
+            all++
+            i += 7
+        }
+        return n * 2 >= all
+    }
+
+    private const val HALF = FINE / 2
+
+    internal fun halve(d: ByteArray): IntArray {
+        if (d.size != FINE * FINE) return IntArray(0)
+        return IntArray(HALF * HALF) {
+            val i = it / HALF * 2 * FINE + it % HALF * 2
+            d[i] + d[i + 1] + d[i + FINE] + d[i + FINE + 1]
+        }
+    }
+
+    /** Below this at half size, the full comparison never ends in a match. */
+    private const val COARSE_MIN = 0.35f
+
+    /**
+     * How alike two photos are, 0..1, at the best fit when one is moved over the other a little: nobody holds the
+     * camera at exactly the same spot twice. 0 when they are clearly different, or have too little in them to say.
+     */
+    fun likeness(a: PhotoSignature, b: PhotoSignature): Float {
+        val p = a.coarse
+        val q = b.coarse
+        if (p.isEmpty() || q.isEmpty()) return 0f
+        var best = 0f
+        var bx = 0
+        var by = 0
+        for (dy in -2..2) for (dx in -2..2) {
+            val v = fit(HALF, dx, dy) { i, j -> p[i] to2 q[j] }
+            if (v > best) { best = v; bx = dx * 2; by = dy * 2 }
+        }
+        if (best < COARSE_MIN) return 0f
+        best = 0f
+        val u = a.detail
+        val v = b.detail
+        for (dy in maxOf(-SHIFT, by - 1)..minOf(SHIFT, by + 1)) for (dx in maxOf(-SHIFT, bx - 1)..minOf(SHIFT, bx + 1)) {
+            best = maxOf(best, fit(FINE, dx, dy) { i, j -> u[i].toInt() to2 v[j].toInt() })
+        }
+        return best
+    }
+
+    /** Two ints in one long, so the inner loop below makes no objects. */
+    @Suppress("NOTHING_TO_INLINE")
+    private inline infix fun Int.to2(o: Int): Long = (toLong() shl 32) or (o.toLong() and 0xFFFFFFFFL)
+
+    /** Correlation of two maps of [n] x [n] where they overlap when one is moved by [dx], [dy]. */
+    private inline fun fit(n: Int, dx: Int, dy: Int, at: (Int, Int) -> Long): Float {
+        var pq = 0L
+        var pp = 0L
+        var qq = 0L
+        for (y in maxOf(0, -dy) until minOf(n, n - dy)) {
+            val i = y * n
+            val j = (y + dy) * n + dx
+            for (x in maxOf(0, -dx) until minOf(n, n - dx)) {
+                val two = at(i + x, j + x)
+                val u = (two shr 32).toInt()
+                val v = two.toInt()
+                pq += u * v
+                pp += u * u
+                qq += v * v
+            }
+        }
+        return if (pq <= 0 || pp == 0L || qq == 0L) 0f else (pq / kotlin.math.sqrt(pp.toDouble() * qq)).toFloat()
     }
 
     /** Side of the square the picture is pooled to before measuring detail, so sizes compare fairly. */
@@ -232,13 +365,12 @@ object PhotoHash {
         return d
     }
 
-    fun isSimilar(a: PhotoSignature, b: PhotoSignature, level: Sensitivity): Boolean {
-        if (hamming(a, b) > level.maxBits) return false
-        if (colorDistance(a.color, b.color) > level.maxColor) return false
-        val ra = a.width.toDouble() / a.height
-        val rb = b.width.toDouble() / b.height
-        return abs(ln(ra / rb)) <= level.maxAspect
-    }
+    /** Same shape and about the same colours. Without that, no likeness counts. */
+    fun comparable(a: PhotoSignature, b: PhotoSignature, colours: Int = 10): Boolean =
+        colorDistance(a.color, b.color) <= colours &&
+            abs(ln(a.width.toDouble() / a.height / (b.width.toDouble() / b.height))) <= MAX_ASPECT
+
+    private const val MAX_ASPECT = 0.10
 
     private fun gray(argb: Int): Int {
         val c = flatten(argb)
@@ -304,7 +436,48 @@ object SimilarGrouper {
         }
     }
 
-    fun group(candidates: List<SimilarCandidate>, level: Sensitivity): List<SimilarGroup> {
+    /** Likeness that makes two photos similar: whenever they were taken, within the hour, and moments apart. */
+    private const val ANY_TIME = 0.85f
+    private const val SAME_HOUR = 0.70f
+    private const val SAME_MOMENT = 0.60f
+    /** From here on a photo is ticked for the user. */
+    private const val SURE = 0.80f
+    /** Screens and pages share their layout whatever they say. */
+    private const val SAME_LAYOUT = 0.92f
+    /** Hardly anything in the picture to compare: the plain hash has to be this close, of 512. */
+    private const val PLAIN_BITS = 32
+    private const val PLAIN_COLOURS = 4
+    /** Noise in plain areas (sky, walls) flips many bits between two copies of one photo. */
+    private const val COPY_BITS = 150
+    private const val MOMENT_MS = 60_000L
+    private const val HOUR_MS = 3_600_000L
+    /** Shots after this many others are a different scene. */
+    private const val NEIGHBOURS = 30
+
+    private fun time(c: SimilarCandidate) = if (c.sig.takenAt > 0) c.sig.takenAt else c.file.dateModified
+
+    private fun screen(c: SimilarCandidate) = c.file.name.startsWith("Screenshot", true) || FileFinder.isScreenshot(c.file)
+
+    /** How alike two photos are if that is enough to call them similar, otherwise 0. */
+    internal fun match(a: SimilarCandidate, b: SimilarCandidate): Float {
+        if (a.sig.plain || b.sig.plain) {
+            return if (PhotoHash.comparable(a.sig, b.sig, PLAIN_COLOURS) && PhotoHash.hamming(a.sig, b.sig) <= PLAIN_BITS &&
+                (a.sig.detail.isEmpty() && b.sig.detail.isEmpty() || PhotoHash.likeness(a.sig, b.sig) >= SAME_LAYOUT)) 1f else 0f
+        }
+        val apart = abs(time(a) - time(b))
+        // The light can change between two shots; two copies have the same.
+        if (!PhotoHash.comparable(a.sig, b.sig, if (apart <= MOMENT_MS) 14 else 10)) return 0f
+        val need = when {
+            screen(a) || screen(b) || (a.sig.page && b.sig.page) -> SAME_LAYOUT
+            apart <= MOMENT_MS -> SAME_MOMENT
+            apart <= HOUR_MS -> SAME_HOUR
+            else -> ANY_TIME
+        }
+        val v = PhotoHash.likeness(a.sig, b.sig)
+        return if (v >= need) v else 0f
+    }
+
+    fun group(candidates: List<SimilarCandidate>): List<SimilarGroup> {
         val n = candidates.size
         if (n < 2) return emptyList()
         val sigs = Array(n) { candidates[it].sig }
@@ -319,7 +492,7 @@ object SimilarGrouper {
         }
 
         fun tryJoin(a: Int, b: Int) {
-            if (find(a) != find(b) && PhotoHash.isSimilar(sigs[a], sigs[b], level)) uf[find(a)] = find(b)
+            if (find(a) != find(b) && match(candidates[a], candidates[b]) > 0f) uf[find(a)] = find(b)
         }
 
         // Candidate pairs: photos that agree on all sampled bits of at least one table.
@@ -351,29 +524,27 @@ object SimilarGrouper {
                 if (m < 2) continue
                 for (a in from until to) {
                     val last = if (m <= BUCKET_CAP) to else minOf(to, a + 1 + BUCKET_CAP)
-                    for (b in a + 1 until last) tryJoin(order[a], order[b])
+                    for (b in a + 1 until last) {
+                        // A shared key is often chance: a glance at the whole hash settles most of those.
+                        if (PhotoHash.hamming(sigs[order[a]], sigs[order[b]]) <= COPY_BITS) tryJoin(order[a], order[b])
+                    }
                 }
             }
         }
 
-        // Bursts: shots seconds apart in the same folder move more than edits do, so neighbours in time
-        // are compared with a looser threshold (not in Strict mode).
-        if (level != Sensitivity.STRICT) {
-            val byTime = (0 until n).sortedBy { candidates[it].file.dateModified }
-            for (x in byTime.indices) {
-                val a = byTime[x]
-                var y = x + 1
-                while (y < byTime.size &&
-                    candidates[byTime[y]].file.dateModified - candidates[a].file.dateModified <= BURST_GAP_MS
-                ) {
-                    val b = byTime[y]
-                    if (find(a) != find(b) && burstPair(candidates[a], candidates[b], BURST_GAP_MS)) uf[find(a)] = find(b)
-                    y++
-                }
+        // Shots of one scene: moved too far for the hash, but near each other in time.
+        val byTime = (0 until n).sortedBy { time(candidates[it]) }
+        for (x in byTime.indices) {
+            val a = byTime[x]
+            for (y in x + 1 until minOf(n, x + 1 + NEIGHBOURS)) {
+                val b = byTime[y]
+                if (time(candidates[b]) - time(candidates[a]) > HOUR_MS) break
+                tryJoin(a, b)
             }
         }
 
-        // Components -> groups. Chains (A~B, B~C but A!~C) are cut: every member must resemble the best photo.
+        // Components -> groups. In a chain (A~B, B~C but A!~C) every member must resemble the best photo; one that only
+        // resembles another member is shown with it, but not ticked.
         val components = HashMap<Int, MutableList<Int>>()
         for (i in 0 until n) components.getOrPut(find(i)) { ArrayList() }.add(i)
 
@@ -381,27 +552,23 @@ object SimilarGrouper {
         for (members in components.values) {
             if (members.size < 2) continue
             var remaining: List<Int> = members.sortedWith(bestFirst(candidates))
-            while (remaining.size >= 2) {
+            val parts = ArrayList<MutableList<Int>>()
+            val alone = ArrayList<Int>()
+            while (remaining.isNotEmpty()) {
                 val anchor = remaining.first()
-                val taken = remaining.filter {
-                    it == anchor || PhotoHash.isSimilar(sigs[anchor], sigs[it], level) ||
-                        (level != Sensitivity.STRICT && burstPair(candidates[anchor], candidates[it], BURST_SPAN_MS))
-                }
-                if (taken.size >= 2) groups += build(taken.map { candidates[it] })
-                val takenSet = taken.toHashSet()
-                remaining = remaining.filter { it !in takenSet }
+                val (taken, rest) = remaining.partition { it == anchor || match(candidates[anchor], candidates[it]) > 0f }
+                if (taken.size >= 2) parts += taken.toMutableList() else alone += anchor
+                remaining = rest
             }
+            for (i in alone) {
+                val home = parts.firstOrNull { part -> part.any { match(candidates[it], candidates[i]) > 0f } }
+                if (home != null) home += i
+            }
+            parts.mapTo(groups) { part -> build(part.map { candidates[it] }) }
         }
         return groups.sortedByDescending { it.reclaimable }
     }
 
-    /** Two shots of one burst: same folder, taken within [maxGapMs], and alike at the Loose level. */
-    private fun burstPair(a: SimilarCandidate, b: SimilarCandidate, maxGapMs: Long): Boolean =
-        a.file.folder == b.file.folder &&
-            abs(a.file.dateModified - b.file.dateModified) <= maxGapMs &&
-            PhotoHash.isSimilar(a.sig, b.sig, Sensitivity.LOOSE)
-
-    private const val BURST_GAP_MS = 15_000L
     private const val BURST_SPAN_MS = 60_000L
 
     private fun bestFirst(c: List<SimilarCandidate>): Comparator<Int> =
@@ -417,6 +584,10 @@ object SimilarGrouper {
         if (r != 0) return r
         return a.file.path.compareTo(b.file.path)
     }
+
+    /** Close enough to the best photo that nothing is lost without it. Never two pages or screens: they may say different things. */
+    private fun isSure(best: SimilarCandidate, c: SimilarCandidate): Boolean =
+        !screen(c) && !(best.sig.page && c.sig.page) && best.sig.detail.isNotEmpty() && c.sig.detail.isNotEmpty() && match(best, c) >= SURE
 
     /** Where a photo lives: camera originals beat chat downloads, forwards and screenshots. */
     private fun origin(f: MediaFile): Double {
@@ -465,7 +636,7 @@ object SimilarGrouper {
             best.file.size > rest.maxOf { it.file.size } -> "Best quality · least compressed"
             else -> "Oldest · likely the original"
         }
-        val times = members.map { it.file.dateModified }
+        val times = members.map { time(it) }
         val kind = when {
             members.any { isChat(it.file) } && members.any { !isChat(it.file) } -> SimilarKind.FORWARDED
             members.all { isChat(it.file) } && members.map { it.file.folder }.distinct().size > 1 -> SimilarKind.FORWARDED
@@ -477,7 +648,8 @@ object SimilarGrouper {
             sorted.map {
                 SimilarPhoto(
                     it.file, it.sig.width, it.sig.height,
-                    blurry = maxSharp > 0f && it.sig.sharpness < maxSharp * 0.5f
+                    blurry = maxSharp > 0f && it.sig.sharpness < maxSharp * 0.5f,
+                    sure = it === best || isSure(best, it)
                 )
             },
             reason,

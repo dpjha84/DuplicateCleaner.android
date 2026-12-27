@@ -154,7 +154,7 @@ class AllListsTest {
         start()
         listed = files(tool, n)
         rule.runOnIdle { vm.openTool(tool) }
-        // WhatsApp opens on its duplicates; the list is a tab of it.
+        // WhatsApp opens on its cards; the list is one of them.
         rule.waitUntil(20_000) { vm.state.value.run { !toolRunning && phase != Phase.SCANNING } }
         rule.runOnIdle { vm.showType(tool.type) }
         rule.waitForIdle()
@@ -168,10 +168,10 @@ class AllListsTest {
         rule.runOnIdle { assertEquals(1_500, vm.state.value.toolSelected.size) }
         tap("Clear")
         rule.runOnIdle { assertTrue(vm.state.value.toolSelected.isEmpty()) }
-        dragToEnd(hasText("pic1500.jpg"))
+        dragToEnd(hasContentDescription("pic1500.jpg"))
         val one = all[1_000]
         rule.runOnIdle { vm.toggleTool(one) }
-        filterAndBack(hasText("pic1.jpg"), hasText(one.name), "1 of 1,500 selected") { vm.toggleTool(one) }
+        filterAndBack(hasContentDescription("pic1.jpg"), hasContentDescription(one.name), "1 of 1,500 selected") { vm.toggleTool(one) }
     }
 
     private fun toolWithFew(tool: Tool) {

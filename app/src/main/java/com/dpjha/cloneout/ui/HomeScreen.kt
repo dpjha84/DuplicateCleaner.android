@@ -1,5 +1,7 @@
 package com.dpjha.cloneout.ui
 
+import com.dpjha.cloneout.cloud.CloudInfo
+import com.dpjha.cloneout.cloud.CloudAccount
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -52,6 +54,7 @@ import com.dpjha.cloneout.MainViewModel
 import com.dpjha.cloneout.Tab
 import com.dpjha.cloneout.UiState
 import com.dpjha.cloneout.data.FileKind
+import com.dpjha.cloneout.data.USUAL_KINDS
 import com.dpjha.cloneout.data.StorageAccess
 import com.dpjha.cloneout.data.Tool
 import com.dpjha.cloneout.formatSize
@@ -93,6 +96,7 @@ fun HomeScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit, onUpg
                         color = Color.White.copy(alpha = 0.85f)
                     )
                 }
+                state.cloud.cards.forEach { c -> c.account?.let { CloudSpace(c.info, it) { vm.openCloud(c.info.id) } } }
                 Spacer(Modifier.height(20.dp))
                 Button(
                     onClick = { onScan(null) },
@@ -111,7 +115,7 @@ fun HomeScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit, onUpg
                 Spacer(Modifier.height(8.dp))
                 Text(
                     // Narrowed down in Settings: say so, or missing results look like a fault.
-                    if (state.scanKinds.size == FileKind.entries.size) "One copy of every file always stays."
+                    if (state.scanKinds.containsAll(USUAL_KINDS)) "One copy of every file always stays."
                     else "Scans ${state.scanKinds.size} of ${FileKind.entries.size} file types. Change in Settings.",
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.White.copy(alpha = 0.85f),
@@ -122,35 +126,33 @@ fun HomeScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit, onUpg
                 // Straight to a list, without the scan.
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     HeroShortcut(CleanType.SCREENSHOTS.icon, "Screenshots", counts?.shotsBytes, Modifier.weight(1f)) { onScan(Tool.SCREENSHOTS) }
-                    HeroShortcut(CleanType.LARGE.icon, "Large files", null, Modifier.weight(1f)) { onScan(Tool.LARGE) }
+                    HeroShortcut(CleanType.LARGE.icon, "Large files", counts?.largeBytes, Modifier.weight(1f)) { onScan(Tool.LARGE) }
                 }
             }
         }
 
-        if (state.access == StorageAccess.MEDIA) LimitedAccessBanner(onUpgradeAccess)
+        if (state.access == StorageAccess.MEDIA) LimitedAccessBanner(state.onlyChosen, onUpgradeAccess)
     }
     val cleanups = @Composable {
-        // The other storages, each with what a clean can free. WhatsApp's files are on the device too: never add them up.
+        // The other storages. WhatsApp's files are on the device too: never add them up.
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SectionTitle("Also clean")
             ToolCard(
-                Icons.Rounded.Chat, "WhatsApp",
-                "Duplicate forwards, similar photos, old and sent files",
-                size = counts?.waBytes, counting = counting,
+                Icons.Rounded.Chat, "WhatsApp", apps = WHATSAPP_APPS,
+                // All it stores, and said so: a bare number would read as what a clean frees.
+                subtitle = listOfNotNull(
+                    counts?.waBytes?.takeIf { it > 0 }?.let { "Uses ${formatSize(it)}" }, "duplicate forwards, similar photos, old and sent files"
+                ).joinToString(" · ").replaceFirstChar { it.uppercase() },
+                counting = counting,
                 onClick = { onScan(Tool.WHATSAPP) }
             )
             // One card per cloud provider, connected or not.
             state.cloud.cards.forEach { c ->
                 val account = c.account
-                val total = account?.total
                 ToolCard(
-                    Icons.Rounded.Cloud, c.info.name,
-                    when {
-                        account == null -> "Duplicates, similar photos, screenshots, large files"
-                        total != null -> "${formatSize(account.used)} of ${formatSize(total)} used"
-                        else -> "${formatSize(account.used)} used"
-                    },
-                    // Like the other cards: what a clean can free, once a scan has counted it.
+                    Icons.Rounded.Cloud, c.info.name, apps = listOfNotNull(c.info.app),
+                    subtitle = "Duplicates, similar photos, screenshots, large files",
+                    // What a clean can free, once a scan has counted it.
                     size = c.reclaimable.takeIf { account != null },
                     action = "Connect".takeIf { account == null },
                     onClick = { vm.openCloud(c.info.id) }
@@ -244,6 +246,27 @@ fun HomeScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit, onUpg
     }
 }
 
+/** How full a connected cloud account is, below the device's own space. */
+@Composable
+private fun CloudSpace(info: CloudInfo, account: CloudAccount, onClick: () -> Unit) {
+    val total = account.total
+    Row(
+        Modifier.padding(top = 10.dp).fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable(onClick = onClick).padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        StorageIcon(listOfNotNull(info.app), Icons.Rounded.Cloud, 28.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(info.name + (total?.let { " · ${formatSize((it - account.used).coerceAtLeast(0))} free" } ?: ""), style = MaterialTheme.typography.labelLarge, color = Color.White)
+            account.usedFraction?.let { StorageBar(it, 5.dp) }
+            Text(
+                if (total != null) "${formatSize(account.used)} of ${formatSize(total)} used" else "${formatSize(account.used)} used",
+                style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.85f)
+            )
+        }
+    }
+}
+
 @Composable
 private fun HeroShortcut(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, size: Long?, modifier: Modifier, onClick: () -> Unit) {
     Row(
@@ -267,10 +290,13 @@ internal fun ToolCard(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
     subtitle: String,
+    /** What a clean can free. */
     size: Long? = null,
     counting: Boolean = false,
     /** A word instead of a size, e.g. "Connect". */
     action: String? = null,
+    /** Apps whose icon stands for it, when installed. */
+    apps: List<String> = emptyList(),
     onClick: () -> Unit
 ) {
     Card(
@@ -278,7 +304,7 @@ internal fun ToolCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
     ) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconCircle(icon)
+            StorageIcon(apps, icon)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleSmall)
@@ -295,9 +321,12 @@ internal fun ToolCard(
                 }
                 size != null && size > 0 -> {
                     Spacer(Modifier.width(8.dp))
-                    Text(formatSize(size), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(formatSize(size), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                        Text("to clean", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
-                counting && size == null -> {
+                counting -> {
                     Spacer(Modifier.width(8.dp))
                     CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                 }

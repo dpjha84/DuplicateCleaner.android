@@ -13,21 +13,18 @@ class Prefs(context: Context) {
     private val p = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     var scanKinds: Set<FileKind>
-        get() = p.getString(KEY_KINDS, null)
+        // Before 1.6.0 unknown types were on without anyone choosing them.
+        get() = (p.getString(KEY_KINDS, null) ?: p.getString(KEY_KINDS_OLD, null)?.replace(FileKind.OTHER.name, ""))
             ?.split(',')
             ?.mapNotNull { n -> FileKind.entries.firstOrNull { it.name == n } }
             ?.toSet()
             ?.takeIf { it.isNotEmpty() }
-            ?: FileKind.entries.toSet()
+            ?: USUAL_KINDS
         set(v) = p.edit().putString(KEY_KINDS, v.joinToString(",") { it.name }).apply()
 
     var minSizeBytes: Long
         get() = p.getLong(KEY_MIN_SIZE, 1024L)
         set(v) = p.edit().putLong(KEY_MIN_SIZE, v).apply()
-
-    var similarLevel: Sensitivity
-        get() = Sensitivity.entries.firstOrNull { it.name == p.getString(KEY_LEVEL, null) } ?: Sensitivity.BALANCED
-        set(v) = p.edit().putString(KEY_LEVEL, v.name).apply()
 
     var themeMode: ThemeMode
         get() = ThemeMode.entries.firstOrNull { it.name == p.getString(KEY_THEME, null) } ?: ThemeMode.SYSTEM
@@ -129,10 +126,10 @@ class Prefs(context: Context) {
         const val KEY_NOTIF_ASKED = "notif_asked"
         const val KEY_REVIEW_AT = "review_at"
         const val KEY_REVIEW_COUNT = "review_count"
-        const val KEY_KINDS = "kinds"
+        const val KEY_KINDS_OLD = "kinds"
+        const val KEY_KINDS = "kinds_2"
         const val KEY_MIN_SIZE = "min_size"
         const val KEY_SIMILAR = "scan_similar"
-        const val KEY_LEVEL = "similar_level"
         const val KEY_THEME = "theme"
         const val KEY_DYNAMIC = "dynamic"
         const val KEY_CLEAN = "clean_mode"

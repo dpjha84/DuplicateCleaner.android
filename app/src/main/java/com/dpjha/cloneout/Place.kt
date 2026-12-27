@@ -7,21 +7,21 @@ import com.dpjha.cloneout.data.isWaSent
 
 /**
  * A storage on this device that can be cleaned. Cloud providers are the other ones (Phase.CLOUD). Every storage opens
- * the same screen, with one tab per [CleanType] that makes sense there.
+ * the same page, with one card per [CleanType] that makes sense there.
  */
 enum class Place { DEVICE, WHATSAPP }
 
 /** What can be cleaned, the same everywhere. */
 enum class CleanType(val label: String) {
-    DUPLICATES("Duplicates"),
-    /** Checked only when its tab is opened: it takes a while, and the first result shouldn't wait for it. */
-    SIMILAR("Similar"),
+    DUPLICATES("Duplicate files"),
+    /** Checked only when it is opened: it takes a while, and the first result shouldn't wait for it. */
+    SIMILAR("Similar photos"),
     SCREENSHOTS("Screenshots"),
-    LARGE("Large"),
+    LARGE("Large files"),
     /** WhatsApp only: old forwards are clutter, old photos elsewhere are often the ones to keep. */
-    OLD_SENT("Old & sent"),
+    OLD_SENT("Old and sent files"),
     /** Cloud only: files on this device that are in the cloud too. */
-    ON_DEVICE("Device")
+    ON_DEVICE("Also on this device")
 }
 
 val Place.types: List<CleanType>
@@ -55,6 +55,32 @@ data class ToolList(val files: List<MediaFile>, val selected: Set<String> = empt
 /** Chats rarely have files as big as elsewhere: "large" starts lower in WhatsApp. */
 const val WA_LARGE_FLOOR = 5L shl 20
 const val WA_OLD_DAYS = 90
+
+/** From this age on, files of a list are offered in one tap: screenshots go stale faster than chats, and those faster than videos. */
+val CleanType.oldDays: Int
+    get() = when (this) {
+        CleanType.SCREENSHOTS -> 30
+        CleanType.OLD_SENT -> WA_OLD_DAYS
+        else -> 365
+    }
+
+/** The files older than [CleanType.oldDays] among [files]. */
+fun CleanType.oldOnes(files: List<MediaFile>, now: Long = System.currentTimeMillis()): List<MediaFile> {
+    val cutoff = now - oldDays * 86_400_000L
+    return files.filter { it.dateModified in 1 until cutoff }
+}
+
+enum class FileOrder(val label: String) { BIGGEST("Biggest first"), OLDEST("Oldest first"), NEWEST("Newest first") }
+
+/** How a list starts out. */
+val CleanType.usualOrder: FileOrder get() = if (this == CleanType.SCREENSHOTS) FileOrder.NEWEST else FileOrder.BIGGEST
+
+fun List<MediaFile>.inOrder(order: FileOrder): List<MediaFile> = when (order) {
+    FileOrder.BIGGEST -> sortedByDescending { it.size }
+    FileOrder.NEWEST -> sortedByDescending { it.dateModified }
+    // Without a date there is no telling: last.
+    FileOrder.OLDEST -> sortedBy { if (it.dateModified > 0) it.dateModified else Long.MAX_VALUE }
+}
 
 fun isOldOrSent(file: MediaFile, now: Long = System.currentTimeMillis()): Boolean =
     isWaSent(file.path) || file.dateModified in 1 until now - WA_OLD_DAYS * 86_400_000L

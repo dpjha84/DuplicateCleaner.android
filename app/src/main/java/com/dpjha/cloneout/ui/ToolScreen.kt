@@ -2,6 +2,7 @@
 
 package com.dpjha.cloneout.ui
 
+import com.dpjha.cloneout.oldDays
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -82,9 +83,10 @@ fun ToolScreen(
     var confirming by rememberSaveable { mutableStateOf(false) }
     var previewPath by rememberSaveable { mutableStateOf<String?>(null) }
 
-    val visible = remember(state.toolFiles, state.largeMinBytes, state.toolKind, state.waCategory, state.tool) {
+    val visible = remember(state.toolFiles, state.largeMinBytes, state.toolKind, state.waCategory, state.tool, state.fileOrder) {
         state.toolVisible
     }
+    val pictures = remember(visible) { allPictures(visible) }
     /** "Only selected" is on: what was selected at that moment. Another filter starts afresh. */
     var only by remember(state.toolFiles, state.largeMinBytes, state.toolKind, state.waCategory, state.tool) { mutableStateOf<Set<String>?>(null) }
     val summary = remember(visible, state.toolSelected) { state.toolSummary(visible) }
@@ -97,12 +99,12 @@ fun ToolScreen(
     val picks = remember(visible, state.tool) {
         QuickPick.entries.map { it to state.quickPickFiles(it, visible) }.filter { it.second.isNotEmpty() }
     }.map { (pick, files) ->
-        Pick(if (pick == QuickPick.OLD) olderThan(state.oldDays) else "Sent by you", files) { vm.toggleQuickPick(pick) }
+        Pick(if (pick == QuickPick.OLD) olderThan(state.cleanType.oldDays) else "Sent by you", files) { vm.toggleQuickPick(pick) }
     }
     val wa = state.place == Place.WHATSAPP
 
     Column(Modifier.fillMaxSize()) {
-        PlaceTop(state, vm)
+        TypeHeader(state, vm)
 
         when {
             state.toolRunning -> {
@@ -134,7 +136,7 @@ fun ToolScreen(
 
             state.toolFiles.isEmpty() -> {
                 if (limitedText != null) {
-                    LimitedAccessBanner(onUpgradeAccess, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), limitedText)
+                    LimitedAccessBanner(state.onlyChosen, onUpgradeAccess, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), limitedText)
                 }
                 EmptyState(
                     icon = Icons.Rounded.Search,
@@ -153,7 +155,7 @@ fun ToolScreen(
             }
 
             else -> {
-                AdaptiveList(Modifier.weight(1f), spacing = 8.dp, open = previewPath) {
+                AdaptiveList(Modifier.weight(1f), spacing = 8.dp, open = previewPath, tiles = pictures) {
                     line("hero") {
                         HeroSummary(
                             state,
@@ -173,8 +175,8 @@ fun ToolScreen(
                             Tool.SCREENSHOTS -> Unit
                         }
                     }
-                    if (tool != Tool.LARGE && picks.isNotEmpty()) {
-                        line("quick-picks") { QuickPicks(picks, state.toolSelected) }
+                    if (visible.size > 1) {
+                        line("quick-picks") { QuickPicks(picks, state.toolSelected, state.order, vm::setOrder) }
                     }
                     if (wa) {
                         line("wa-note") {
@@ -206,11 +208,14 @@ fun ToolScreen(
                             )
                         }
                         items(only?.let { o -> visible.filter { it.path in o } } ?: visible, key = { it.path }) { file ->
-                            ToolRow(
+                            ListedFile(
                                 file = file,
-                                tool = tool,
-                                wa = wa,
-                                duplicate = file.path in state.toolDupes,
+                                asPicture = pictures,
+                                note = listOfNotNull(
+                                    "Extra copy".takeIf { file.path in state.toolDupes },
+                                    "Sent by you".takeIf { wa && isWaSent(file.path) }
+                                ).joinToString(" · ").ifEmpty { null },
+                                showFolder = tool == Tool.LARGE && !wa,
                                 selected = file.path in state.toolSelected,
                                 imageLoader = imageLoader,
                                 onPreview = { previewPath = file.path },
@@ -219,7 +224,7 @@ fun ToolScreen(
                         }
                     }
                     if (limitedText != null) {
-                        line("limited") { LimitedAccessBanner(onUpgradeAccess, text = limitedText) }
+                        line("limited") { LimitedAccessBanner(state.onlyChosen, onUpgradeAccess, text = limitedText) }
                     }
                 }
                 // Always asks: these aren't duplicates, often the only copy.
@@ -322,26 +327,3 @@ private fun WhatsAppFilters(state: UiState, vm: MainViewModel) {
         }
     }
 }
-
-@Composable
-private fun ToolRow(
-    file: MediaFile,
-    tool: Tool,
-    wa: Boolean,
-    duplicate: Boolean,
-    selected: Boolean,
-    imageLoader: ImageLoader,
-    onPreview: () -> Unit,
-    onToggle: () -> Unit
-) = FileSelectRow(
-    file = file,
-    facts = listOfNotNull(
-        "Extra copy".takeIf { duplicate },
-        "Sent by you".takeIf { wa && isWaSent(file.path) }
-    ).joinToString(" · ").ifEmpty { null },
-    showFolder = tool == Tool.LARGE && !wa,
-    selected = selected,
-    imageLoader = imageLoader,
-    onPreview = onPreview,
-    onToggle = onToggle
-)

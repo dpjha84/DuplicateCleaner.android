@@ -65,9 +65,10 @@ private fun Bullet(icon: ImageVector, text: String) {
     }
 }
 
-/** Photos & videos only: says what is left out and offers full access. */
+/** Photos & videos only, or only the ones they chose: says what is left out and offers more. The only place that asks again. */
 @Composable
 fun LimitedAccessBanner(
+    onlyChosen: Boolean,
     onUpgrade: () -> Unit,
     modifier: Modifier = Modifier,
     text: String = "Allow full access to also find duplicate documents, downloads and APKs."
@@ -81,18 +82,18 @@ fun LimitedAccessBanner(
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    "Photos & videos only",
+                    if (onlyChosen) "Only the photos you chose" else "Photos & videos only",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onTertiaryContainer
                 )
                 Text(
-                    text,
+                    if (onlyChosen) "Cloneout works with just those. Allow all of them to find every copy." else text,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onTertiaryContainer
                 )
             }
             Spacer(Modifier.width(8.dp))
-            TextButton(onClick = onUpgrade) { Text("Allow") }
+            TextButton(onClick = onUpgrade) { Text(if (onlyChosen) "Allow all" else "Allow") }
         }
     }
 }

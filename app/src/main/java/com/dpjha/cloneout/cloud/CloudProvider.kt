@@ -15,7 +15,11 @@ data class CloudInfo(
     /** Days the provider keeps trashed files before it deletes them. */
     val trashDays: Int,
     /** Where the user can empty the provider's trash. */
-    val trashUrl: String
+    val trashUrl: String,
+    /** What the provider calls its trash where the user lives. */
+    val bin: String = "trash",
+    /** The provider's app: its icon is shown when it is installed. */
+    val app: String? = null
 )
 
 data class CloudAccount(
@@ -134,3 +138,7 @@ interface CloudProvider {
     /** A new picture address for a file whose old one stopped working; null when it has no picture. */
     suspend fun freshPicture(id: String): String?
 }
+
+/** Google's apps say "bin" in most of the world and "trash" in North America. */
+internal fun binWord(country: String = java.util.Locale.getDefault().country): String =
+    if (country.uppercase() in setOf("US", "CA", "PH", "")) "trash" else "bin"

@@ -63,12 +63,13 @@ private const val ROWS_SHOWN = 5
 
 /**
  * The list on every results screen: as many columns as fit, with [line]s across all of them. Long ones get a handle on
- * the right to drag. [open] is the key of the entry whose preview is open: it is kept in sight beside the preview.
+ * the right to drag. With [tiles] the entries are pictures, several to a row. [open] is the key of the entry whose preview is open: it is kept in sight beside the preview.
  */
 @Composable
-fun AdaptiveList(modifier: Modifier = Modifier, spacing: Dp = 12.dp, open: Any? = null, content: LazyGridScope.() -> Unit) {
+fun AdaptiveList(modifier: Modifier = Modifier, spacing: Dp = 12.dp, open: Any? = null, tiles: Boolean = false, content: LazyGridScope.() -> Unit) {
     val list = rememberLazyGridState()
-    val columns = columnsIn(LocalRoom.current.width - LIST_EDGE * 2)
+    val width = LocalRoom.current.width - LIST_EDGE * 2
+    val columns = if (tiles) (width / TILE_WIDTH).toInt().coerceIn(2, 8) else columnsIn(width)
     KeepOpenInSight(list, open, columns)
     Box(modifier) {
         LazyVerticalGrid(
@@ -77,7 +78,7 @@ fun AdaptiveList(modifier: Modifier = Modifier, spacing: Dp = 12.dp, open: Any? 
             state = list,
             contentPadding = PaddingValues(horizontal = LIST_EDGE, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(spacing),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (tiles) spacing else 12.dp),
             content = content
         )
         val long by remember { derivedStateOf { list.layoutInfo.totalItemsCount > LONG_LIST } }
@@ -159,6 +160,8 @@ private fun FastScroller(list: LazyGridState, columns: Int, modifier: Modifier) 
 }
 
 private val LIST_EDGE = 16.dp
+/** Three pictures next to each other on a phone. */
+private val TILE_WIDTH = 104.dp
 private val HANDLE_TOUCH = 20.dp
 private val HANDLE_HEIGHT = 56.dp
 

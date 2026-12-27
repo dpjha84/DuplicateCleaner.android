@@ -26,7 +26,7 @@ and nothing in Drive is read until you connect it and allow access on Google's o
 
 - **What the app reads:** your Google account's email address, how much storage is used, and for the files you own: name, type, size,
   dates, folder, checksum, sharing status, a photo's width and height, a link to open the file and Google's small preview picture. Similar photos are
-  compared on your phone, by those small pictures, when you open that tab. It does not download the files themselves.
+  compared on your phone, by those small pictures, when you open Similar photos. It does not download the files themselves.
 - **What it is used for:** only to show you duplicates, similar photos, screenshots, large files, and files on your phone that are also in your Drive.
 - **What the app changes:** it moves the files you choose to your Drive's trash, and takes them back out if you tap Undo. It never
   deletes a file for good. Google empties the trash after 30 days.

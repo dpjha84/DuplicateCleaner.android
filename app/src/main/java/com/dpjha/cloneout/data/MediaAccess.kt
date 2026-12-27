@@ -60,10 +60,12 @@ object StorageAccessCheck {
     }
 
     /**
-     * Photos or videos readable in full. "Select photos" on Android 14+ does not count: comparing a handful of
-     * hand-picked photos would only report "nothing to clean".
+     * Photos or videos readable, also when the user chose which ones (Android 14+): that is their decision, and the app
+     * works with it. It says so on screen (see [onlySelectedPhotos]) instead of asking again.
      */
-    private fun hasMedia(context: Context): Boolean {
+    private fun hasMedia(context: Context): Boolean = hasAllMedia(context) || onlySelectedPhotos(context)
+
+    private fun hasAllMedia(context: Context): Boolean {
         if (!mediaModeSupported) return false
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             granted(context, Manifest.permission.READ_MEDIA_IMAGES) || granted(context, Manifest.permission.READ_MEDIA_VIDEO)
@@ -74,7 +76,7 @@ object StorageAccessCheck {
 
     /** Android 14+: the user picked "Select photos" instead of allowing all of them. */
     fun onlySelectedPhotos(context: Context): Boolean =
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && !hasMedia(context) &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && !hasFull(context) && !hasAllMedia(context) &&
             granted(context, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
 
     private fun granted(context: Context, permission: String) =
@@ -155,7 +157,7 @@ object MediaLister {
                 if (skip(rel, includeAndroidMedia)) continue
                 val name = rel.substringAfterLast('/')
                 val kind = kindOfExtension(name.substringAfterLast('.', ""))
-                if (kinds != null && kind !in kinds) continue
+                if (kinds != null && !DuplicateScanner.wanted(kind, name, kinds)) continue
                 val size = c.getLong(iSize)
                 if (size < minBytes) continue
                 out += Row(

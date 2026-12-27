@@ -2,7 +2,7 @@
 
 ## Top requirement: UI consistency and top-notch UX
 - The same thing looks and behaves the same everywhere. One group-card layout, one selection control
-  (checkbox = "clean this"), one wording ("Keep" / "Clean"), same colours and spacing on every screen.
+  (the round tick, `RoundTick` = "clean this"), one wording ("Keep" / "Clean"), same colours and spacing on every screen.
 - Calm by default: no red banners or coloured pills on every row. Error colour only for real danger
   (deleting for good, removing every copy).
 - Fewest taps that are still safe: undo beats confirm dialogs where the action is reversible.

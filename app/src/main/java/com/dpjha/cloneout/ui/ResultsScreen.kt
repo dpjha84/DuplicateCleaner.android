@@ -112,14 +112,6 @@ fun ResultsScreen(
         state.groups, state.selected, state.typeFilter, state.similarGroups, state.similarSelected, state.resultsTab,
         state.isPro, state.similarRunning
     ) { state.activeSummary() }
-    // Pro cleans both tabs at once: say what's in the total.
-    val breakdown = remember(state.groups, state.selected, state.typeFilter, state.similarGroups, state.similarSelected, state.isPro, state.similarRunning) {
-        if (!state.isPro) null else {
-            val a = state.selectionSummary().count
-            val b = if (state.similarRunning) 0 else state.similarSummary().count
-            if (a > 0 && b > 0) "$a copies + $b similar photos" else null
-        }
-    }
     val visible = remember(
         state.groups, state.smart, state.reviewed, state.reviewOnly, state.keepRule, state.typeFilter
     ) { state.visibleGroups }
@@ -134,9 +126,8 @@ fun ResultsScreen(
     val similarReclaim = remember(state.similarGroups) { state.similarGroups.sumOf { it.reclaimable } }
     val similarPhotos = remember(state.similarGroups) { state.similarGroups.sumOf { it.photos.size } }
 
-    val more = moreFor(state, vm)
     Column(Modifier.fillMaxSize()) {
-        PlaceTop(state, vm) {
+        TypeHeader(state, vm) {
             if (!similarTab && state.groups.isNotEmpty()) {
                 IconButton(onClick = { showSheet = true }) { Icon(Icons.Rounded.Tune, "Choose what to keep") }
             }
@@ -159,14 +150,7 @@ fun ResultsScreen(
                 ) { previewPath = it }
             } else if (state.groups.isEmpty()) {
                 line("identical-empty") {
-                    val (title, text) = when {
-                        state.place == Place.WHATSAPP && state.placeFiles == 0 ->
-                            (if (limited) "No WhatsApp photos or videos" else "No WhatsApp media found") to
-                                "WhatsApp isn't installed here, or it hasn't saved any media on this device."
-                        more.isEmpty() -> "Nothing to clean" to "No duplicates here. Your storage is tidy."
-                        else -> (if (limited) "No duplicate photos or videos" else "No duplicates") to "Every file is here only once."
-                    }
-                    NothingHere(title, text)
+                    NothingHere(if (limited) "No duplicate photos or videos" else "No duplicates", "Every file is here only once.")
                 }
             } else {
                 line("hero") {
@@ -197,15 +181,13 @@ fun ResultsScreen(
                     GroupCard(group, state, imageLoader, vm) { previewPath = it.path }
                 }
             }
-            // After the results, not before: they came for these, and the rest is an extra.
-            if (!similarTab && only == null && !state.reviewOnly) moreToClean(more)
             if (limited && !similarTab) {
-                line("limited") { LimitedAccessBanner(onUpgradeAccess) }
+                line("limited") { LimitedAccessBanner(state.onlyChosen, onUpgradeAccess) }
             }
         }
         }
 
-        BottomBar(state, summary, breakdown, scanning = similarTab && state.similarRunning && state.isPro) {
+        BottomBar(state, summary, scanning = similarTab && state.similarRunning && state.isPro) {
             when {
                 !state.fits(summary.bytes) -> pro.openPaywall()
                 state.cleanNeedsConfirm(summary) -> confirming = true
@@ -310,22 +292,6 @@ fun ResultsScreen(
             }
         }
     }
-}
-
-/** What the other tabs can free, for the end of the duplicates. Only what is known without another scan. */
-@Composable
-private fun moreFor(state: UiState, vm: MainViewModel): List<MoreToClean> {
-    val counts = state.homeCounts
-    return listOfNotNull(
-        similarRow(state.similarPhotos) { vm.showType(CleanType.SIMILAR) },
-        listRow(CleanType.SCREENSHOTS, "Screenshots", state.toolList(CleanType.SCREENSHOTS)?.files) { vm.showType(CleanType.SCREENSHOTS) },
-        listRow(CleanType.LARGE, "Large files", state.toolList(CleanType.LARGE)?.files) { vm.showType(CleanType.LARGE) },
-        listRow(CleanType.OLD_SENT, "Old and sent files", state.toolList(CleanType.OLD_SENT)?.files) { vm.showType(CleanType.OLD_SENT) },
-        // Leaves this scan, so only when it found nothing to come back for.
-        if (state.place == Place.DEVICE && state.groups.isEmpty() && counts != null && counts.waFiles > 0) {
-            MoreToClean(Icons.Rounded.Chat, "WhatsApp", countOf(counts.waFiles, "file"), counts.waBytes) { vm.openTool(Tool.WHATSAPP) }
-        } else null
-    )
 }
 
 @Composable
@@ -489,7 +455,6 @@ private fun GroupCard(
 internal fun BottomBar(
     state: UiState,
     summary: com.dpjha.cloneout.SelectionSummary,
-    breakdown: String? = null,
     /** Files are still being found: choosing is fine, cleaning has to wait. */
     scanning: Boolean = false,
     onClean: () -> Unit
@@ -518,7 +483,7 @@ internal fun BottomBar(
                     )
                     if (summary.count > 0) {
                         Text(
-                            breakdown ?: "${countOf(summary.count, "file")} selected",
+                            "${countOf(summary.count, "file")} selected",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

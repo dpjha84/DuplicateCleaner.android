@@ -2,8 +2,6 @@ package com.dpjha.cloneout.ui
 
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.material3.LeadingIconTab
-import androidx.compose.material3.Tab
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.Shape
@@ -67,7 +65,6 @@ import coil.request.CachePolicy
 import coil.request.ImageRequest
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.text.style.TextOverflow
 import com.dpjha.cloneout.formatSize
@@ -304,7 +301,7 @@ fun SelectAllRow(selected: Int, total: Int, only: Boolean = false, onOnly: (() -
     }
 }
 
-/** A file in a plain list: tap to preview, checkbox = clean this. [facts] follow its size and date. */
+/** A file in a plain list: tap to preview, tick = clean this. [facts] follow its size and date. */
 @Composable
 fun FileSelectRow(
     file: MediaFile,
@@ -346,7 +343,7 @@ fun FileSelectRow(
                     )
                 }
             }
-            Checkbox(checked = selected, onCheckedChange = { onToggle() })
+            RoundTick(selected, onToggle)
         }
     }
 }
@@ -359,19 +356,6 @@ fun Modifier.openMark(path: String, shape: Shape = MaterialTheme.shapes.medium):
 }
 
 // ---- Small building blocks ----
-
-/** A tab of a results screen: icon above the label on a narrow window, before it on a wide one (saves height). */
-@Composable
-fun SectionTab(selected: Boolean, onClick: () -> Unit, icon: @Composable () -> Unit, text: String) {
-    val label = @Composable { Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-    val others = MaterialTheme.colorScheme.onSurfaceVariant
-    if (LocalRoom.current.width >= MEDIUM_WIDTH) LeadingIconTab(selected, onClick, icon = icon, text = label, unselectedContentColor = others)
-    else Tab(selected, onClick, icon = icon, text = label, unselectedContentColor = others)
-}
-
-/** How high a row of [SectionTab]s is. */
-@Composable
-fun tabsHeight(): Dp = if (LocalRoom.current.width >= MEDIUM_WIDTH) 48.dp else 72.dp
 
 /** [second] under [first], or at the end of the same line when there is room. */
 @Composable
@@ -476,7 +460,6 @@ fun StatCard(value: String, label: String, icon: ImageVector, modifier: Modifier
     }
 }
 
-/** Friendly full-screen message with an icon and an optional button. */
 /** An empty list, inside a list that goes on below. */
 @Composable
 fun NothingHere(title: String, text: String?) {
@@ -497,6 +480,7 @@ fun NothingHere(title: String, text: String?) {
     }
 }
 
+/** Friendly full-screen message with an icon and an optional button. */
 @Composable
 fun EmptyState(
     icon: ImageVector,

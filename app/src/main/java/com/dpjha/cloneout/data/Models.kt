@@ -39,6 +39,12 @@ data class DuplicateGroup(
     }
 }
 
+/**
+ * What a scan looks at unless the user says otherwise. Files of an unknown type often belong to an app or a game that
+ * needs every copy, so they are left out.
+ */
+val USUAL_KINDS: Set<FileKind> = FileKind.entries.toSet() - FileKind.OTHER
+
 data class ScanProgress(
     val message: String = "Starting…",
     val done: Long = 0,
@@ -51,7 +57,7 @@ data class ScanProgress(
 const val UNKNOWN_TYPE_NOTE = "Unknown file type: nothing is picked for you"
 
 fun kindOfExtension(ext: String): FileKind = when (ext.lowercase()) {
-    "jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "bmp" -> FileKind.IMAGE
+    "jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "bmp", "avif", "jfif" -> FileKind.IMAGE
     "mp4", "mkv", "mov", "avi", "3gp", "webm", "m4v" -> FileKind.VIDEO
     "mp3", "m4a", "aac", "wav", "flac", "ogg", "opus", "amr" -> FileKind.AUDIO
     "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv", "rtf",

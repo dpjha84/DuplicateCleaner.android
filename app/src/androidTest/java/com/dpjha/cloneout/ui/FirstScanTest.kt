@@ -1,5 +1,6 @@
 package com.dpjha.cloneout.ui
 
+import com.dpjha.cloneout.CleanType
 import android.Manifest
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
@@ -95,7 +96,8 @@ class FirstScanTest {
     /** Waits for the photos in the results; if they don't show, says what Android had and what it showed the app. */
     private fun waitForResults(timeoutMs: Long) {
         try {
-            rule.waitUntilAtLeastOneExists(hasContentDescription("E2E_first.png"), timeoutMs)
+            rule.openCard(CleanType.DUPLICATES, timeoutMs)
+            rule.waitUntilAtLeastOneExists(hasContentDescription("E2E_first.png"), 20_000)
         } catch (e: ComposeTimeoutException) {
             // The log's scan_complete line has what the scan listed, and how often it asked.
             throw AssertionError(
@@ -151,6 +153,23 @@ class FirstScanTest {
         val banner = hasText("Photos & videos only")
         rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(banner)
         rule.onNode(banner).assertExists()
+    }
+
+    /** Android 14+: the photos they chose are enough to work with. Nothing asks again by itself; one banner offers more. */
+    @Test
+    fun onlyChosenPhotos_areScannedWithoutAskingAgain() {
+        assumeTrue(Build.VERSION.SDK_INT >= 34)
+        rule.waitUntilAtLeastOneExists(hasText("Skip"), 20_000)
+        rule.onNodeWithText("Skip").performClick()
+        // What "Select photos" leaves the app with. (The photo picker itself differs per Android version.)
+        shell("pm grant ${instr.targetContext.packageName} android.permission.READ_MEDIA_VISUAL_USER_SELECTED")
+        rule.waitUntilAtLeastOneExists(SCAN_BUTTON, 20_000)
+        rule.onNode(SCAN_BUTTON).performClick()
+        rule.waitOnPage("Only the photos you chose", ms = 60_000)
+        rule.onNodeWithText("Allow all").performClick()
+        pressPrompt("permission_allow_all_button")
+        waitForResults(120_000)
+        rule.waitOnPage("Photos & videos only")
     }
 
     /** After two noes Android stops asking. Its settings page is the way back in, and the scan carries on from there. */
