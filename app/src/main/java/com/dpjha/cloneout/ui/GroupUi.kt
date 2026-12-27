@@ -166,7 +166,7 @@ fun MediaTile(
     ) {
         // Locked tiles decode a ~10 px thumbnail and stretch it: a blur on every Android version,
         // and the real picture never reaches the screen.
-        val picture = pictureOf(file, if (locked) 10 else px)
+        val picture = pictureOf(file, if (locked) 10 else px, blurred = locked)
         if (picture == null) {
             Icon(file.kind.icon, null, Modifier.align(Alignment.Center).size(40.dp), tint = file.kind.tint)
         }

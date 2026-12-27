@@ -131,10 +131,13 @@ val LocalCloudPicture = staticCompositionLocalOf<(MediaFile, Int) -> String?> { 
 /**
  * What to load to show [file] at about [px] pixels: the file itself, or the provider's small picture for a
  * cloud file. Null when there is nothing to show. Cloud pictures are kept in memory only.
+ * [blurred]: too small to make anything out, for photos that need Pro.
  */
 @Composable
-fun pictureOf(file: MediaFile, px: Int): ImageRequest? {
+fun pictureOf(file: MediaFile, px: Int, blurred: Boolean = false): ImageRequest? {
     val b = ImageRequest.Builder(LocalContext.current).size(px).crossfade(true)
+    // Kept apart from the real picture: the loader is happy to use a bigger one it still has from another list.
+    if (blurred) b.memoryCacheKey("blurred:${file.path}:${file.dateModified}")
     if (file.remote == null) return b.data(File(file.path)).build()
     val url = LocalCloudPicture.current(file, px) ?: return null
     return b.data(url).diskCachePolicy(CachePolicy.DISABLED).build()
