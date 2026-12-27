@@ -36,7 +36,6 @@ import com.dpjha.cloneout.data.MediaFile
 import com.dpjha.cloneout.data.Prefs
 import com.dpjha.cloneout.data.ScanProgress
 import com.dpjha.cloneout.data.SimilarCandidate
-import com.dpjha.cloneout.data.SimilarGrouper
 import com.dpjha.cloneout.data.SimilarGroup
 import com.dpjha.cloneout.data.SimilarPhoto
 import com.dpjha.cloneout.data.SimilarPhotoScanner
@@ -303,7 +302,7 @@ data class UiState(
     fun toolList(type: CleanType): ToolList? =
         if (type.tool != null && type.tool == tool) ToolList(toolFiles, toolSelected).takeIf { !toolRunning } else toolLists[type.tool]
 
-    /** The photos so close to the best one that nothing is lost without them, except what is never picked for the user. */
+    /** All but the best one, except what is never picked for the user. */
     fun similarPicksOf(g: SimilarGroup): List<String> = g.photos.drop(1).filter { it.sure }.map { it.file.path }.filter { it !in similarGuarded }
 
     fun similarPicks(): Set<String> = similarGroups.flatMapTo(HashSet()) { similarPicksOf(it) }
@@ -1285,7 +1284,7 @@ class MainViewModel internal constructor(
                     if (sigs.size == seen) continue
                     seen = sigs.size
                     val from = SystemClock.elapsedRealtime()
-                    val found = withContext(Dispatchers.Default) { SimilarGrouper.group(sigs) }
+                    val found = similarScanner.group(sigs)
                     if (found.isNotEmpty()) _state.update { it.withSimilar(found.withoutGone()) }
                     // Grouping takes longer the more there is: never spend more than a fifth of the time on it.
                     wait = maxOf(SIMILAR_LOOK_MS, 4 * (SystemClock.elapsedRealtime() - from))
@@ -1302,7 +1301,7 @@ class MainViewModel internal constructor(
                 }
                 early.cancelAndJoin()
                 similarSigs = sigs
-                val found = similarScanner.confirm(withContext(Dispatchers.Default) { SimilarGrouper.group(liveSigs()) })
+                val found = similarScanner.group(liveSigs())
                 // Nothing read from a cloud account goes into analytics, not even counts.
                 Telemetry.event(
                     "similar_complete",
@@ -1797,7 +1796,7 @@ class MainViewModel internal constructor(
         if (!whole && !now.similarRunning && similarSigs.isNotEmpty()) {
             regroupJob?.cancel()
             regroupJob = viewModelScope.launch {
-                val found = similarScanner.confirm(withContext(Dispatchers.Default) { SimilarGrouper.group(liveSigs()) })
+                val found = similarScanner.group(liveSigs())
                 _state.update { it.withSimilar(found) }
             }
         }

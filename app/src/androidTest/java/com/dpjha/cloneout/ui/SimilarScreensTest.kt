@@ -7,12 +7,12 @@ import android.graphics.Paint
 import androidx.test.platform.app.InstrumentationRegistry
 import com.dpjha.cloneout.data.FileKind
 import com.dpjha.cloneout.data.MediaFile
-import com.dpjha.cloneout.data.SimilarGrouper
 import com.dpjha.cloneout.data.SimilarPhotoScanner
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Screens that show the same are ticked, screens that only look the same are not: read from real picture files. */
@@ -40,11 +40,11 @@ class SimilarScreensTest {
         return MediaFile(f.path, name, f.length(), FileKind.IMAGE, 1_700_000_000_000L, "Pictures/Screenshots")
     }
 
-    /** null: not even shown together. */
+    /** null: not shown together. What is shown is ticked. */
     private fun ticked(a: MediaFile, b: MediaFile): Boolean? = runBlocking {
         val scanner = SimilarPhotoScanner(context)
         val sigs = scanner.signatures(listOf(a, b)) { _, _, _ -> }
-        scanner.confirm(SimilarGrouper.group(sigs)).singleOrNull()?.photos?.get(1)?.sure
+        scanner.group(sigs).singleOrNull()?.photos?.get(1)?.sure
     }
 
     @Test fun theSameScreenAMinuteLater() {
@@ -52,9 +52,24 @@ class SimilarScreensTest {
         assertEquals(true, ticked(screen("Screenshot_3.png", "10:41", "50100123456789", dark = true), screen("Screenshot_4.png", "11:59", "50100123456789", dark = true)))
     }
 
+    @Test fun manyThatOnlyLookTheSame_areQuicklyToldApart() {
+        val all = (0 until 60).map { screen("Screenshot_${100 + it}.png", "10:41", "501001234567${10 + it}") } + screen("Screenshot_99.png", "10:59", "50100123456710")
+        val scanner = SimilarPhotoScanner(context)
+        runBlocking {
+            val sigs = scanner.signatures(all) { _, _, _ -> }
+            val from = System.nanoTime()
+            val g = scanner.group(sigs).single()
+            val first = (System.nanoTime() - from) / 1_000_000
+            assertEquals(setOf("Screenshot_99.png", "Screenshot_100.png"), g.files.map { it.name }.toSet())
+            scanner.group(sigs)
+            println("61 screens grouped in $first ms, again in ${(System.nanoTime() - from) / 1_000_000 - first} ms")
+            assertTrue("$first ms", first < 20_000)
+        }
+    }
+
     @Test fun anotherAccountNumber() {
-        assertEquals("one digit", false, ticked(screen("Screenshot_1.png", "10:41", "50100123456789"), screen("Screenshot_2.png", "10:41", "50100123456788")))
-        assertEquals("3 or 8", false, ticked(screen("Screenshot_3.png", "10:41", "50100123456783"), screen("Screenshot_4.png", "10:41", "50100123456788")))
-        assertEquals("1 or 7, dark", false, ticked(screen("Screenshot_5.png", "10:41", "50100123456781", dark = true), screen("Screenshot_6.png", "10:41", "50100123456787", dark = true)))
+        assertEquals("one digit", null, ticked(screen("Screenshot_1.png", "10:41", "50100123456789"), screen("Screenshot_2.png", "10:41", "50100123456788")))
+        assertEquals("3 or 8", null, ticked(screen("Screenshot_3.png", "10:41", "50100123456783"), screen("Screenshot_4.png", "10:41", "50100123456788")))
+        assertEquals("1 or 7, dark", null, ticked(screen("Screenshot_5.png", "10:41", "50100123456781", dark = true), screen("Screenshot_6.png", "10:41", "50100123456787", dark = true)))
     }
 }

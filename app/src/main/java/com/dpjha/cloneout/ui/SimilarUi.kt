@@ -174,16 +174,13 @@ private fun SimilarProgress(state: UiState) {
     }
 }
 
-/** Photos are ticked only when nothing is lost without them. The card says so, or a missing tick looks like a mistake. */
+/** Everything but the best is ticked. In the rare group where something isn't, the card says why, or it looks like a mistake. */
 internal fun whyNotTicked(group: SimilarGroup, selected: Set<String>, guarded: Set<String>): String? {
-    val rest = group.photos.drop(1)
-    val open = rest.filter { it.file.path !in selected }
-    val differ = open.count { !it.sure }
+    val open = group.photos.drop(1).filter { it.file.path !in selected }
     return when {
         open.any { it.file.path in guarded } -> "Shared with others: you choose"
-        differ == 0 -> null
-        differ == rest.size -> "May differ: you choose"
-        else -> "${formatCount(differ)} may differ: you choose"
+        open.any { !it.sure } -> "Documents: check the text first"
+        else -> null
     }
 }
 

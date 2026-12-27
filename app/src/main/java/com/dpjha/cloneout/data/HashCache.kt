@@ -122,7 +122,7 @@ class HashCache(context: Context) :
     }
 
     private companion object {
-        /** Bump whenever PhotoHash changes how signatures are computed. 2: sharpness and exposure. 3: detail, time taken, pages. */
-        const val VERSION = 3
+        /** Bump whenever PhotoHash changes how signatures are computed. 2: sharpness and exposure. 3: detail, time taken, pages. 4: a white wall is no page. */
+        const val VERSION = 4
     }
 }

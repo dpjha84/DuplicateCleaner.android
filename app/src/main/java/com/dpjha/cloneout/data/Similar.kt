@@ -59,13 +59,9 @@ class SimilarPhoto(
     val height: Int,
     /** Clearly blurrier than the sharpest photo of its group. */
     val blurry: Boolean = false,
-    /** So close to the best one that it is ticked for the user. The others they look at first. */
-    val sure: Boolean = true,
-    /** Not sure only because screens and pages look alike when small: a closer look can settle it ([PhotoHash.samePicture]). */
-    val lookCloser: Boolean = false
+    /** Ticked for the user, like every photo but the best. Only photographed documents are not: two pages look alike and say different things. */
+    val sure: Boolean = true
 ) {
-    fun confirmed() = SimilarPhoto(file, width, height, blurry, sure = true)
-
     val megapixels: Double get() = width.toDouble() * height / 1_000_000.0
 }
 
@@ -180,7 +176,7 @@ object PhotoHash {
             }
         }
         val (sharp, expo) = quality(p, ow, oh)
-        return PhotoSignature(bits, color, upW, upH, sharp, expo, detail(p, ow, oh), takenAt, isPage(p))
+        return PhotoSignature(bits, color, upW, upH, sharp, expo, detail(p, ow, oh), takenAt, isPage(p, ow, oh))
     }
 
     /** Cells per side of [PhotoSignature.detail]. */
@@ -222,22 +218,27 @@ object PhotoHash {
         return ByteArray(d.size) { (d[it] / spread * 32f).coerceIn(-127f, 127f).toInt().toByte() }
     }
 
-    /** Half of the picture or more is bright and without colour. Snow and white walls count too; they are only treated with more care. */
-    private fun isPage(p: IntArray): Boolean {
-        var n = 0
-        var all = 0
-        var i = 0
-        while (i < p.size) {
-            val c = flatten(p[i])
+    /** Writing: this much of the bright part changes this much from one pixel to the next. A white wall or a bright sky is smooth. */
+    private const val WRITING_STEP = 10
+    private const val WRITING_SHARE = 0.03f
+
+    /** Half of the picture or more is bright and without colour, and there is something written on it. */
+    private fun isPage(p: IntArray, w: Int, h: Int): Boolean {
+        var paper = 0
+        var writing = 0
+        for (y in 0 until h - 1) for (x in 0 until w - 1) {
+            val c = flatten(p[y * w + x])
             val r = (c shr 16) and 0xFF
             val g = (c shr 8) and 0xFF
             val b = c and 0xFF
             val hi = maxOf(r, g, b)
-            if (hi > 140 && hi - minOf(r, g, b) < hi / 5) n++
-            all++
-            i += 7
+            if (hi > 140 && hi - minOf(r, g, b) < hi / 5) {
+                paper++
+                val v = gray(c)
+                if (abs(v - gray(p[y * w + x + 1])) >= WRITING_STEP || abs(v - gray(p[(y + 1) * w + x])) >= WRITING_STEP) writing++
+            }
         }
-        return n * 2 >= all
+        return paper * 2 >= w * h && writing >= paper * WRITING_SHARE
     }
 
     private const val HALF = FINE / 2
@@ -354,10 +355,20 @@ object PhotoHash {
     }
 
     /** Side of the squares two pictures are compared by, and how much one may differ (of 255): compression does, a digit does more. */
-    private const val PATCH = 8
-    private const val PATCH_DIFF = 3
+    const val PATCH = 8
+    const val PATCH_DIFF = 3
     /** The part of a screen with the clock and the battery, of its height. */
     private const val STATUS_BAR = 0.05f
+
+    /** Where comparing starts. */
+    internal fun top(w: Int, h: Int, screen: Boolean): Int = if (screen && h > w) (h * STATUS_BAR).toInt() else 0
+
+    /** How bright one square is. */
+    internal fun mean(p: IntArray, w: Int, x: Int, y: Int): Int {
+        var sum = 0
+        for (yy in y until y + PATCH) for (i in yy * w + x until yy * w + x + PATCH) sum += gray(p[i])
+        return sum / (PATCH * PATCH)
+    }
 
     /**
      * Whether two decoded pictures of [w] x [h] show the same everywhere, down to a digit in a line of text. For screens the
@@ -367,7 +378,7 @@ object PhotoHash {
         if (w < PATCH || h < PATCH || a.size < w * h || b.size < w * h) return false
         // Half a patch apart, so nothing can hide on the edge between two.
         val step = PATCH / 2
-        var y = if (screen && h > w) (h * STATUS_BAR).toInt() else 0
+        var y = top(w, h, screen)
         while (y + PATCH <= h) {
             var x = 0
             while (x + PATCH <= w) {
@@ -452,6 +463,13 @@ object PhotoHash {
     }
 }
 
+/** A look at two screens or pages big enough to read them: small, they all look alike. */
+interface CloseLook {
+    /** These are going to be compared. */
+    fun prepare(files: List<MediaFile>) {}
+    fun same(a: MediaFile, b: MediaFile): Boolean
+}
+
 object SimilarGrouper {
 
     private const val TABLES = 24
@@ -476,9 +494,9 @@ object SimilarGrouper {
     private const val ANY_TIME = 0.85f
     private const val SAME_HOUR = 0.70f
     private const val SAME_MOMENT = 0.60f
-    /** From here on a photo is ticked for the user. */
-    private const val SURE = 0.80f
-    /** Screens and pages share their layout whatever they say. */
+    /** Two captures of one screen differ by the clock, if at all. */
+    private const val SAME_SCREEN = 0.97f
+    /** Pages share their layout whatever they say. */
     private const val SAME_LAYOUT = 0.92f
     /** Hardly anything in the picture to compare: the plain hash has to be this close, of 512. */
     private const val PLAIN_BITS = 32
@@ -505,7 +523,8 @@ object SimilarGrouper {
         // The light can change between two shots; two copies have the same.
         if (!PhotoHash.comparable(a.sig, b.sig, if (apart <= MOMENT_MS) 14 else 10)) return 0f
         val need = when {
-            screen(a) || screen(b) || (a.sig.page && b.sig.page) -> SAME_LAYOUT
+            screen(a) || screen(b) -> SAME_SCREEN
+            a.sig.page && b.sig.page -> SAME_LAYOUT
             apart <= MOMENT_MS -> SAME_MOMENT
             apart <= HOUR_MS -> SAME_HOUR
             else -> ANY_TIME
@@ -514,7 +533,8 @@ object SimilarGrouper {
         return if (v >= need) v else 0f
     }
 
-    fun group(candidates: List<SimilarCandidate>): List<SimilarGroup> {
+    /** Without a [look], screens are left out: what they say can't be compared. */
+    fun group(candidates: List<SimilarCandidate>, look: CloseLook? = null): List<SimilarGroup> {
         val n = candidates.size
         if (n < 2) return emptyList()
         val sigs = Array(n) { candidates[it].sig }
@@ -580,28 +600,27 @@ object SimilarGrouper {
             }
         }
 
-        // Components -> groups. In a chain (A~B, B~C but A!~C) every member must resemble the best photo; one that only
-        // resembles another member is shown with it, but not ticked.
+        // Components -> groups. In a chain (A~B, B~C but A!~C) every member must resemble the best photo, as all but that
+        // one are ticked. One that only resembles another member is left out.
         val components = HashMap<Int, MutableList<Int>>()
         for (i in 0 until n) components.getOrPut(find(i)) { ArrayList() }.add(i)
+
+        look?.prepare(components.values.filter { it.size > 1 }.flatten().map { candidates[it] }.filter { readFirst(it) }.map { it.file })
+        fun same(a: Int, b: Int) = look?.same(candidates[a].file, candidates[b].file) == true
+        /** Nothing to go by, or screens: only when a close look finds no difference. */
+        fun alike(a: Int, b: Int) = match(candidates[a], candidates[b]) > 0f &&
+            (!(screen(candidates[a]) || screen(candidates[b]) || blank(candidates[a]) || blank(candidates[b])) || same(a, b))
 
         val groups = ArrayList<SimilarGroup>()
         for (members in components.values) {
             if (members.size < 2) continue
             var remaining: List<Int> = members.sortedWith(bestFirst(candidates))
-            val parts = ArrayList<MutableList<Int>>()
-            val alone = ArrayList<Int>()
             while (remaining.isNotEmpty()) {
                 val anchor = remaining.first()
-                val (taken, rest) = remaining.partition { it == anchor || match(candidates[anchor], candidates[it]) > 0f }
-                if (taken.size >= 2) parts += taken.toMutableList() else alone += anchor
+                val (taken, rest) = remaining.partition { it == anchor || alike(anchor, it) }
+                if (taken.size >= 2) groups += build(taken.map { candidates[it] }) { a, b -> look?.same(a, b) == true }
                 remaining = rest
             }
-            for (i in alone) {
-                val home = parts.firstOrNull { part -> part.any { match(candidates[it], candidates[i]) > 0f } }
-                if (home != null) home += i
-            }
-            parts.mapTo(groups) { part -> build(part.map { candidates[it] }) }
         }
         return groups.sortedByDescending { it.reclaimable }
     }
@@ -622,9 +641,8 @@ object SimilarGrouper {
         return a.file.path.compareTo(b.file.path)
     }
 
-    /** Close enough to the best photo that nothing is lost without it. Never two pages or screens: they may say different things. */
-    private fun isSure(best: SimilarCandidate, c: SimilarCandidate): Boolean =
-        !screen(c) && !(best.sig.page && c.sig.page) && best.sig.detail.isNotEmpty() && c.sig.detail.isNotEmpty() && match(best, c) >= SURE
+    private fun blank(c: SimilarCandidate) = c.sig.detail.isEmpty()
+    private fun readFirst(c: SimilarCandidate) = screen(c) || c.sig.page || blank(c)
 
     /** Where a photo lives: camera originals beat chat downloads, forwards and screenshots. */
     private fun origin(f: MediaFile): Double {
@@ -647,7 +665,7 @@ object SimilarGrouper {
      * full resolution first, then sharpness (no motion blur or missed focus), exposure, where it lives
      * (camera beats chat copies) and least compression. Ties go to the oldest copy.
      */
-    private fun build(members: List<SimilarCandidate>): SimilarGroup {
+    private fun build(members: List<SimilarCandidate>, same: (MediaFile, MediaFile) -> Boolean): SimilarGroup {
         val maxPix = members.maxOf { it.sig.pixels }.coerceAtLeast(1L)
         val maxSharp = members.maxOf { it.sig.sharpness }
         val maxSize = members.maxOf { it.file.size }.coerceAtLeast(1L)
@@ -683,12 +701,10 @@ object SimilarGrouper {
         }
         return SimilarGroup(
             sorted.map {
-                val sure = it === best || isSure(best, it)
                 SimilarPhoto(
                     it.file, it.sig.width, it.sig.height,
                     blurry = maxSharp > 0f && it.sig.sharpness < maxSharp * 0.5f,
-                    sure = sure,
-                    lookCloser = !sure && (screen(it) || it.sig.page) && it.sig.width == best.sig.width && it.sig.height == best.sig.height
+                    sure = it === best || !(best.sig.page && it.sig.page) || same(best.file, it.file)
                 )
             },
             reason,

@@ -192,7 +192,8 @@ Signing when you create the app in Play Console.
   colours are compared. How alike they must be depends on when they were taken: least within a minute, more within the hour, most at any other time.
   Candidates come from locality-sensitive hashing and from the photos taken just before and after. The app decides; there is no level to choose.
   Fingerprints are cached in a local SQLite file, so rescans only decode new or changed photos.
-- Only sure matches are ticked; looser ones are shown in the group unticked. Pages of text, screenshots and blank pictures are never ticked.
+- Everything but the best photo is ticked. Screenshots and blank pictures are read at a bigger size first and are only shown together when they say the
+  same (the clock does not count). Photographed documents are the one thing shown unticked, unless a close look finds no difference.
 - Monetization: cleaning similar photos is a Pro feature (the free allowance and rewarded ads only apply to
   exact duplicates). Free users get a taste: the first `FREE_SIMILAR_GROUPS` (3, in `MainViewModel.kt`) groups
   are shown in full with keep/clean marks; the rest appear as blurred, locked teaser cards under an

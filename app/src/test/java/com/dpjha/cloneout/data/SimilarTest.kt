@@ -68,7 +68,25 @@ class SimilarTest {
         for (seed in 1L..20L) {
             val g = groups(photo("a", scene(seed), day), photo("b", scene(seed, dx = 14, dy = 8), day + 20_000))
             assertEquals("scene $seed", 1, g.size)
+            assertTrue("scene $seed: all but the best are ticked", g[0].photos.all { it.sure })
         }
+    }
+
+    @Test fun aShotWithSomeoneMissingIsTickedToo() {
+        // Like the best one, except for a person at the side.
+        for (seed in 1L..20L) {
+            val b = scene(seed)
+            for (y in 90 until 240) for (x in 200 until 250) b[y * w + x] = rgb(200, 60, 60)
+            val g = groups(photo("a", scene(seed), day), photo("b", b, day + 10_000))
+            g.forEach { assertTrue("scene $seed", it.photos.all { p -> p.sure }) }
+        }
+    }
+
+    @Test fun aWhiteWallIsNoPage() {
+        val wall = IntArray(w * h) { i -> (225 - (i % w) / 12).let { rgb(it, it, it - 4) } }
+        for (y in 60 until h) for (x in 120 until 200) wall[y * w + x] = if (y < 110) rgb(200, 150, 120) else rgb(40, 60, 120)
+        assertFalse(PhotoHash.signature(camera(wall, 1, 1.0, 3), w, h, 1, w, h)!!.page)
+        for (seed in 1L..20L) assertTrue(PhotoHash.signature(page(seed), w, h, 1, w, h)!!.page)
     }
 
     @Test fun whenItWasTakenCounts_notWhenItWasCopied() {
@@ -88,13 +106,17 @@ class SimilarTest {
         for (seed in 1L..10L) {
             groups(photo("a", page(seed), day), photo("b", page(seed + 50), day + 5_000)).forEach { g -> assertFalse(g.photos[1].sure) }
         }
-        val shots = groups(
+        val shots = listOf(
             photo("Screenshot_1.png", scene(5), day, "Pictures/Screenshots"),
-            photo("Screenshot_2.png", scene(5, noise = 1), day + 5_000, "Pictures/Screenshots")
+            photo("Screenshot_2.png", scene(5, noise = 1), day + 5_000, "Pictures/Screenshots"),
+            photo("Screenshot_3.png", scene(5, noise = 2), day + 9_000, "Pictures/Screenshots")
         )
-        assertEquals("the same screen twice is shown", 1, shots.size)
-        assertFalse(shots[0].photos[1].sure)
-        assertTrue(shots[0].photos[1].lookCloser)
+        assertEquals("not known to say the same", 0, SimilarGrouper.group(shots).size)
+        val g = SimilarGrouper.group(shots, object : CloseLook {
+            override fun same(a: MediaFile, b: MediaFile) = "2" !in a.name && "2" !in b.name
+        }).single()
+        assertEquals(setOf("Screenshot_1.png", "Screenshot_3.png"), g.files.map { it.name }.toSet())
+        assertTrue("shown, so ticked", g.photos.all { it.sure })
     }
 
     @Test fun theCloserLook() {
@@ -111,10 +133,9 @@ class SimilarTest {
     @Test fun aMissingTickIsExplained() {
         fun p(n: String, sure: Boolean = true) = SimilarPhoto(MediaFile("/$n", n, 1, FileKind.IMAGE, 1, ""), 1, 1, sure = sure)
         val g = SimilarGroup(listOf(p("best"), p("same"), p("other", false)), "Sharpest shot")
-        assertEquals("1 may differ: you choose", whyNotTicked(g, setOf("/same"), emptySet()))
+        assertEquals("Documents: check the text first", whyNotTicked(g, setOf("/same"), emptySet()))
         assertEquals("ticked by hand: nothing to explain", null, whyNotTicked(g, setOf("/same", "/other"), emptySet()))
         assertEquals("unticked by hand", null, whyNotTicked(SimilarGroup(g.photos.take(2), ""), emptySet(), emptySet()))
-        assertEquals("May differ: you choose", whyNotTicked(SimilarGroup(listOf(g.photos[0], g.photos[2]), ""), emptySet(), emptySet()))
     }
 
     @Test fun nothingInThePicture_isNothingToGoBy() {
