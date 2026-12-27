@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,12 +27,13 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import com.dpjha.cloneout.ui.theme.cardBorder
+import com.dpjha.cloneout.ui.theme.cardColors
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -75,11 +77,12 @@ fun FileGroupCard(
     Card(
         modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = scheme.surfaceVariant.copy(alpha = 0.4f))
+        colors = cardColors(),
+        border = cardBorder()
     ) {
         Column(Modifier.padding(top = 10.dp, bottom = 10.dp)) {
             Row(
-                Modifier.padding(start = 16.dp, end = 4.dp).height(48.dp),
+                Modifier.padding(start = 16.dp, end = 4.dp).heightIn(min = 48.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (locked) {
@@ -94,7 +97,7 @@ fun FileGroupCard(
                             line,
                             style = MaterialTheme.typography.bodySmall,
                             color = if (hint != null) scheme.tertiary else scheme.onSurfaceVariant,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
@@ -189,7 +192,7 @@ fun MediaTile(
             Modifier
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f))))
+                .background(Brush.verticalGradient(0f to Color.Transparent, 0.35f to Color.Black.copy(alpha = 0.6f), 1f to Color.Black.copy(alpha = 0.75f)))
                 .padding(start = 8.dp, end = 34.dp, top = 14.dp, bottom = 6.dp)
         ) {
             // Videos lead with their length: it is what tells two takes apart.

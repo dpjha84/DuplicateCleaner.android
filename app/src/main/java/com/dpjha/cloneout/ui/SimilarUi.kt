@@ -46,6 +46,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import com.dpjha.cloneout.ui.theme.cardBorder
+import com.dpjha.cloneout.ui.theme.cardColors
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -111,7 +113,7 @@ fun LazyGridScope.similarItems(
     val visibleFull = if (state.isPro) state.similarGroups.size else minOf(FREE_SIMILAR_GROUPS, state.similarGroups.size)
     val full = state.similarGroups.take(visibleFull)
     items(only?.let { o -> full.filter { g -> g.photos.any { it.file.path in o } } } ?: full, key = { it.bestPath }) { group ->
-        SimilarGroupCard(group, state.similarSelected, imageLoader, vm, locked = false, onPreview = onPreview, onLocked = pro.openPaywall)
+        SimilarGroupCard(group, state.similarSelected, imageLoader, vm, locked = false, guarded = state.similarGuarded, onPreview = onPreview, onLocked = pro.openPaywall)
     }
     val lockedGroups = state.similarGroups.drop(visibleFull)
     if (lockedGroups.isNotEmpty()) {
@@ -148,7 +150,8 @@ private fun SimilarProgress(state: UiState) {
     Card(
         Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+        colors = cardColors(),
+        border = cardBorder()
     ) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -171,6 +174,19 @@ private fun SimilarProgress(state: UiState) {
     }
 }
 
+/** Photos are ticked only when nothing is lost without them. The card says so, or a missing tick looks like a mistake. */
+internal fun whyNotTicked(group: SimilarGroup, selected: Set<String>, guarded: Set<String>): String? {
+    val rest = group.photos.drop(1)
+    val open = rest.filter { it.file.path !in selected }
+    val differ = open.count { !it.sure }
+    return when {
+        open.any { it.file.path in guarded } -> "Shared with others: you choose"
+        differ == 0 -> null
+        differ == rest.size -> "May differ: you choose"
+        else -> "${formatCount(differ)} may differ: you choose"
+    }
+}
+
 @Composable
 private fun SimilarGroupCard(
     group: SimilarGroup,
@@ -178,6 +194,7 @@ private fun SimilarGroupCard(
     imageLoader: ImageLoader,
     vm: MainViewModel,
     locked: Boolean,
+    guarded: Set<String> = emptySet(),
     onPreview: (String) -> Unit,
     onLocked: () -> Unit
 ) {
@@ -189,6 +206,7 @@ private fun SimilarGroupCard(
             SimilarKind.SIMILAR -> "${group.photos.size} similar photos"
         },
         subtitle = group.reason,
+        hint = whyNotTicked(group, selected, guarded),
         locked = locked,
         // Same one-tap action as exact copies.
         actionLabel = if (anySelected) "Keep all" else "Keep best",
@@ -198,8 +216,9 @@ private fun SimilarGroupCard(
         TileStrip(group.photos, key = { it.file.path }) { photo ->
             MediaTile(
                 file = photo.file,
-                caption = "${(if (photo.megapixels < 10) "%.1f" else "%.0f").format(photo.megapixels)} MP · ${formatSize(photo.file.size)}" +
-                    if (photo.blurry && photo.file.path != group.bestPath) "\nBlurry" else "",
+                // One fact per line: with a big font the two together break in the middle of a number.
+                caption = (if (photo.blurry && photo.file.path != group.bestPath) "Blurry"
+                else (if (photo.megapixels < 10) "%.1f" else "%.0f").format(photo.megapixels) + " MP") + "\n" + formatSize(photo.file.size),
                 checked = !locked && photo.file.path in selected,
                 imageLoader = imageLoader,
                 onOpen = { if (locked) onLocked() else onPreview(photo.file.path) },

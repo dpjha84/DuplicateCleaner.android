@@ -7,7 +7,11 @@ import androidx.exifinterface.media.ExifInterface
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -15,6 +19,7 @@ import kotlinx.coroutines.withContext
 import java.text.ParsePosition
 import java.text.SimpleDateFormat
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReferenceArray
@@ -114,6 +119,68 @@ class SimilarPhotoScanner(
         soFar()
     }
 
+    /** Pairs already looked at closely: groups are made again after each clean and Undo. */
+    private val looked = ConcurrentHashMap<String, Boolean>()
+
+    /**
+     * Screens and pages that turn out to be the same picture as the best of their group become sure. They are decoded big
+     * enough to read, so only those are: a few dozen at most in a normal library.
+     */
+    suspend fun confirm(groups: List<SimilarGroup>): List<SimilarGroup> = withContext(Dispatchers.IO) {
+        val gate = Semaphore(parallelism)
+        val out = ArrayList<SimilarGroup>(groups.size)
+        // Group by group, so only one best photo is held in memory; its look-alikes are read side by side.
+        for (g in groups) {
+            val open = g.photos.filter { it.lookCloser && it.file.remote == null && g.best.file.remote == null }
+            if (open.isEmpty()) { out += g; continue }
+            val best by lazy { open(g.best.file) }
+            val same = coroutineScope {
+                open.map { p ->
+                    async {
+                        gate.withPermit {
+                            ensureActive()
+                            val key = pair(g.best.file, p.file)
+                            looked[key] ?: same(best, open(p.file), SimilarGrouper.isScreen(g.best.file) && SimilarGrouper.isScreen(p.file)).also { looked[key] = it }
+                        }
+                    }
+                }.awaitAll()
+            }
+            val sure = open.filterIndexed { i, _ -> same[i] }.toSet()
+            out += if (sure.isEmpty()) g else g.copy(photos = g.photos.map { if (it in sure) it.confirmed() else it })
+        }
+        out
+    }
+
+    private class Readable(val pixels: IntArray, val w: Int, val h: Int)
+
+    private fun pair(a: MediaFile, b: MediaFile) = "${a.path}|${a.size}|${a.dateModified}|${b.path}|${b.size}|${b.dateModified}"
+
+    private fun same(a: Readable?, b: Readable?, screens: Boolean): Boolean =
+        a != null && b != null && a.w == b.w && a.h == b.h && PhotoHash.samePicture(a.pixels, b.pixels, a.w, a.h, screens)
+
+    private fun open(f: MediaFile): Readable? = try {
+        readable(f.path)?.let { b -> Readable(pixels(b), b.width, b.height).also { b.recycle() } }
+    } catch (e: Exception) {
+        null
+    } catch (e: OutOfMemoryError) {
+        null
+    }
+
+    private fun pixels(b: Bitmap) = IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
+
+    /** Small, but text can still be told apart. */
+    private fun readable(path: String): Bitmap? {
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, o)
+        val side = minOf(o.outWidth, o.outHeight)
+        if (side <= 0) return null
+        var sample = 1
+        while (side / (sample * 2) >= READABLE_SIDE) sample *= 2
+        // A very long one (a scrolling screenshot) would take too much memory twice.
+        if (o.outWidth.toLong() / sample * (o.outHeight / sample) > READABLE_MAX) return null
+        return BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
+    }
+
     /** Forgets the photos whose path starts with [prefix]. */
     fun forget(prefix: String) = cache.removeAll(prefix)
 
@@ -174,6 +241,8 @@ class SimilarPhotoScanner(
         private const val PARALLEL_READS = 8
         /** Photos smaller than this (icons, stickers, thumbnails) are not worth comparing. */
         const val MIN_BYTES = 20L * 1024
+        private const val READABLE_SIDE = 480
+        private const val READABLE_MAX = 6_000_000L
         private const val MIN_SIDE = 64
         /** Big enough to judge sharpness and exposure, still a fast thumbnail decode. */
         private const val TARGET_SIDE = 192

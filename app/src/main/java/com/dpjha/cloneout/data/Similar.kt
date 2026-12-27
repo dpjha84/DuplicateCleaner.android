@@ -60,8 +60,12 @@ class SimilarPhoto(
     /** Clearly blurrier than the sharpest photo of its group. */
     val blurry: Boolean = false,
     /** So close to the best one that it is ticked for the user. The others they look at first. */
-    val sure: Boolean = true
+    val sure: Boolean = true,
+    /** Not sure only because screens and pages look alike when small: a closer look can settle it ([PhotoHash.samePicture]). */
+    val lookCloser: Boolean = false
 ) {
+    fun confirmed() = SimilarPhoto(file, width, height, blurry, sure = true)
+
     val megapixels: Double get() = width.toDouble() * height / 1_000_000.0
 }
 
@@ -349,6 +353,38 @@ object PhotoHash {
         return (s2 / n - m * m).toFloat() to exposure
     }
 
+    /** Side of the squares two pictures are compared by, and how much one may differ (of 255): compression does, a digit does more. */
+    private const val PATCH = 8
+    private const val PATCH_DIFF = 3
+    /** The part of a screen with the clock and the battery, of its height. */
+    private const val STATUS_BAR = 0.05f
+
+    /**
+     * Whether two decoded pictures of [w] x [h] show the same everywhere, down to a digit in a line of text. For screens the
+     * status bar doesn't count ([screen]): the clock is what differs when the same page was captured twice.
+     */
+    fun samePicture(a: IntArray, b: IntArray, w: Int, h: Int, screen: Boolean): Boolean {
+        if (w < PATCH || h < PATCH || a.size < w * h || b.size < w * h) return false
+        // Half a patch apart, so nothing can hide on the edge between two.
+        val step = PATCH / 2
+        var y = if (screen && h > w) (h * STATUS_BAR).toInt() else 0
+        while (y + PATCH <= h) {
+            var x = 0
+            while (x + PATCH <= w) {
+                var diff = 0
+                for (yy in y until y + PATCH) for (i in yy * w + x until yy * w + x + PATCH) {
+                    val p = flatten(a[i])
+                    val q = flatten(b[i])
+                    diff += abs(((p shr 16) and 0xFF) - ((q shr 16) and 0xFF)) + abs(((p shr 8) and 0xFF) - ((q shr 8) and 0xFF)) + abs((p and 0xFF) - (q and 0xFF))
+                }
+                if (diff > PATCH_DIFF * PATCH * PATCH * 3) return false
+                x += step
+            }
+            y += step
+        }
+        return true
+    }
+
     fun hamming(a: PhotoSignature, b: PhotoSignature): Int {
         var d = 0
         for (i in 0 until WORDS) d += java.lang.Long.bitCount(a.bits[i] xor b.bits[i])
@@ -456,7 +492,8 @@ object SimilarGrouper {
 
     private fun time(c: SimilarCandidate) = if (c.sig.takenAt > 0) c.sig.takenAt else c.file.dateModified
 
-    private fun screen(c: SimilarCandidate) = c.file.name.startsWith("Screenshot", true) || FileFinder.isScreenshot(c.file)
+    internal fun isScreen(f: MediaFile) = f.name.startsWith("Screenshot", true) || FileFinder.isScreenshot(f)
+    private fun screen(c: SimilarCandidate) = isScreen(c.file)
 
     /** How alike two photos are if that is enough to call them similar, otherwise 0. */
     internal fun match(a: SimilarCandidate, b: SimilarCandidate): Float {
@@ -646,10 +683,12 @@ object SimilarGrouper {
         }
         return SimilarGroup(
             sorted.map {
+                val sure = it === best || isSure(best, it)
                 SimilarPhoto(
                     it.file, it.sig.width, it.sig.height,
                     blurry = maxSharp > 0f && it.sig.sharpness < maxSharp * 0.5f,
-                    sure = it === best || isSure(best, it)
+                    sure = sure,
+                    lookCloser = !sure && (screen(it) || it.sig.page) && it.sig.width == best.sig.width && it.sig.height == best.sig.height
                 )
             },
             reason,

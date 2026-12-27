@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.dpjha.cloneout.ui.whyNotTicked
 import java.util.Random
 
 /** Which photos count as similar, and which of them are ticked for the user. */
@@ -83,7 +84,7 @@ class SimilarTest {
         assertEquals(0, SimilarGrouper.group(all).size)
     }
 
-    @Test fun pagesAndScreensAreNeverTicked() {
+    @Test fun pagesAndScreensNeedACloserLook() {
         for (seed in 1L..10L) {
             groups(photo("a", page(seed), day), photo("b", page(seed + 50), day + 5_000)).forEach { g -> assertFalse(g.photos[1].sure) }
         }
@@ -93,6 +94,27 @@ class SimilarTest {
         )
         assertEquals("the same screen twice is shown", 1, shots.size)
         assertFalse(shots[0].photos[1].sure)
+        assertTrue(shots[0].photos[1].lookCloser)
+    }
+
+    @Test fun theCloserLook() {
+        val a = page(1)
+        assertTrue("compression noise", PhotoHash.samePicture(camera(a, 1, 1.0, 3), camera(a, 2, 1.0, 3), w, h, false))
+        val digit = a.copyOf().also { for (y in 100 until 106) for (x in 200 until 204) it[y * w + x] = it[y * w + x] xor 0xB0B0B0 }
+        assertFalse("one character", PhotoHash.samePicture(a, digit, w, h, false))
+        // Upright, with another time in the status bar.
+        val clock = a.copyOf().also { for (y in 2 until 10) for (x in 20 until 40) it[y * h + x] = rgb(0, 0, 0) }
+        assertTrue(PhotoHash.samePicture(a, clock, h, w, true))
+        assertFalse("only screens have one", PhotoHash.samePicture(a, clock, h, w, false))
+    }
+
+    @Test fun aMissingTickIsExplained() {
+        fun p(n: String, sure: Boolean = true) = SimilarPhoto(MediaFile("/$n", n, 1, FileKind.IMAGE, 1, ""), 1, 1, sure = sure)
+        val g = SimilarGroup(listOf(p("best"), p("same"), p("other", false)), "Sharpest shot")
+        assertEquals("1 may differ: you choose", whyNotTicked(g, setOf("/same"), emptySet()))
+        assertEquals("ticked by hand: nothing to explain", null, whyNotTicked(g, setOf("/same", "/other"), emptySet()))
+        assertEquals("unticked by hand", null, whyNotTicked(SimilarGroup(g.photos.take(2), ""), emptySet(), emptySet()))
+        assertEquals("May differ: you choose", whyNotTicked(SimilarGroup(listOf(g.photos[0], g.photos[2]), ""), emptySet(), emptySet()))
     }
 
     @Test fun nothingInThePicture_isNothingToGoBy() {

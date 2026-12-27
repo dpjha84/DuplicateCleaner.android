@@ -19,9 +19,11 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.dpjha.cloneout.MainViewModel
@@ -98,11 +100,27 @@ class AdaptiveListTest {
     }
 
     @Test
+    fun theHandleIsThereOnlyWhileTheListScrolls() {
+        showMany(2_000)
+        val handle = rule.onNodeWithContentDescription("Scroll quickly")
+        handle.assertDoesNotExist()
+        rule.onAllNodes(hasScrollToNodeAction()).onFirst().performTouchInput { swipeUp() }
+        handle.assertExists()
+        rule.mainClock.advanceTimeBy(3_000)
+        handle.assertDoesNotExist()
+    }
+
+    @Test
     fun draggingTheHandleReachesTheEnd() {
         showMany(2_000)
+        // The handle goes when the list has been still for a moment, and waiting for a busy page takes longer than that.
+        rule.mainClock.autoAdvance = false
+        rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToIndex(12)
+        rule.mainClock.advanceTimeBy(100)
         rule.onNodeWithContentDescription("Scroll quickly").performTouchInput {
             swipe(center, center.copy(y = center.y + 10_000f), 500)
         }
+        rule.mainClock.autoAdvance = true
         rule.waitForIdle()
         val list = rule.onAllNodes(hasScrollToNodeAction()).onFirst().fetchSemanticsNode()
         val texts = vm.state.value.groups.takeLast(5).map { it.files.first().name }

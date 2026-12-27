@@ -1302,7 +1302,7 @@ class MainViewModel internal constructor(
                 }
                 early.cancelAndJoin()
                 similarSigs = sigs
-                val found = withContext(Dispatchers.Default) { SimilarGrouper.group(liveSigs()) }
+                val found = similarScanner.confirm(withContext(Dispatchers.Default) { SimilarGrouper.group(liveSigs()) })
                 // Nothing read from a cloud account goes into analytics, not even counts.
                 Telemetry.event(
                     "similar_complete",
@@ -1797,7 +1797,7 @@ class MainViewModel internal constructor(
         if (!whole && !now.similarRunning && similarSigs.isNotEmpty()) {
             regroupJob?.cancel()
             regroupJob = viewModelScope.launch {
-                val found = withContext(Dispatchers.Default) { SimilarGrouper.group(liveSigs()) }
+                val found = similarScanner.confirm(withContext(Dispatchers.Default) { SimilarGrouper.group(liveSigs()) })
                 _state.update { it.withSimilar(found) }
             }
         }

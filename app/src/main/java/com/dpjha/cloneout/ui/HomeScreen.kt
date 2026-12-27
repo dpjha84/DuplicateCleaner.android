@@ -39,7 +39,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
+import com.dpjha.cloneout.ui.theme.cardBorder
+import com.dpjha.cloneout.ui.theme.cardColors
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -274,10 +278,13 @@ private fun HeroShortcut(icon: androidx.compose.ui.graphics.vector.ImageVector, 
             .clickable(onClick = onClick).heightIn(min = 52.dp).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, null, Modifier.size(20.dp), tint = Color.White)
-        Spacer(Modifier.width(10.dp))
+        // With a big font the word needs the room more than the picture does.
+        if (LocalDensity.current.fontScale < 1.2f) {
+            Icon(icon, null, Modifier.size(20.dp), tint = Color.White)
+            Spacer(Modifier.width(10.dp))
+        }
         Column {
-            Text(title, style = MaterialTheme.typography.labelLarge, color = Color.White)
+            Text(title, style = MaterialTheme.typography.labelLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (size != null && size > 0) {
                 Text(formatSize(size), style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.85f))
             }
@@ -301,7 +308,8 @@ internal fun ToolCard(
 ) {
     Card(
         Modifier.fillMaxWidth().clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+        colors = cardColors(),
+        border = cardBorder()
     ) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             StorageIcon(apps, icon)

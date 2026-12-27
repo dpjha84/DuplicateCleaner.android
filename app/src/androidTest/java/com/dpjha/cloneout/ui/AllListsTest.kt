@@ -23,6 +23,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.swipe
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -111,9 +112,14 @@ class AllListsTest {
     private fun shows(what: SemanticsMatcher) = rule.onAllNodes(what).fetchSemanticsNodes().isNotEmpty()
 
     private fun dragToEnd(last: SemanticsMatcher) {
+        // The handle goes when the list has been still for a moment, and waiting for a busy page takes longer than that.
+        rule.mainClock.autoAdvance = false
+        list().performScrollToIndex(12)
+        rule.mainClock.advanceTimeBy(100)
         rule.onNodeWithContentDescription("Scroll quickly").performTouchInput {
             swipe(center, center.copy(y = center.y + 10_000f), 500)
         }
+        rule.mainClock.autoAdvance = true
         rule.waitForIdle()
         assertTrue("the last one is on screen", shows(last))
     }
@@ -234,7 +240,9 @@ class AllListsTest {
         rule.onNodeWithText("of 4 selected", substring = true).assertDoesNotExist()
         // Pro cleans these: no choice for all of them that then can't be used.
         showSimilar(40)
+        list().performScrollToIndex(12)
         rule.onNodeWithContentDescription("Scroll quickly").assertExists()
+        list().performScrollToIndex(0)
         rule.onAllNodes(hasText("Select all")).assertCountEquals(0)
         rule.onAllNodes(hasText("Clear")).assertCountEquals(0)
     }

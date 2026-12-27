@@ -39,11 +39,12 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.dpjha.cloneout.ui.theme.cardBorder
+import com.dpjha.cloneout.ui.theme.cardColors
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -319,7 +320,8 @@ fun FileSelectRow(
     Card(
         Modifier.fillMaxWidth().openMark(file.path, MaterialTheme.shapes.large).clickable(onClick = onPreview),
         shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+        colors = cardColors(),
+        border = cardBorder()
     ) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             FileThumb(file, imageLoader)
@@ -444,7 +446,8 @@ fun GradientCard(modifier: Modifier = Modifier, content: @Composable () -> Unit)
 fun StatCard(value: String, label: String, icon: ImageVector, modifier: Modifier = Modifier) {
     Card(
         modifier,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+        colors = cardColors(),
+        border = cardBorder()
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             IconCircle(icon, size = 38.dp)

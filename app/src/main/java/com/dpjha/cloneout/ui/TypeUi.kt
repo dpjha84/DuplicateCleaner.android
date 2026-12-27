@@ -36,6 +36,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import android.text.format.DateUtils
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -168,6 +169,16 @@ private fun OrderButton(order: FileOrder, onOrder: (FileOrder) -> Unit) {
 /** A list with nothing but photos and videos shows them as pictures. */
 fun allPictures(files: List<MediaFile>): Boolean = files.isNotEmpty() && files.all { it.kind == FileKind.IMAGE || it.kind == FileKind.VIDEO }
 
+/** "27 Dec" this year, "Dec 2024" before: a whole date gets cut off on a tile. The preview has it. */
+private fun shortDate(context: android.content.Context, at: Long): String {
+    val year = { t: Long -> java.util.Calendar.getInstance().apply { timeInMillis = t }.get(java.util.Calendar.YEAR) }
+    val month = DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH
+    return DateUtils.formatDateTime(
+        context, at,
+        month or if (year(at) == year(System.currentTimeMillis())) DateUtils.FORMAT_NO_YEAR else DateUtils.FORMAT_NO_MONTH_DAY or DateUtils.FORMAT_SHOW_YEAR
+    )
+}
+
 /** One file of a plain list: a picture where all of them are ([allPictures]), otherwise a row. [note]: something to know about it. */
 @Composable
 fun ListedFile(
@@ -175,7 +186,8 @@ fun ListedFile(
     imageLoader: ImageLoader, onPreview: () -> Unit, onToggle: () -> Unit
 ) {
     if (asPicture) {
-        val date = remember(file.dateModified) { DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(file.dateModified)) }
+        val context = LocalContext.current
+        val date = remember(file.dateModified) { shortDate(context, file.dateModified) }
         MediaTile(
             file, formatSize(file.size) + "\n" + (note ?: date), selected, imageLoader, onPreview, onToggle,
             Modifier.fillMaxWidth().aspectRatio(1f), badge = null
