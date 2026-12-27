@@ -14,7 +14,14 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import coil.ImageLoader
@@ -44,11 +51,12 @@ class VideoPreviewTest {
                     Box(Modifier.fillMaxSize()) {
                         val context = LocalContext.current
                         val loader = remember { ImageLoader(context) }
+                        var at by remember { mutableIntStateOf(0) }
                         PreviewDialog(
-                            files = listOf(media), index = 0, imageLoader = loader,
+                            files = listOf(media, media.copy(path = media.path + ".zip", name = "after.zip", kind = FileKind.ARCHIVE)), index = at, imageLoader = loader,
                             statusText = "Not selected", statusIsWarning = false,
                             actionLabel = "Select to clean", actionIcon = Icons.Rounded.Delete, actionEnabled = true,
-                            onIndex = {}, onAction = {}, onClose = {}
+                            onIndex = { at = it }, onAction = {}, onClose = {}
                         )
                     }
                 }
@@ -65,6 +73,9 @@ class VideoPreviewTest {
         rule.waitUntilDoesNotExist(hasContentDescription("Play"), 5_000)
         // …and comes back when the clip ends.
         rule.waitUntilAtLeastOneExists(hasContentDescription("Play"), 15_000)
+        // The video takes taps, but a swipe over it still goes to the next file.
+        rule.onRoot().performTouchInput { val y = height * 0.35f; swipe(Offset(right * 0.9f, y), Offset(right * 0.1f, y)) }
+        rule.waitUntilAtLeastOneExists(hasText("after.zip"), 5_000)
         file.delete()
     }
 }

@@ -25,7 +25,11 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import coil.ImageLoader
 import com.dpjha.cloneout.data.FileKind
@@ -111,6 +115,45 @@ class PreviewArrowsTest {
 
         rule.onNodeWithContentDescription("Previous").performClick()
         assertShowing("bravo.zip", "2 of 3")
+    }
+
+    private fun swipe(left: Boolean) {
+        rule.onRoot().performTouchInput { if (left) swipeLeft(right * 0.9f, right * 0.1f) else swipeRight(right * 0.1f, right * 0.9f) }
+        rule.waitForIdle()
+    }
+
+    @Test
+    fun swipingSwitchesFiles_andTheButtonFollows() {
+        setUpScreen()
+        rule.onNodeWithText("open alpha.zip").performClick()
+        rule.onNodeWithText("Clean this").performClick()
+        swipe(left = true)
+        assertShowing("bravo.zip", "2 of 3")
+        rule.onNodeWithText("Clean this").assertIsDisplayed()
+        swipe(left = true)
+        assertShowing("charlie.zip", "3 of 3")
+        // The end is the end; the arrows still go round, and swiping goes on from there.
+        swipe(left = true)
+        assertShowing("charlie.zip", "3 of 3")
+        rule.onNodeWithContentDescription("Next").performClick()
+        assertShowing("alpha.zip", "1 of 3")
+        rule.onNodeWithText("Keep this").assertIsDisplayed()
+        swipe(left = true)
+        assertShowing("bravo.zip", "2 of 3")
+        swipe(left = false)
+        assertShowing("alpha.zip", "1 of 3")
+    }
+
+    @Test
+    fun aShortSlowSwipeIsEnough() {
+        setUpScreen()
+        rule.onNodeWithText("open alpha.zip").performClick()
+        rule.onRoot().performTouchInput { swipeLeft(right * 0.7f, right * 0.4f, 1_500) }
+        rule.waitForIdle()
+        assertShowing("bravo.zip", "2 of 3")
+        rule.onRoot().performTouchInput { swipeRight(right * 0.4f, right * 0.7f, 1_500) }
+        rule.waitForIdle()
+        assertShowing("alpha.zip", "1 of 3")
     }
 
     @Test

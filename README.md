@@ -138,6 +138,7 @@ open their list straight away, and Back goes Home. Types and rules are in `Place
 ## Every screen size (1.6.0)
 - One set of rules in `ui/Adaptive.kt`, based on the room there is (Material window size classes), never on the device: phones both ways round, foldables, tablets, split screen, desktop windows.
 - From 600 dp wide: navigation rail instead of the bottom bar, more pictures per card. Windows wider than high: Home in two columns. Lists (`AdaptiveList`) take as many columns as fit.
+- The preview flips through the files of its list by swiping (a short one is enough; a zoomed picture pans instead), with the arrows or the keyboard.
 - From 840 dp wide: the preview opens beside the list (`OverlayRoot`), the open file is outlined and the list follows it. Left / Right / Escape work on a keyboard.
 - Low windows (a phone on its side): the preview has its buttons beside the picture. The ad banner stands before the clean-up bar where both fit; it stays the same banner, so resizing makes no new ad request.
 - An open preview or question survives rotating, folding and resizing. Tests: `WindowSizesTest`.
