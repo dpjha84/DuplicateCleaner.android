@@ -46,7 +46,9 @@ KNOW WHEN SPACE RUNS OUT
 SAFE BY DESIGN
 - Cleaned files go to Trash first, so you can bring them back if you change your mind
 - Preview photos, play videos and audio, and read PDFs before you decide
-- Everything is checked on your phone. No account, nothing uploaded
+- Your photos and files are checked on your phone and never uploaded. No account needed
+- The free version shows Google ads, which use your advertising ID and approximate location (from your IP address). Pro removes ads
+- Usage and crash reports never include file names or contents. Turn them off any time in Settings
 
 ALSO INSIDE
 Large files finder, sorted by size. Video and audio lengths, PDF page counts and APK app names shown in the lists.
@@ -93,8 +95,16 @@ Caption style: big white text on the brand indigo-violet gradient above the phon
 - Google Play धीरे जुड़े तब भी Pro ख़रीदना आसान
 - विज्ञापन लोड होने पर नतीजे अब अपनी जगह से नहीं हिलते
 
-## 1.6.0 (draft: don't send while the 26 Dec changes are in review)
-**Only in a build with Drive switched on** (docs/GOOGLE_DRIVE_SETUP.md). Without it, use just the first and last release note.
+## 1.6.0 release notes (What's new, 500 max): the release without Google Drive
+- New welcome screen: see what Cloneout does and start your first scan in one tap
+- Better similar photo matching: the best shot is kept, the rest are selected for you
+- Your device and WhatsApp now work the same way: one tab for each kind of clutter
+- Scans finish faster: similar photos are checked when you open their tab
+- Swipe between files in the preview
+- Fits tablets and foldables
+
+## Google Drive texts (for the later release that switches Drive on)
+**Only in a build with Drive switched on** (docs/GOOGLE_DRIVE_SETUP.md). Don't use any of this for 1.6.0.
 
 Short description (80 max):
 Clean duplicate photos, WhatsApp junk & Google Drive copies. Get space back.
@@ -103,14 +113,11 @@ Full description, new section after OLD SCREENSHOTS:
 GOOGLE DRIVE CLEANUP
 Drive full too? Connect it and Cloneout finds files saved more than once, in any folder, and keeps one of each. See similar photos, screenshots and your largest files, and what's on your phone although it's already in Drive. Cleaned files go to Drive's trash, where you can restore them for 30 days.
 
-SAFE BY DESIGN, replace the last line with:
+SAFE BY DESIGN, replace the line "Your photos and files are checked on your phone…" with:
 - No Cloneout account. Your files are never uploaded; Google Drive is optional
 
 Release notes (500 max):
-- New welcome screen: see how full your phone is and start your first scan in one tap
 - Google Drive cleanup: duplicates, similar photos, screenshots and large files
-- Your device, WhatsApp and Drive now work the same way: one tab for each kind of clutter
-- Scans finish faster: similar photos are checked when you open their tab
 - See which files on your phone are already in Drive
 - Undo works in Drive too
 
