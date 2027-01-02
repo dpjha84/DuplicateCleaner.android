@@ -193,11 +193,27 @@ fun MediaTile(
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
                 .background(Brush.verticalGradient(0f to Color.Transparent, 0.35f to Color.Black.copy(alpha = 0.6f), 1f to Color.Black.copy(alpha = 0.75f)))
-                .padding(start = 8.dp, end = 34.dp, top = 14.dp, bottom = 6.dp)
+                .padding(start = 8.dp, end = 4.dp, top = 14.dp, bottom = 6.dp)
         ) {
-            // Videos lead with their length: it is what tells two takes apart.
-            val length = rememberFileDetails(file)?.durationMs?.let { formatDuration(it) + " · " } ?: ""
-            Text(length + caption, style = MaterialTheme.typography.labelSmall, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            // Beside the tick there is little room; the line above it has the whole width, so a size isn't cut off.
+            val lines = caption.split('\n')
+            Column {
+                lines.forEachIndexed { i, line ->
+                    Text(
+                        line, Modifier.padding(end = if (i == lines.lastIndex) 28.dp else 0.dp),
+                        style = MaterialTheme.typography.labelSmall, color = Color.White,
+                        maxLines = if (lines.size == 1) 2 else 1, overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+        // The length tells two takes apart. In a corner of its own: below it would push the size out of sight.
+        if (file.kind == FileKind.VIDEO) rememberFileDetails(file)?.durationMs?.let {
+            Text(
+                formatDuration(it), style = MaterialTheme.typography.labelSmall, color = Color.White, maxLines = 1,
+                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 8.dp, vertical = 3.dp)
+            )
         }
         if (badge != null) {
             Row(

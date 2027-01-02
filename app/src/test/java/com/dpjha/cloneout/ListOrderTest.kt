@@ -24,10 +24,16 @@ class ListOrderTest {
         assertEquals(listOf("b", "a", "c", "none"), names(files.inOrder(FileOrder.NEWEST)))
     }
 
+    @Test fun tickedFirst_oldestOnTopInBothParts() {
+        assertEquals(listOf("c", "a", "b", "none"), names(files.inOrder(FileOrder.TICKED, setOf("/a", "/c"))))
+        assertEquals(listOf("b", "none", "c", "a"), names(files.inOrder(FileOrder.TICKED, setOf("/b", "/none"))))
+        assertEquals(FileOrder.TICKED, CleanType.LARGE.usualOrder)
+        assertFalse("all of them are ticked", FileOrder.TICKED in CleanType.SCREENSHOTS.orders)
+    }
+
     @Test fun oldDependsOnTheList() {
         assertEquals("large files: a year", listOf("a", "c"), names(CleanType.LARGE.oldOnes(files, now)))
-        assertEquals(listOf("a", "c"), names(CleanType.SCREENSHOTS.oldOnes(files, now)))
-        assertEquals(30, CleanType.SCREENSHOTS.oldDays)
+        assertEquals(90, CleanType.OLD_SENT.oldDays)
     }
 
     @Test fun usualScan() {

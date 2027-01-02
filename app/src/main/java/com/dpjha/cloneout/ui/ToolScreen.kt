@@ -2,11 +2,12 @@
 
 package com.dpjha.cloneout.ui
 
-import com.dpjha.cloneout.tickedFor
+import com.dpjha.cloneout.canChangeTicks
 import com.dpjha.cloneout.junk
 import com.dpjha.cloneout.type
 import com.dpjha.cloneout.junkReason
 import com.dpjha.cloneout.oldDays
+import com.dpjha.cloneout.orders
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -87,8 +88,9 @@ fun ToolScreen(
     var confirming by rememberSaveable { mutableStateOf(false) }
     var previewPath by rememberSaveable { mutableStateOf<String?>(null) }
 
-    val visible = remember(state.toolFiles, state.largeMinBytes, state.toolKind, state.waCategory, state.tool, state.fileOrder) {
-        state.toolVisible
+    val forYou = remember(state.toolFiles, state.groups, state.tool, state.tickRules) { state.tickedList(tool.type, state.toolFiles).selected }
+    val visible = remember(forYou, state.toolFiles, state.largeMinBytes, state.toolKind, state.waCategory, state.tool, state.fileOrder) {
+        state.ordered(state.toolShown, forYou)
     }
     val pictures = remember(visible) { allPictures(visible) }
     /** "Only selected" is on: what was selected at that moment. Another filter starts afresh. */
@@ -107,7 +109,6 @@ fun ToolScreen(
         Pick(if (pick == QuickPick.OLD) olderThan(state.cleanType.oldDays) else "Sent by you", files) { vm.toggleQuickPick(pick) }
     }
     val wa = state.place == Place.WHATSAPP
-    val forYou = remember(state.toolFiles, state.groups, state.tool) { state.tickedList(tool.type, state.toolFiles).selected }
 
     Column(Modifier.fillMaxSize()) {
         TypeHeader(state, vm)
@@ -186,9 +187,10 @@ fun ToolScreen(
                         }
                     }
                     if (visible.size > 1) {
-                        line("quick-picks") { QuickPicks(picks, state.toolSelected, state.order, vm::setOrder) }
+                        line("quick-picks") { QuickPicks(picks, state.toolSelected, state.order, state.cleanType.orders, vm::setOrder) }
                     }
-                    if (forYou.any { it in state.toolSelected }) state.cleanType.tickedFor(state.place)?.let { line("ticked") { TickedNote(it) } }
+                    val ticked = forYou.any { it in state.toolSelected }
+                    if (ticked || state.cleanType.canChangeTicks(state.place)) line("ticked") { TickedNote(state.cleanType, state.place, state.tickRules, ticked, vm::setTickRules) }
                     if (wa) {
                         line("wa-note") {
                             Text(
@@ -223,7 +225,7 @@ fun ToolScreen(
                                 file = file,
                                 asPicture = pictures,
                                 note = listOfNotNull(
-                                    if (file.path in state.toolDupes) "Extra copy" else if (tool == Tool.LARGE) state.cleanType.junkReason(file) else null,
+                                    if (file.path in state.toolDupes) "Extra copy" else if (tool == Tool.LARGE && !pictures) state.cleanType.junkReason(file, state.tickRules) else null,
                                     "Sent by you".takeIf { wa && isWaSent(file.path) }
                                 ).joinToString(" · ").ifEmpty { null },
                                 showFolder = tool == Tool.LARGE && !wa,

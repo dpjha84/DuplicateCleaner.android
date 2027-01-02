@@ -110,12 +110,14 @@ open their list straight away, and Back goes Home. Types and rules are in `Place
 
 - **Similar photos are compared only when their card is opened**, newest first; groups show while it goes on.
   Screenshots and large files are counted right after the scan, for their cards. Types with nothing in them share one line.
-- **Every page opens with the likely junk ticked** (`Junk.kt`, one rule for all storages; the page says what was ticked): screenshots older than 30 days; old and sent files: photos,
+- **Every page opens with the likely junk ticked** (`Junk.kt`, one rule for all storages; the page says what was ticked): all screenshots; old and sent files: photos,
   videos and audio older than 3 months; large files: videos on the device older than 1 year, installers and screen recordings older than 30 days, chat media and video or audio downloads older than 3 months; on all of them
   the extra copies, with one kept; also on this device: everything but unknown types. Documents, archives, unknown types, videos in a cloud outside Downloads and chat folders, and cloud files that are shared, synced or in a project are never ticked for their age or size.
+- **What starts ticked can be changed** in Settings ("Ticked for you") or with Change on the page itself (`TickRules`): screenshots: all, older than 30 days or none; videos on the
+  device in Large files: older than 3 months, 6 months, 1 year or never. A change only touches what the rule decides; ticks set by hand stay.
 - Pages keep what was ticked. A clean or Undo in one updates the others; if the kept copy of a group is cleaned from another page, the next one is kept.
 - The one to keep is marked Keep, or Best for similar photos; a round tick means "clean this". Lists with only photos and videos show them as picture
-  tiles, and can be put biggest, oldest or newest first.
+  tiles, and can be put biggest, oldest or newest first. Large files and Old and sent files open with the ticked ones first, oldest on top; unticking one does not move it.
 - Drive's trash is called what Drive calls it in the phone's region: "trash" in the US, Canada and the Philippines, "bin" elsewhere (`binWord`).
 - WhatsApp's files are on the device too, so never add the amounts of two storages up.
 - Similar photos in the cloud: fingerprints of 320 px pictures, 8 at a time, cached until the account is disconnected. Files that a synced computer or
@@ -224,7 +226,7 @@ Repositioned around what built-in cleaners do badly: WhatsApp junk, duplicate ph
   They are under Duplicate files since 1.6.0. Quick select chips on Old and sent files: Older than 3 months, Sent by you. Each selects the matching files shown;
   tapping again unselects them.
 - **Screenshots** (`FileFinder.findScreenshots`): images in any folder named like "Screenshots" (one MediaStore
-  query, works in both access modes), newest first. Those older than 30 days are pre-selected.
+  query, works in both access modes), newest first. All are pre-selected.
 - **Low storage alert** (`work/StorageWatch.kt`): every 12 h reads free space; when under 10% (capped at 5 GB)
   posts one notification, at most every 3 days. Settings → Reminders turns it off.
 - **Widget** (`widget/StorageWidget.kt`): free space and a bar; tap opens the app. Updated hourly, on app

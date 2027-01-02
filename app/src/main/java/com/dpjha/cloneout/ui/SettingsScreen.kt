@@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.dpjha.cloneout.BuildConfig
+import com.dpjha.cloneout.CleanType
 import com.dpjha.cloneout.MainViewModel
 import com.dpjha.cloneout.UiState
 import com.dpjha.cloneout.data.CleanMode
@@ -114,6 +115,15 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, pro: ProActions) {
                     )
                 }
             }
+        }
+
+        Section("Ticked for you") {
+            TickChoice(CleanType.SCREENSHOTS, state.tickRules, vm::setTickRules)
+            TickChoice(CleanType.LARGE, state.tickRules, vm::setTickRules)
+            if (state.cloud.cards.isNotEmpty()) Text(
+                "Videos in cloud storage are never ticked for their age.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
 
         Section("When cleaning") {

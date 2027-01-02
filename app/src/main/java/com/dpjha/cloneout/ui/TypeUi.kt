@@ -66,6 +66,20 @@ import com.dpjha.cloneout.data.FileKind
 import com.dpjha.cloneout.data.MediaFile
 import com.dpjha.cloneout.formatSize
 import com.dpjha.cloneout.oldDays
+import com.dpjha.cloneout.TickRules
+import android.os.Build
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.platform.LocalView
+import com.dpjha.cloneout.ageText
+import com.dpjha.cloneout.canChangeTicks
+import com.dpjha.cloneout.tickedFor
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.AlertDialog
+import androidx.compose.runtime.saveable.rememberSaveable
 import com.dpjha.cloneout.oldOnes
 import java.text.DateFormat
 import java.util.Date
@@ -122,12 +136,12 @@ class Pick(val label: String, val files: List<MediaFile>, val toggle: () -> Unit
  * tapping it selects them all, or unselects them when it is on.
  */
 @Composable
-fun QuickPicks(picks: List<Pick>, selected: Set<String>, order: FileOrder, onOrder: (FileOrder) -> Unit) {
+fun QuickPicks(picks: List<Pick>, selected: Set<String>, order: FileOrder, orders: List<FileOrder>, onOrder: (FileOrder) -> Unit) {
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (picks.isNotEmpty()) SectionTitle("Quick select")
             Spacer(Modifier.weight(1f))
-            OrderButton(order, onOrder)
+            OrderButton(order, orders, onOrder)
         }
         if (picks.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             picks.forEach { pick ->
@@ -146,7 +160,7 @@ fun QuickPicks(picks: List<Pick>, selected: Set<String>, order: FileOrder, onOrd
 }
 
 @Composable
-private fun OrderButton(order: FileOrder, onOrder: (FileOrder) -> Unit) {
+private fun OrderButton(order: FileOrder, orders: List<FileOrder>, onOrder: (FileOrder) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         TextButton(onClick = { open = true }) {
@@ -155,7 +169,8 @@ private fun OrderButton(order: FileOrder, onOrder: (FileOrder) -> Unit) {
             Text(order.label)
         }
         DropdownMenu(open, onDismissRequest = { open = false }) {
-            FileOrder.entries.forEach { o ->
+            CloseOnBack { open = false }
+            orders.forEach { o ->
                 DropdownMenuItem(
                     text = { Text(o.label) },
                     leadingIcon = { if (o == order) Icon(Icons.Rounded.Check, null) else Spacer(Modifier.size(24.dp)) },
@@ -163,6 +178,20 @@ private fun OrderButton(order: FileOrder, onOrder: (FileOrder) -> Unit) {
                 )
             }
         }
+    }
+}
+
+/** Inside a menu: Back closes it. From Android 16 on the menu doesn't hear of Back by itself. */
+@Composable
+fun CloseOnBack(close: () -> Unit) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    val view = LocalView.current
+    val now by rememberUpdatedState(close)
+    DisposableEffect(view) {
+        val onBack = OnBackInvokedCallback { now() }
+        val window = view.findOnBackInvokedDispatcher()
+        window?.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_OVERLAY, onBack)
+        onDispose { window?.unregisterOnBackInvokedCallback(onBack) }
     }
 }
 
@@ -189,22 +218,51 @@ fun ListedFile(
         val context = LocalContext.current
         val date = remember(file.dateModified) { shortDate(context, file.dateModified) }
         MediaTile(
-            file, formatSize(file.size) + "\n" + (note ?: date), selected, imageLoader, onPreview, onToggle,
+            file, formatSize(file.size) + "\n" + (note?.substringBefore(" · ") ?: date), selected, imageLoader, onPreview, onToggle,
             Modifier.fillMaxWidth().aspectRatio(1f), badge = null
         )
     } else FileSelectRow(file, note, showFolder, selected, imageLoader, onPreview, onToggle)
 }
 
-/** Why some files of a list are ticked already. */
+/** Why some files of a list are ticked already ([ticked]: some are), and where that is a matter of taste, the way to change it. */
 @Composable
-fun TickedNote(text: String) =
-    Text(text, Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-fun olderThan(days: Int) = when {
-    days >= 365 -> "Older than 1 year"
-    days >= 90 -> "Older than ${days / 30} months"
-    else -> "Older than $days days"
+fun TickedNote(type: CleanType, place: Place?, rules: TickRules, ticked: Boolean, onRules: (TickRules) -> Unit) {
+    val text = if (ticked) type.tickedFor(place, rules) ?: return else "Nothing is ticked for you."
+    var changing by rememberSaveable { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (type.canChangeTicks(place)) TextButton(onClick = { changing = true }) { Text("Change") }
+    }
+    if (changing) AlertDialog(
+        onDismissRequest = { changing = false },
+        title = { Text("Ticked for you") },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { TickChoice(type, rules, onRules) } },
+        confirmButton = { TextButton(onClick = { changing = false }) { Text("Done") } }
+    )
 }
+
+/** The choice for one list, the same in Settings and on its page. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun TickChoice(type: CleanType, rules: TickRules, onRules: (TickRules) -> Unit) {
+    val shots = type == CleanType.SCREENSHOTS
+    val now = if (shots) rules.screenshotDays else rules.videoDays
+    Text(
+        if (shots) "Screenshots" else "Videos in Large files",
+        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        (if (shots) TickRules.SCREENSHOTS else TickRules.VIDEOS).forEach { days ->
+            FilterChip(
+                selected = now == days,
+                onClick = { onRules(if (shots) rules.copy(screenshotDays = days) else rules.copy(videoDays = days)) },
+                label = { Text(when (days) { 0 -> "All"; TickRules.NEVER -> if (shots) "None" else "Never"; else -> olderThan(days) }) }
+            )
+        }
+    }
+}
+
+fun olderThan(days: Int) = "Older than ${ageText(days)}"
 
 fun oldPick(type: CleanType, files: List<MediaFile>, toggle: (List<MediaFile>) -> Unit): Pick? =
     type.oldOnes(files).ifEmpty { null }?.let { old -> Pick(olderThan(type.oldDays), old) { toggle(old) } }

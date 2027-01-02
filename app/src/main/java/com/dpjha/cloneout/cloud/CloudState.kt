@@ -1,6 +1,7 @@
 package com.dpjha.cloneout.cloud
 
 import com.dpjha.cloneout.CleanType
+import com.dpjha.cloneout.TickRules
 import com.dpjha.cloneout.SelectionSummary
 import com.dpjha.cloneout.junk
 import com.dpjha.cloneout.tickedAfter
@@ -38,6 +39,8 @@ enum class PhoneCheck { NOT_YET, RUNNING, DONE }
 /** Everything about cloud storage on screen. One provider is open at a time. */
 data class CloudState(
     val cards: List<CloudCard> = emptyList(),
+    /** What the user wants ticked in the lists (the same as on the device). */
+    val rules: TickRules = TickRules(),
     val open: CloudInfo? = null,
     val phase: CloudPhase = CloudPhase.CONNECTING,
     val listed: Int = 0,
@@ -148,7 +151,20 @@ data class CloudState(
     fun splitGroups(): Pair<List<DuplicateGroup>, List<DuplicateGroup>> = groups.partition { extras(it) > 0 }
 
     /** What is likely junk in a plain list. Never what others, a computer or a project count on. */
-    fun junkIn(type: CleanType, files: List<MediaFile>): Set<String> = type.junk(files, groups, selected, shared + synced + projects)
+    fun junkIn(type: CleanType, files: List<MediaFile>): Set<String> = type.junk(files, rules, groups, selected, shared + synced + projects)
+
+    fun withRules(rules: TickRules): CloudState {
+        val next = copy(rules = rules)
+        fun again(type: CleanType, files: List<MediaFile>, ticked: Set<String>): Set<String> {
+            val before = junkIn(type, files)
+            val after = next.junkIn(type, files)
+            return ticked - (before - after) + (after - before)
+        }
+        return next.copy(
+            largeSelected = again(CleanType.LARGE, large, largeSelected),
+            screenshotsSelected = again(CleanType.SCREENSHOTS, screenshots, screenshotsSelected)
+        )
+    }
 
     /** A few words about a file that make a difference when choosing. */
     fun noteOn(file: MediaFile): String? = when (file.path) {
@@ -174,5 +190,5 @@ data class CloudState(
     )
 
     /** Closed again; only the cards stay. */
-    fun closed(): CloudState = CloudState(cards = cards)
+    fun closed(): CloudState = CloudState(cards = cards, rules = rules)
 }

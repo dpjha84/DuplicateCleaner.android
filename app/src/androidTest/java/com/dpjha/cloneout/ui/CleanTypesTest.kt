@@ -14,6 +14,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -47,6 +48,11 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import java.io.File
 
 /** One storage, one card per clean type: the scan ends with the cards, each opens its own page, and Back returns to them. */
@@ -86,7 +92,8 @@ class CleanTypesTest {
             .executeShellCommand("appops set --uid ${app.packageName} MANAGE_EXTERNAL_STORAGE allow").close()
         val end = System.currentTimeMillis() + 5_000
         while (!Environment.isExternalStorageManager() && System.currentTimeMillis() < end) Thread.sleep(50)
-        app.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putBoolean("notif_asked", true).remove("kinds").remove("kinds_2").commit()
+        app.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putBoolean("notif_asked", true).remove("kinds").remove("kinds_2")
+            .remove("tick_screenshot_days").remove("tick_video_days").commit()
         reset()
     }
 
@@ -94,7 +101,7 @@ class CleanTypesTest {
     fun tearDown() = reset()
 
     /** The lists come from [index] in photos & videos mode; with full access files can be moved to the app's Trash. */
-    private fun start(pro: Boolean = false) {
+    private fun start(pro: Boolean = false, fontScale: Float = 1f) {
         Entitlements(app).isProCached = pro
         rule.runOnUiThread {
             vm = MainViewModel(app, FakeStore(), index)
@@ -104,9 +111,11 @@ class CleanTypesTest {
         val actions = ProActions({}, {}, {}, {}, {}, {})
         rule.setContent {
             val state by vm.state.collectAsState()
-            AppTheme(state.themeMode, state.dynamicColor) {
-                Box(Modifier.fillMaxSize()) {
-                    Surface(color = MaterialTheme.colorScheme.background) { MainScreen(state, vm, onScan = {}, pro = actions) }
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+                AppTheme(state.themeMode, state.dynamicColor) {
+                    Box(Modifier.fillMaxSize()) {
+                        Surface(color = MaterialTheme.colorScheme.background) { MainScreen(state, vm, onScan = {}, pro = actions) }
+                    }
                 }
             }
         }
@@ -210,7 +219,43 @@ class CleanTypesTest {
     }
 
     @Test
-    fun oldestFirst_andOldOnesInOneTap() {
+    fun screenshotsOfTodayStartTickedToo() {
+        shots = (1..3).map { file("Screenshot_$it.png", FakeCloud.scene(9) + ByteArray(it), "Screenshots", System.currentTimeMillis()) }
+        start()
+        rule.runOnIdle { vm.openTool(Tool.SCREENSHOTS) }
+        waitOnPage("3 of 3 selected")
+        waitOnPage("Ticked for you: all screenshots.", part = true)
+    }
+
+    @Test
+    fun whatIsTickedCanBeChanged_onThePageAndInSettings_andIsRemembered() {
+        val day = 86_400_000L
+        val now = System.currentTimeMillis()
+        shots = listOf(1L, 40).map { file("Screenshot_$it.png", FakeCloud.scene(9) + ByteArray(it.toInt()), "Screenshots", now - it * day) }
+        start()
+        rule.runOnIdle { vm.openTool(Tool.SCREENSHOTS) }
+        waitOnPage("2 of 2 selected")
+        rule.onNodeWithText("Change").performScrollTo().performClick()
+        rule.onNodeWithText("None").performClick()
+        rule.onNodeWithText("Done").performClick()
+        waitOnPage("0 of 2 selected")
+        waitOnPage("Nothing is ticked for you.")
+        // There is a way back from the same place.
+        rule.onNodeWithText("Change").performScrollTo().performClick()
+        rule.onNodeWithText("Older than 30 days").performClick()
+        rule.onNodeWithText("Done").performClick()
+        waitOnPage("1 of 2 selected")
+        waitOnPage("Ticked for you: screenshots older than 30 days.", part = true)
+        rule.runOnIdle { vm.setTab(com.dpjha.cloneout.Tab.SETTINGS) }
+        rule.onNodeWithText("Older than 6 months").performScrollTo().performClick()
+        rule.onNodeWithText("All").performScrollTo().performClick()
+        rule.runOnIdle { vm.setTab(com.dpjha.cloneout.Tab.HOME) }
+        waitOnPage("2 of 2 selected")
+        rule.runOnIdle { assertEquals("for the next start", com.dpjha.cloneout.TickRules(0, 180), com.dpjha.cloneout.data.Prefs(app).tickRules) }
+    }
+
+    @Test
+    fun screenshotsOldestFirst_withoutASecondWayToPickOldOnes() {
         val now = System.currentTimeMillis()
         val day = 86_400_000L
         shots = listOf(1L, 40, 400).map { file("Screenshot_$it.png", FakeCloud.scene(9) + ByteArray(it.toInt()), "Screenshots", now - it * day) }
@@ -218,15 +263,17 @@ class CleanTypesTest {
         rule.runOnIdle { vm.openTool(Tool.SCREENSHOTS) }
         waitOnPage("Newest first")
         rule.onNodeWithText("Newest first").performClick()
+        rule.onNodeWithText("Biggest first").assertExists()
+        InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("input keyevent 4").close()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Biggest first")).fetchSemanticsNodes().isEmpty() }
+        rule.runOnIdle { assertEquals("Back only closes the menu", Tool.SCREENSHOTS, vm.state.value.tool) }
+        rule.onNodeWithText("Newest first").performClick()
         rule.onNodeWithText("Oldest first").performClick()
         rule.runOnIdle {
-            assertEquals(listOf("400", "40", "1"), vm.state.value.toolVisible.map { it.name.filter(Char::isDigit) })
-            assertEquals("over 30 days, ticked already", 2, vm.state.value.toolSummary().count)
-            vm.toggleQuickPick(com.dpjha.cloneout.QuickPick.OLD)
-            assertEquals(0, vm.state.value.toolSummary().count)
-            vm.toggleQuickPick(com.dpjha.cloneout.QuickPick.OLD)
-            assertEquals(2, vm.state.value.toolSummary().count)
+            assertEquals(listOf("400", "40", "1"), vm.state.value.run { ordered(toolShown, emptySet()) }.map { it.name.filter(Char::isDigit) })
+            assertEquals("all ticked already", 3, vm.state.value.toolSummary().count)
         }
+        rule.onNodeWithText("Quick select").assertDoesNotExist()
     }
 
     @Test
@@ -321,6 +368,45 @@ class CleanTypesTest {
         waitOnPage("2 of 3 selected")
         waitOnPage("Ticked for you: videos older than 1 year", part = true)
         rule.runOnIdle { assertEquals(setOf("VID400.mp4", "VID500.mp4"), vm.state.value.toolSummary().files.mapTo(HashSet()) { it.name }) }
+    }
+
+    @Test
+    fun tickedLargeFilesComeFirst_andStayThereWhenUnticked() {
+        val day = 86_400_000L
+        large = listOf(30L, 400, 10, 500).map {
+            MediaFile("/none/DCIM/Camera/VID$it.mp4", "VID$it.mp4", (900L shl 20) - it, FileKind.VIDEO, System.currentTimeMillis() - it * day, "DCIM/Camera")
+        }
+        start()
+        rule.runOnIdle { vm.openTool(Tool.LARGE) }
+        waitOnPage("2 of 4 selected")
+        fun onScreen(): List<String> {
+            list().performScrollToNode(hasContentDescription("VID10.mp4"))
+            return large.map { it.name }.sortedWith(compareBy(
+                { rule.onNodeWithContentDescription(it).fetchSemanticsNode().positionInRoot.y }, { rule.onNodeWithContentDescription(it).fetchSemanticsNode().positionInRoot.x }
+            ))
+        }
+        val order = listOf("VID500.mp4", "VID400.mp4", "VID30.mp4", "VID10.mp4")
+        assertEquals(order, onScreen())
+        rule.runOnIdle { vm.toggleTool(large[3]) }
+        rule.waitForIdle()
+        assertEquals("nothing jumps away", order, onScreen())
+    }
+
+    @Test
+    fun aVideoTileShowsTheWholeSize_withABigFontToo() {
+        val clip = File(dir, "Videos/clip.mp4")
+        TestVideo.write(clip)
+        large = listOf(MediaFile(clip.path, clip.name, 579L shl 20, FileKind.VIDEO, System.currentTimeMillis() - 400 * 86_400_000L, "Videos"))
+        start(fontScale = 1.5f)
+        rule.runOnIdle { vm.openTool(Tool.LARGE) }
+        waitOnPage("0:0", part = true)
+        fun cut(text: String) = rule.onAllNodes(hasText(text, substring = true), useUnmergedTree = true).fetchSemanticsNodes().also { assertTrue(text, it.isNotEmpty()) }.filter { node ->
+            val drawn = mutableListOf<TextLayoutResult>()
+            rule.runOnIdle { node.config[SemanticsActions.GetTextLayoutResult].action!!(drawn) }
+            drawn.single().run { isLineEllipsized(lineCount - 1) }
+        }.size
+        assertEquals("sizes cut off", 0, cut("579.0 MB"))
+        assertEquals("dates cut off", 0, cut(java.text.SimpleDateFormat("MMM yyyy", java.util.Locale.US).format(large[0].dateModified)))
     }
 
     @Test

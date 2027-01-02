@@ -1,6 +1,7 @@
 package com.dpjha.cloneout.data
 
 import android.content.Context
+import com.dpjha.cloneout.TickRules
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
@@ -21,6 +22,15 @@ class Prefs(context: Context) {
             ?.takeIf { it.isNotEmpty() }
             ?: USUAL_KINDS
         set(v) = p.edit().putString(KEY_KINDS, v.joinToString(",") { it.name }).apply()
+
+    var tickRules: TickRules
+        get() = TickRules().let { usual ->
+            TickRules(
+                p.getInt(KEY_TICK_SHOTS, usual.screenshotDays).takeIf { it in TickRules.SCREENSHOTS } ?: usual.screenshotDays,
+                p.getInt(KEY_TICK_VIDEOS, usual.videoDays).takeIf { it in TickRules.VIDEOS } ?: usual.videoDays
+            )
+        }
+        set(v) = p.edit().putInt(KEY_TICK_SHOTS, v.screenshotDays).putInt(KEY_TICK_VIDEOS, v.videoDays).apply()
 
     var minSizeBytes: Long
         get() = p.getLong(KEY_MIN_SIZE, 1024L)
@@ -128,6 +138,8 @@ class Prefs(context: Context) {
         const val KEY_REVIEW_COUNT = "review_count"
         const val KEY_KINDS_OLD = "kinds"
         const val KEY_KINDS = "kinds_2"
+        const val KEY_TICK_SHOTS = "tick_screenshot_days"
+        const val KEY_TICK_VIDEOS = "tick_video_days"
         const val KEY_MIN_SIZE = "min_size"
         const val KEY_SIMILAR = "scan_similar"
         const val KEY_THEME = "theme"

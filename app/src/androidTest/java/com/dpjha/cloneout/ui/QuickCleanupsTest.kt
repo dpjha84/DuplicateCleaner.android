@@ -145,15 +145,15 @@ class QuickCleanupsTest {
     }
 
     @Test
-    fun oldScreenshotsAreTickedAlready() {
+    fun screenshotsAreTickedAlready() {
         rule.waitUntilAtLeastOneExists(SCAN_BUTTON, 20_000)
         rule.onNodeWithText("Screenshots").performScrollTo().performClick()
 
         rule.waitUntil(30_000) {
             runCatching { rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasContentDescription("Screenshot_E2E_1.png")) }.isSuccess
         }
-        // No tap needed: a page full of old screenshots would otherwise be a lot of work.
-        waitOnPage("Ticked for you: screenshots older than 30 days.")
+        // No tap needed: a page full of screenshots would otherwise be a lot of work.
+        waitOnPage("Ticked for you: all screenshots.", part = true)
         val picked = hasText(" of ", substring = true) and hasText("selected", substring = true) and !hasText("0 of", substring = true)
         rule.waitUntilAtLeastOneExists(picked, 5_000)
     }

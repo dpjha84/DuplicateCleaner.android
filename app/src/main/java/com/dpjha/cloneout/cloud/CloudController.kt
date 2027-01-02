@@ -72,7 +72,7 @@ class CloudController(
         this.fresh = fresh
         files = emptyMap()
         phoneMatches = emptyList()
-        update { CloudState(cards = it.cards, open = p.info, phase = CloudPhase.CONNECTING) }
+        update { CloudState(cards = it.cards, rules = it.rules, open = p.info, phase = CloudPhase.CONNECTING) }
         val account = prefs.account(id)
         Telemetry.event("cloud_open", "provider" to id, "connected" to (account != null))
         run(p) { step(p, p.connect(account?.email)) }

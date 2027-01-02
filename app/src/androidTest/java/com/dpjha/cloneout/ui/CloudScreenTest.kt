@@ -411,7 +411,7 @@ class CloudScreenTest {
     }
 
     @Test
-    fun oldScreenshotsAreTicked() {
+    fun screenshotsAreTicked() {
         drive.add("s1", "Screenshot_2023.png", 2, "a", kind = FileKind.IMAGE)
         drive.add("s2", "IMG_1.png", 3, "b", "My Drive/Screenshots", kind = FileKind.IMAGE)
         drive.add("p", "Goa.jpg", 4, "c", kind = FileKind.IMAGE)

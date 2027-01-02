@@ -213,6 +213,7 @@ data class UiState(
 
     // Settings
     val scanKinds: Set<FileKind> = USUAL_KINDS,
+    val tickRules: TickRules = TickRules(),
     val minSizeBytes: Long = 1024L,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val dynamicColor: Boolean = false,
@@ -300,7 +301,22 @@ data class UiState(
         get() = if (phase == Phase.CLOUD) cloud.phase == CloudPhase.READY || cloud.previewing else exactScanned
 
     /** [files] as a list of this storage, with what is likely junk ticked. */
-    fun tickedList(type: CleanType, files: List<MediaFile>): ToolList = ToolList(files, type.junk(files, groups, selected))
+    fun tickedList(type: CleanType, files: List<MediaFile>): ToolList = ToolList(files, type.junk(files, tickRules, groups, selected))
+
+    /** The same after the rules changed: only what they decide changes, what the user ticked or unticked stays so. */
+    fun withRules(rules: TickRules): UiState {
+        val next = copy(tickRules = rules)
+        fun again(type: CleanType, files: List<MediaFile>, ticked: Set<String>): Set<String> {
+            val before = tickedList(type, files).selected
+            val after = next.tickedList(type, files).selected
+            return ticked - (before - after) + (after - before)
+        }
+        return next.copy(
+            toolSelected = tool?.let { again(it.type, toolFiles, toolSelected) } ?: toolSelected,
+            toolLists = toolLists.mapValues { (t, list) -> ToolList(list.files, again(t.type, list.files, list.selected)) },
+            cloud = cloud.withRules(rules)
+        )
+    }
 
     fun toolList(type: CleanType): ToolList? =
         if (type.tool != null && type.tool == tool) ToolList(toolFiles, toolSelected).takeIf { !toolRunning } else toolLists[type.tool]
@@ -340,23 +356,28 @@ data class UiState(
         return SelectionSummary(files, files.sumOf { it.size }, fully)
     }
 
-    /** Files the tool screen shows right now (after the size / type filters). Heavy: wrap in remember(). */
-    val toolVisible: List<MediaFile>
+    /** Files the tool screen shows right now (after the size / type filters), in no order the user chose. Heavy: wrap in remember(). */
+    val toolShown: List<MediaFile>
         get() = when (tool) {
             Tool.LARGE -> toolFiles.filter { it.size >= largeMinBytes && (toolKind == null || it.kind == toolKind) }
             Tool.WHATSAPP -> toolFiles.filter { waCategory == null || waCategoryOf(it.path) == waCategory }
             Tool.SCREENSHOTS -> toolFiles
             null -> emptyList()
-        }.let { files -> if (fileOrder == null) files else files.inOrder(order) }
+        }
+
+    /** [files] of the open list as it shows them. [ticked]: what was ticked there for the user. */
+    fun ordered(files: List<MediaFile>, ticked: Set<String>): List<MediaFile> =
+        if (fileOrder == null && order != FileOrder.TICKED) files else files.inOrder(order, ticked)
 
     /** The files among [visible] that a quick pick selects. */
     fun quickPickFiles(pick: QuickPick, visible: List<MediaFile>): List<MediaFile> = when (pick) {
         QuickPick.SENT -> if (tool == Tool.WHATSAPP) visible.filter { isWaSent(it.path) } else emptyList()
-        QuickPick.OLD -> cleanType.oldOnes(visible)
+        // Screenshots all start ticked; which ones do is chosen under "Change" ([TickRules]).
+        QuickPick.OLD -> if (tool == Tool.SCREENSHOTS) emptyList() else cleanType.oldOnes(visible)
     }
 
     /** Selected files among the ones shown; filtered-out files are never cleaned. */
-    fun toolSummary(visible: List<MediaFile> = toolVisible): SelectionSummary {
+    fun toolSummary(visible: List<MediaFile> = toolShown): SelectionSummary {
         val files = visible.filter { it.path in toolSelected }
         return SelectionSummary(files, files.sumOf { it.size }, 0)
     }
@@ -468,6 +489,8 @@ class MainViewModel internal constructor(
     private val _state = MutableStateFlow(
         UiState(
             scanKinds = prefs.scanKinds,
+            tickRules = prefs.tickRules,
+            cloud = CloudState(rules = prefs.tickRules),
             minSizeBytes = prefs.minSizeBytes,
             themeMode = prefs.themeMode,
             dynamicColor = prefs.dynamicColor,
@@ -557,7 +580,7 @@ class MainViewModel internal constructor(
         Telemetry.setUserProperty("cleans", cleansBucket(prefs.cleanCount))
         // Someone new, who hasn't given access yet. Updaters and everyone who has seen it go straight to Home.
         val welcome = !prefs.welcomeSeen && newInstall && StorageAccessCheck.current(app) == StorageAccess.NONE
-        _state.update { it.copy(welcome = welcome, cloud = CloudState(cards = cloud.cards())) }
+        _state.update { it.copy(welcome = welcome, cloud = CloudState(cards = cloud.cards(), rules = it.tickRules)) }
         if (welcome) Telemetry.screen("welcome")
         refreshTrash()
         billing.connect()
@@ -814,6 +837,15 @@ class MainViewModel internal constructor(
         Telemetry.event("settings_change", "setting" to "scan_kind", "value" to "${kind.name.lowercase()}:${if (kind in next) "on" else "off"}")
         prefs.scanKinds = next
         _state.update { it.copy(scanKinds = next) }
+    }
+
+    fun setTickRules(rules: TickRules) {
+        val was = _state.value.tickRules
+        if (rules == was) return
+        if (rules.screenshotDays != was.screenshotDays) Telemetry.event("settings_change", "setting" to "tick_screenshots", "value" to rules.screenshotDays)
+        if (rules.videoDays != was.videoDays) Telemetry.event("settings_change", "setting" to "tick_videos", "value" to rules.videoDays)
+        prefs.tickRules = rules
+        _state.update { it.withRules(rules) }
     }
 
     fun setMinSize(bytes: Long) {
@@ -1244,14 +1276,14 @@ class MainViewModel internal constructor(
 
     /** Ticks every file currently shown, or clears them when they are all ticked already. */
     fun toggleSelectAllTool() = _state.update { s ->
-        val paths = s.toolVisible.map { it.path }
+        val paths = s.toolShown.map { it.path }
         val allOn = paths.isNotEmpty() && paths.all { it in s.toolSelected }
         s.copy(toolSelected = if (allOn) s.toolSelected - paths.toSet() else s.toolSelected + paths)
     }
 
     /** Selects the shown files a quick pick matches, or unselects them when they all are already. */
     fun toggleQuickPick(pick: QuickPick) = _state.update { s ->
-        val paths = s.quickPickFiles(pick, s.toolVisible).map { it.path }
+        val paths = s.quickPickFiles(pick, s.toolShown).map { it.path }
         if (paths.isEmpty()) return@update s
         val allOn = paths.all { it in s.toolSelected }
         Telemetry.event("quick_pick", "pick" to pick.name.lowercase(), "on" to !allOn, "tool" to (s.tool?.name?.lowercase() ?: ""))
@@ -1782,7 +1814,8 @@ class MainViewModel internal constructor(
 
     /** After Undo: the lists as they were, if the same storage is still open (on any tab). Otherwise the files are simply back. */
     private fun restoreLists(snap: UndoSnapshot) {
-        val b = snap.before
+        // What starts ticked may have been changed in Settings since.
+        val b = snap.before.withRules(_state.value.tickRules)
         val now = _state.value
         val sameKind = (now.phase == Phase.CLOUD) == (b.phase == Phase.CLOUD) && now.phase != Phase.IDLE && now.phase != Phase.SCANNING
         if (!sameKind || now.place != b.place || now.exactScanned != b.exactScanned || now.cloud.open?.id != b.cloud.open?.id) return

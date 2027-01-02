@@ -98,6 +98,7 @@ fun TrashScreen(state: UiState, vm: MainViewModel, imageLoader: ImageLoader) {
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            CloseOnBack { menu = false }
                             DropdownMenuItem(
                                 text = { Text("Restore all") },
                                 leadingIcon = { Icon(Icons.Rounded.Restore, null) },

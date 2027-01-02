@@ -54,10 +54,9 @@ data class ToolList(val files: List<MediaFile>, val selected: Set<String> = empt
 const val WA_LARGE_FLOOR = 5L shl 20
 const val WA_OLD_DAYS = 90
 
-/** From this age on, files of a list are offered in one tap: screenshots go stale faster than chats, and those faster than videos. */
+/** From this age on, files of a list are offered in one tap: chats go stale faster than videos. */
 val CleanType.oldDays: Int
     get() = when (this) {
-        CleanType.SCREENSHOTS -> 30
         CleanType.OLD_SENT -> WA_OLD_DAYS
         else -> 365
     }
@@ -68,12 +67,22 @@ fun CleanType.oldOnes(files: List<MediaFile>, now: Long = System.currentTimeMill
     return files.filter { it.dateModified in 1 until cutoff }
 }
 
-enum class FileOrder(val label: String) { BIGGEST("Biggest first"), OLDEST("Oldest first"), NEWEST("Newest first") }
+enum class FileOrder(val label: String) { TICKED("Ticked first"), BIGGEST("Biggest first"), OLDEST("Oldest first"), NEWEST("Newest first") }
 
 /** How a list starts out. */
-val CleanType.usualOrder: FileOrder get() = if (this == CleanType.SCREENSHOTS) FileOrder.NEWEST else FileOrder.BIGGEST
+val CleanType.usualOrder: FileOrder
+    get() = when (this) {
+        CleanType.SCREENSHOTS -> FileOrder.NEWEST
+        CleanType.LARGE, CleanType.OLD_SENT -> FileOrder.TICKED
+        else -> FileOrder.BIGGEST
+    }
 
-fun List<MediaFile>.inOrder(order: FileOrder): List<MediaFile> = when (order) {
+/** The orders to choose from: "Ticked first" only where some files start ticked and others don't. */
+val CleanType.orders: List<FileOrder> get() = FileOrder.entries.filter { it != FileOrder.TICKED || usualOrder == it }
+
+/** [ticked]: what was ticked for the user, not what is ticked now, so nothing jumps away under a tap. */
+fun List<MediaFile>.inOrder(order: FileOrder, ticked: Set<String> = emptySet()): List<MediaFile> = when (order) {
+    FileOrder.TICKED -> inOrder(FileOrder.OLDEST).partition { it.path in ticked }.let { (first, rest) -> first + rest }
     FileOrder.BIGGEST -> sortedByDescending { it.size }
     FileOrder.NEWEST -> sortedByDescending { it.dateModified }
     // Without a date there is no telling: last.

@@ -1,8 +1,8 @@
 package com.dpjha.cloneout.ui
 
-import com.dpjha.cloneout.tickedFor
+import com.dpjha.cloneout.canChangeTicks
 import com.dpjha.cloneout.junkReason
-import com.dpjha.cloneout.inOrder
+import com.dpjha.cloneout.orders
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -94,7 +94,8 @@ fun CloudScreen(
     var previewPath by rememberSaveable { mutableStateOf<String?>(null) }
 
     // As sorted on screen: Previous and Next follow it.
-    val list = remember(cloud.list, state.order) { if (state.fileOrder == null) cloud.list else cloud.list.inOrder(state.order) }
+    val forYou = remember(cloud.list, cloud.groups, cloud.section, cloud.rules) { cloud.junkIn(cloud.section.type, cloud.list) }
+    val list = remember(cloud.list, forYou, state.fileOrder, state.order) { state.ordered(cloud.list, forYou) }
 
     Column(Modifier.fillMaxSize()) {
         if (state.overview || !state.hasOverview) StorageHeader(
@@ -110,7 +111,7 @@ fun CloudScreen(
             CloudPhase.CONNECTING -> Working("Connecting to ${info.name}…", null, null, vm::leaveResults)
             CloudPhase.SCANNING -> if (cloud.previewing) {
                 if (state.overview) OverviewScreen(state, vm, imageLoader, onUpgradeAccess, Modifier.weight(1f))
-                else CloudResults(state, info, list, imageLoader, vm, pro, onUpgradeAccess, previewPath, Modifier.weight(1f)) { previewPath = it.path }
+                else CloudResults(state, info, list, forYou, imageLoader, vm, pro, onUpgradeAccess, previewPath, Modifier.weight(1f)) { previewPath = it.path }
                 ScanStrip(cloud.listed)
                 if (!state.overview) BottomBar(state, remember(cloud) { cloud.summary() }, scanning = true) {}
             } else Working(
@@ -157,7 +158,7 @@ fun CloudScreen(
                     }
                     else -> {
                         val summary = remember(cloud, state.similarGroups, state.similarSelected) { state.activeSummary() }
-                        CloudResults(state, info, list, imageLoader, vm, pro, onUpgradeAccess, previewPath, Modifier.weight(1f)) { previewPath = it.path }
+                        CloudResults(state, info, list, forYou, imageLoader, vm, pro, onUpgradeAccess, previewPath, Modifier.weight(1f)) { previewPath = it.path }
                         BottomBar(state, summary, scanning = cloud.section == CloudSection.SIMILAR && state.similarRunning && state.isPro) {
                             when {
                                 !state.fits(summary.bytes) -> pro.openPaywall()
@@ -236,6 +237,8 @@ private fun CloudResults(
     info: CloudInfo,
     /** The files of a plain list, in the order chosen. */
     list: List<MediaFile>,
+    /** What was ticked in it for the user. */
+    forYou: Set<String>,
     imageLoader: ImageLoader,
     vm: MainViewModel,
     pro: ProActions,
@@ -254,7 +257,6 @@ private fun CloudResults(
         else -> cloud.listSelected
     } }
     val pictures = remember(list) { allPictures(list) }
-    val forYou = remember(list, cloud.groups, cloud.section) { cloud.junkIn(cloud.section.type, list) }
     val total = remember(cloud.groups, cloud.selected) { (cloud.picks() + cloud.selected).size }
     // In groups the card with the open file.
     val openKey = remember(open, cloud.groups, cloud.section, state.similarGroups) {
@@ -310,11 +312,12 @@ private fun CloudResults(
                 }
             }
         } else if (cloud.section != CloudSection.SIMILAR) {
-            // What is in the cloud too is safe to clean at any age.
-            val old = if (cloud.section == CloudSection.PHONE) null
+            // What is in the cloud too is safe to clean at any age, and screenshots have their own choice under "Change".
+            val old = if (cloud.section == CloudSection.PHONE || cloud.section == CloudSection.SCREENSHOTS) null
             else oldPick(cloud.section.type, list) { old -> vm.cloud.togglePicks(old.mapTo(HashSet()) { it.path }) }
-            if (list.size > 1) line("quick-picks") { QuickPicks(listOfNotNull(old), cloud.listSelected, state.order, vm::setOrder) }
-            if (forYou.any { it in cloud.listSelected }) cloud.section.type.tickedFor(null)?.let { line("ticked") { TickedNote(it) } }
+            if (list.size > 1) line("quick-picks") { QuickPicks(listOfNotNull(old), cloud.listSelected, state.order, cloud.section.type.orders, vm::setOrder) }
+            val ticked = forYou.any { it in cloud.listSelected }
+            if (ticked || cloud.section.type.canChangeTicks(null)) line("ticked") { TickedNote(cloud.section.type, null, cloud.rules, ticked, vm::setTickRules) }
             cloudList(cloud, list, pictures, imageLoader, vm, only, toggleOnly, onPreview)
         }
         if (cloud.section == CloudSection.PHONE && state.access == StorageAccess.MEDIA) {
@@ -341,7 +344,8 @@ private fun LazyGridScope.cloudList(
             note = cloud.noteOn(file) ?: when {
                 cloud.section != CloudSection.LARGE -> null
                 file.path in cloud.suggested -> "Extra copy"
-                else -> cloud.section.type.junkReason(file)
+                pictures -> null
+                else -> cloud.section.type.junkReason(file, cloud.rules)
             },
             showFolder = true,
             selected = file.path in cloud.listSelected,
