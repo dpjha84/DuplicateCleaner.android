@@ -94,7 +94,8 @@ fun ToolScreen(
     val limitedText = if (state.access != StorageAccess.MEDIA) null else when (tool) {
         Tool.LARGE -> "Allow full access to also list large documents, downloads and other files."
         Tool.WHATSAPP -> "Allow full access to also check WhatsApp documents, voice notes and files you sent."
-        Tool.SCREENSHOTS -> null
+        // The banner has its own words when only some photos were chosen.
+        Tool.SCREENSHOTS -> if (state.onlyChosen) "" else null
     }
     val picks = remember(visible, state.tool) {
         QuickPick.entries.map { it to state.quickPickFiles(it, visible) }.filter { it.second.isNotEmpty() }
@@ -133,6 +134,10 @@ fun ToolScreen(
                     }
                 }
             }
+
+            state.toolFiles.isEmpty() && state.onlyChosen -> EmptyState(
+                Icons.Rounded.Search, CHOSEN_EMPTY_TITLE, CHOSEN_EMPTY_TEXT, Modifier.weight(1f), CHOSEN_EMPTY_ACTION, onUpgradeAccess
+            )
 
             state.toolFiles.isEmpty() -> {
                 if (limitedText != null) {

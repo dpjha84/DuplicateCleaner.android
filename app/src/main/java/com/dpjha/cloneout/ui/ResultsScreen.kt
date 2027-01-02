@@ -146,11 +146,13 @@ fun ResultsScreen(
             if (similarTab) {
                 similarItems(
                     state, vm, imageLoader, pro, similarReclaim, similarPhotos,
-                    only = only, onOnly = if (many) toggleOnly else null
+                    only = only, onOnly = if (many) toggleOnly else null,
+                    onAllowAll = onUpgradeAccess.takeIf { state.onlyChosen }
                 ) { previewPath = it }
             } else if (state.groups.isEmpty()) {
                 line("identical-empty") {
-                    NothingHere(if (limited) "No duplicate photos or videos" else "No duplicates", "Every file is here only once.")
+                    if (state.onlyChosen) NothingInChosen(onUpgradeAccess)
+                    else NothingHere(if (limited) "No duplicate photos or videos" else "No duplicates", "Every file is here only once.")
                 }
             } else {
                 line("hero") {
@@ -181,7 +183,7 @@ fun ResultsScreen(
                     GroupCard(group, state, imageLoader, vm) { previewPath = it.path }
                 }
             }
-            if (limited && !similarTab) {
+            if (limited && !similarTab && !(state.onlyChosen && state.groups.isEmpty())) {
                 line("limited") { LimitedAccessBanner(state.onlyChosen, onUpgradeAccess) }
             }
         }

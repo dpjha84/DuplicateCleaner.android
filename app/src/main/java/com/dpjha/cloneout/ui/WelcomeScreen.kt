@@ -122,6 +122,7 @@ fun WelcomeScreen(
     onCloud: (id: String, slide: String) -> Unit,
     onSkip: (slide: String) -> Unit,
     onBack: (slide: String) -> Unit,
+    hint: String? = null,
     still: Boolean = rememberStandStill()
 ) {
     val slides = remember(clouds.map { it.info.name }) { storySlides(clouds.map { it.info.name }) }
@@ -223,6 +224,10 @@ fun WelcomeScreen(
                 Spacer(Modifier.width(8.dp))
                 Text("Scan my device", fontWeight = FontWeight.SemiBold)
             }
+            if (hint != null) Text(
+                hint, Modifier.fillMaxWidth(), color = Color.White.copy(alpha = 0.85f),
+                style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center
+            )
         }
     }
 }

@@ -92,7 +92,8 @@ fun MainScreen(
             onScan = { slide -> vm.leaveWelcome("scan", slide); onScan(null) },
             onCloud = { id, slide -> vm.leaveWelcome(id, slide); vm.openCloud(id) },
             onSkip = { slide -> vm.leaveWelcome("skip", slide) },
-            onBack = { slide -> vm.leaveWelcome("back", slide) }
+            onBack = { slide -> vm.leaveWelcome("back", slide) },
+            hint = promptHint(state.access)
         )
         return
     }

@@ -1,5 +1,6 @@
 package com.dpjha.cloneout.ui
 
+import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,6 +29,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import com.dpjha.cloneout.data.StorageAccess
+
+/** Android 14+ also offers "limited" access, which shows the app only a few hand-picked photos. */
+private val offersLimited get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+
+/** What to tap in Android's prompt, said next to the button that opens it. Null when no such prompt is coming. */
+fun promptHint(access: StorageAccess): String? =
+    if (offersLimited && access == StorageAccess.NONE) "When Android asks, tap \"Allow all\" to find every copy." else null
+
+const val CHOSEN_EMPTY_TITLE = "Nothing to clean in the photos you chose"
+const val CHOSEN_EMPTY_TEXT = "Cloneout can only see those. Allow all photos to check your whole device."
+const val CHOSEN_EMPTY_ACTION = "Allow all photos"
+
+/** Only hand-picked photos are visible, maybe none: never says the device is tidy, because the rest wasn't looked at. */
+@Composable
+fun NothingInChosen(onAllowAll: () -> Unit) = NothingHere(CHOSEN_EMPTY_TITLE, CHOSEN_EMPTY_TEXT, CHOSEN_EMPTY_ACTION, onAllowAll)
 
 /**
  * Shown when the user turned down Android's photos & videos prompt earlier and taps a scan again: says why
@@ -45,7 +62,7 @@ fun AccessExplainerDialog(
         title = { Text("Cloneout needs to see your files") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Bullet(Icons.Rounded.Search, "It compares them to find copies. \"Photos & videos\" is enough to start.")
+                Bullet(Icons.Rounded.Search, "It compares them to find copies. \"Photos & videos\" is enough to start." + if (offersLimited) " Then tap \"Allow all\"." else "")
                 Bullet(Icons.Rounded.Lock, "Everything is checked on your device. Nothing is uploaded.")
                 Bullet(Icons.Rounded.RestoreFromTrash, "Nothing is cleaned until you say so.")
                 Bullet(Icons.Rounded.FolderOpen, "\"All files\" also covers documents, downloads and APKs. You turn it on in Android's settings.")

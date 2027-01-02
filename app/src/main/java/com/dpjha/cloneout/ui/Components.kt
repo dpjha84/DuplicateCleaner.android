@@ -468,7 +468,7 @@ fun StatCard(value: String, label: String, icon: ImageVector, modifier: Modifier
 
 /** An empty list, inside a list that goes on below. */
 @Composable
-fun NothingHere(title: String, text: String?) {
+fun NothingHere(title: String, text: String?, actionLabel: String? = null, onAction: (() -> Unit)? = null) {
     Column(Modifier.fillMaxWidth().padding(vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         IconCircle(Icons.Rounded.AutoAwesome, size = 72.dp)
         Spacer(Modifier.height(16.dp))
@@ -482,6 +482,10 @@ fun NothingHere(title: String, text: String?) {
                 textAlign = TextAlign.Center,
                 modifier = Modifier.widthIn(max = 480.dp)
             )
+        }
+        if (actionLabel != null && onAction != null) {
+            Spacer(Modifier.height(20.dp))
+            Button(onClick = onAction) { Text(actionLabel) }
         }
     }
 }

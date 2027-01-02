@@ -178,11 +178,14 @@ fun OverviewScreen(state: UiState, vm: MainViewModel, imageLoader: ImageLoader, 
         state.groups, state.toolLists, state.similarGroups, state.similarRunning, state.similarProgress, state.isPro, cloud, photos
     ) { summariesOf(state, photos) }
     val (nothing, cards) = all.partition { it.nothing }
+    // Only hand-picked photos were looked at: that says nothing about the device.
+    val chosenEmpty = !inCloud && state.onlyChosen && cards.isEmpty()
     val noWhatsApp = !inCloud && state.place == Place.WHATSAPP && state.placeFiles == 0
 
     AdaptiveList(modifier) {
         val trashed = cloud.account?.trashed ?: 0L
         when {
+            chosenEmpty -> line("chosen-empty") { NothingInChosen(onUpgradeAccess) }
             noWhatsApp -> line("no-whatsapp") {
                 NothingHere(
                     if (state.access == StorageAccess.MEDIA) "No WhatsApp photos or videos" else "No WhatsApp media found",
@@ -203,7 +206,7 @@ fun OverviewScreen(state: UiState, vm: MainViewModel, imageLoader: ImageLoader, 
             }
         }
         cloud.open?.takeIf { inCloud && trashed > 0 }?.let { info -> line("trash") { CloudTrashNote(info, trashed) } }
-        if (state.access == StorageAccess.MEDIA && !inCloud) line("limited") { LimitedAccessBanner(state.onlyChosen, onUpgradeAccess) }
+        if (state.access == StorageAccess.MEDIA && !inCloud && !chosenEmpty) line("limited") { LimitedAccessBanner(state.onlyChosen, onUpgradeAccess) }
     }
 }
 

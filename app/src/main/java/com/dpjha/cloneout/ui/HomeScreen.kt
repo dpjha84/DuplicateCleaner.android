@@ -120,8 +120,9 @@ fun HomeScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit, onUpg
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
+                    promptHint(state.access)
                     // Narrowed down in Settings: say so, or missing results look like a fault.
-                    if (state.scanKinds.containsAll(USUAL_KINDS)) "One copy of every file always stays."
+                    ?: if (state.scanKinds.containsAll(USUAL_KINDS)) "One copy of every file always stays."
                     else "Scans ${state.scanKinds.size} of ${FileKind.entries.size} file types. Change in Settings.",
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.White.copy(alpha = 0.85f),

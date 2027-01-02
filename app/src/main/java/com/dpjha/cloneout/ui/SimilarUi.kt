@@ -88,6 +88,8 @@ fun LazyGridScope.similarItems(
     photoCount: Int,
     only: Set<String>?,
     onOnly: (() -> Unit)?,
+    /** Set when only hand-picked photos were compared: asks for the rest. */
+    onAllowAll: (() -> Unit)? = null,
     onPreview: (String) -> Unit
 ) {
     if (state.similarRunning) {
@@ -99,7 +101,8 @@ fun LazyGridScope.similarItems(
     }
     if (!state.similarRunning && state.similarGroups.isEmpty()) {
         line("similar-empty") {
-            NothingHere("No similar photos", "Every photo here is one of a kind.")
+            if (onAllowAll != null) NothingInChosen(onAllowAll)
+            else NothingHere("No similar photos", "Every photo here is one of a kind.")
         }
     }
     // Free users can't clean these, so there is nothing to choose for all of them.

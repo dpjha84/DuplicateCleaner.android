@@ -13,7 +13,9 @@ import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -143,6 +145,7 @@ class FirstScanTest {
             val next = rule.onAllNodesWithContentDescription("Next slide").fetchSemanticsNodes()
             if (next.isNotEmpty()) rule.onNodeWithContentDescription("Next slide").performClick()
         }
+        if (Build.VERSION.SDK_INT >= 34) rule.onNodeWithText("tap \"Allow all\"", substring = true).assertExists()
         rule.onNodeWithText("used on this device", substring = true).assertExists()
         rule.onNodeWithText("Scan my device").assertIsDisplayed().performClick()
         // No dialog of ours in between: Android's prompt is the first thing they see.
@@ -172,8 +175,10 @@ class FirstScanTest {
         shell("pm grant ${instr.targetContext.packageName} android.permission.READ_MEDIA_VISUAL_USER_SELECTED")
         rule.waitUntilAtLeastOneExists(SCAN_BUTTON, 20_000)
         rule.onNode(SCAN_BUTTON).performClick()
-        rule.waitOnPage("Only the photos you chose", ms = 60_000)
-        rule.onNodeWithText("Allow all").performClick()
+        // Only what they chose was looked at (here nothing), so it must not say the device is tidy.
+        rule.waitUntilAtLeastOneExists(hasText("Nothing to clean in the photos you chose"), 60_000)
+        rule.onAllNodesWithText("All tidy", substring = true).assertCountEquals(0)
+        rule.onNodeWithText("Allow all photos").performClick()
         pressPrompt("permission_allow_all_button")
         waitForResults(120_000)
         rule.waitOnPage("Photos & videos only")
