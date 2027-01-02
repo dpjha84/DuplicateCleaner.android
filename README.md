@@ -111,8 +111,8 @@ open their list straight away, and Back goes Home. Types and rules are in `Place
 - **Similar photos are compared only when their card is opened**, newest first; groups show while it goes on.
   Screenshots and large files are counted right after the scan, for their cards. Types with nothing in them share one line.
 - **Every page opens with the likely junk ticked** (`Junk.kt`, one rule for all storages; the page says what was ticked): screenshots older than 30 days; old and sent files: photos,
-  videos and audio older than 3 months; large files: installers and screen recordings older than 30 days, chat media and video or audio downloads older than 3 months; on all of them
-  the extra copies, with one kept; also on this device: everything but unknown types. Camera videos, documents, archives, unknown types, and cloud files that are shared, synced or in a project are never ticked for their age or size.
+  videos and audio older than 3 months; large files: videos on the device older than 1 year, installers and screen recordings older than 30 days, chat media and video or audio downloads older than 3 months; on all of them
+  the extra copies, with one kept; also on this device: everything but unknown types. Documents, archives, unknown types, videos in a cloud outside Downloads and chat folders, and cloud files that are shared, synced or in a project are never ticked for their age or size.
 - Pages keep what was ticked. A clean or Undo in one updates the others; if the kept copy of a group is cleaned from another page, the next one is kept.
 - The one to keep is marked Keep, or Best for similar photos; a round tick means "clean this". Lists with only photos and videos show them as picture
   tiles, and can be put biggest, oldest or newest first.

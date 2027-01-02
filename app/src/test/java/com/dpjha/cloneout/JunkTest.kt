@@ -3,6 +3,7 @@ package com.dpjha.cloneout
 import com.dpjha.cloneout.data.DuplicateGroup
 import com.dpjha.cloneout.data.FileKind
 import com.dpjha.cloneout.data.MediaFile
+import com.dpjha.cloneout.data.RemoteFile
 import com.dpjha.cloneout.data.kindOfExtension
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -39,10 +40,18 @@ class JunkTest {
         assertEquals("as the cloud names it", "Old download", large.why("My Drive/Downloads/film.mp4", 400))
     }
 
+    @Test fun videosMadeHereGoAfterAYear_inACloudTheyStay() {
+        val large = CleanType.LARGE
+        assertEquals("Over 1 year old", large.why("DCIM/Camera/VID.mp4", 366))
+        assertNull("this year's", large.why("DCIM/Camera/VID.mp4", 364))
+        assertNull("only the word in a name", large.why("My downloads of 2019/a.mp4", 200))
+        assertNull(large.junkReason(file("My Drive/Family/VID.mp4", 3_000).copy(remote = RemoteFile("x", "1", null, null)), now))
+    }
+
     @Test fun whatMayMatterIsNeverTickedForItsAge() {
         for (path in listOf(
-            "DCIM/Camera/wedding.mp4", "Movies/edit.mp4", "Download/thesis.pdf", "Download/takeout.zip", "Download/photo.jpg", "Download/disk.iso",
-            "Download/app.aab", "$wa/WhatsApp Documents/contract.pdf", "My downloads of 2019/a.mp4"
+            "Download/thesis.pdf", "Download/takeout.zip", "Download/photo.jpg", "Download/disk.iso",
+            "Download/app.aab", "$wa/WhatsApp Documents/contract.pdf", "Music/mix.mp3"
         )) assertNull(path, CleanType.LARGE.why(path, 3_000))
         assertNull(CleanType.OLD_SENT.why("$wa/WhatsApp Documents/contract.pdf", 3_000))
         assertNull("sent yesterday", CleanType.OLD_SENT.why("$wa/WhatsApp Images/Sent/a.jpg", 1))

@@ -6,8 +6,9 @@ import com.dpjha.cloneout.data.MediaFile
 
 /*
  * What the lists tick for the user, the same on every storage. A list is not about copies, so only what people rarely
- * miss is ticked: by age, and by where a file came from. Camera videos, documents, archives (they can be backups) and
- * unknown types are never ticked for being big or old.
+ * miss is ticked: by age, and by where a file came from. Videos made on this device get a whole year; in a cloud, where
+ * people keep what matters, they are never ticked for their age. Neither are documents, archives (they can be backups)
+ * and unknown types, anywhere.
  */
 
 private const val DAY_MS = 86_400_000L
@@ -37,8 +38,8 @@ fun CleanType.junkReason(file: MediaFile, now: Long = System.currentTimeMillis()
             file.kind !in MEDIA -> null
             inside(RECORDINGS) -> "Old screen recording".takeIf { olderThan(SHORT_LIVED_DAYS) }
             inside(CHATS) -> "Old chat file".takeIf { olderThan(RECEIVED_DAYS) }
-            inside(DOWNLOADS) -> "Old download".takeIf { file.kind != FileKind.IMAGE && olderThan(RECEIVED_DAYS) }
-            else -> null
+            inside(DOWNLOADS) && file.kind != FileKind.IMAGE && olderThan(RECEIVED_DAYS) -> "Old download"
+            else -> "Over 1 year old".takeIf { file.kind == FileKind.VIDEO && file.remote == null && olderThan(oldDays) }
         }
         else -> null
     }
@@ -86,6 +87,8 @@ fun CleanType.tickedFor(place: Place?): String? = when {
     this == CleanType.SCREENSHOTS -> "Ticked for you: screenshots older than $oldDays days."
     this == CleanType.OLD_SENT || this == CleanType.LARGE && place == Place.WHATSAPP ->
         "Ticked for you: photos, videos and audio older than 3 months, and extra copies. One of each copy stays."
+    this == CleanType.LARGE && place != null ->
+        "Ticked for you: videos older than 1 year, old downloads, chat media, installers and screen recordings, and extra copies."
     this == CleanType.LARGE -> "Ticked for you: old video and audio downloads, chat media, installers and screen recordings, and extra copies."
     else -> null
 }

@@ -311,6 +311,19 @@ class CleanTypesTest {
     }
 
     @Test
+    fun cameraVideosOlderThanAYearStartTicked() {
+        val day = 86_400_000L
+        large = listOf(30L, 400, 500).map {
+            MediaFile("/none/DCIM/Camera/VID$it.mp4", "VID$it.mp4", (400L shl 20) + it, FileKind.VIDEO, System.currentTimeMillis() - it * day, "DCIM/Camera")
+        }
+        start()
+        rule.runOnIdle { vm.openTool(Tool.LARGE) }
+        waitOnPage("2 of 3 selected")
+        waitOnPage("Ticked for you: videos older than 1 year", part = true)
+        rule.runOnIdle { assertEquals(setOf("VID400.mp4", "VID500.mp4"), vm.state.value.toolSummary().files.mapTo(HashSet()) { it.name }) }
+    }
+
+    @Test
     fun anExtraCopyIsTickedAmongLargeFilesToo_untilItIsTheLastOne() {
         val same = FakeCloud.scene(3)
         scanned = listOf(file("a.png", same), file("b.png", same, "Copies"))
