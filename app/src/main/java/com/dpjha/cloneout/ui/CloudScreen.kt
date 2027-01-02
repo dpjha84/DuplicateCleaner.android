@@ -1,5 +1,7 @@
 package com.dpjha.cloneout.ui
 
+import com.dpjha.cloneout.tickedFor
+import com.dpjha.cloneout.junkReason
 import com.dpjha.cloneout.inOrder
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.rememberScrollState
@@ -252,6 +254,7 @@ private fun CloudResults(
         else -> cloud.listSelected
     } }
     val pictures = remember(list) { allPictures(list) }
+    val forYou = remember(list, cloud.groups, cloud.section) { cloud.junkIn(cloud.section.type, list) }
     val total = remember(cloud.groups, cloud.selected) { (cloud.picks() + cloud.selected).size }
     // In groups the card with the open file.
     val openKey = remember(open, cloud.groups, cloud.section, state.similarGroups) {
@@ -311,6 +314,7 @@ private fun CloudResults(
             val old = if (cloud.section == CloudSection.PHONE) null
             else oldPick(cloud.section.type, list) { old -> vm.cloud.togglePicks(old.mapTo(HashSet()) { it.path }) }
             if (list.size > 1) line("quick-picks") { QuickPicks(listOfNotNull(old), cloud.listSelected, state.order, vm::setOrder) }
+            if (forYou.any { it in cloud.listSelected }) cloud.section.type.tickedFor(null)?.let { line("ticked") { TickedNote(it) } }
             cloudList(cloud, list, pictures, imageLoader, vm, only, toggleOnly, onPreview)
         }
         if (cloud.section == CloudSection.PHONE && state.access == StorageAccess.MEDIA) {
@@ -334,7 +338,11 @@ private fun LazyGridScope.cloudList(
         ListedFile(
             file = file,
             asPicture = pictures,
-            note = cloud.noteOn(file),
+            note = cloud.noteOn(file) ?: when {
+                cloud.section != CloudSection.LARGE -> null
+                file.path in cloud.suggested -> "Extra copy"
+                else -> cloud.section.type.junkReason(file)
+            },
             showFolder = true,
             selected = file.path in cloud.listSelected,
             imageLoader = imageLoader,

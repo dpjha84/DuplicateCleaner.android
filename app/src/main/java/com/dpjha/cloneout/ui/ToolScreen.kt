@@ -2,6 +2,10 @@
 
 package com.dpjha.cloneout.ui
 
+import com.dpjha.cloneout.tickedFor
+import com.dpjha.cloneout.junk
+import com.dpjha.cloneout.type
+import com.dpjha.cloneout.junkReason
 import com.dpjha.cloneout.oldDays
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.clickable
@@ -70,7 +74,7 @@ import java.util.Date
 private val WA_SIZES = listOf(WA_LARGE_FLOOR to "5 MB+", 10L shl 20 to "10 MB+", 50L shl 20 to "50 MB+", 100L shl 20 to "100 MB+")
 private val LARGE_SIZES = listOf(50L shl 20 to "50 MB+", 100L shl 20 to "100 MB+", 500L shl 20 to "500 MB+", 1024L shl 20 to "1 GB+")
 
-/** Screenshots, large files, and old and sent WhatsApp files: a plain list, nothing selected until the user picks. */
+/** Screenshots, large files, and old and sent WhatsApp files: a plain list, with what is likely junk ticked ([junk]). */
 @Composable
 fun ToolScreen(
     state: UiState,
@@ -103,6 +107,7 @@ fun ToolScreen(
         Pick(if (pick == QuickPick.OLD) olderThan(state.cleanType.oldDays) else "Sent by you", files) { vm.toggleQuickPick(pick) }
     }
     val wa = state.place == Place.WHATSAPP
+    val forYou = remember(state.toolFiles, state.groups, state.tool) { state.tickedList(tool.type, state.toolFiles).selected }
 
     Column(Modifier.fillMaxSize()) {
         TypeHeader(state, vm)
@@ -183,6 +188,7 @@ fun ToolScreen(
                     if (visible.size > 1) {
                         line("quick-picks") { QuickPicks(picks, state.toolSelected, state.order, vm::setOrder) }
                     }
+                    if (forYou.any { it in state.toolSelected }) state.cleanType.tickedFor(state.place)?.let { line("ticked") { TickedNote(it) } }
                     if (wa) {
                         line("wa-note") {
                             Text(
@@ -217,7 +223,7 @@ fun ToolScreen(
                                 file = file,
                                 asPicture = pictures,
                                 note = listOfNotNull(
-                                    "Extra copy".takeIf { file.path in state.toolDupes },
+                                    if (file.path in state.toolDupes) "Extra copy" else if (tool == Tool.LARGE) state.cleanType.junkReason(file) else null,
                                     "Sent by you".takeIf { wa && isWaSent(file.path) }
                                 ).joinToString(" · ").ifEmpty { null },
                                 showFolder = tool == Tool.LARGE && !wa,

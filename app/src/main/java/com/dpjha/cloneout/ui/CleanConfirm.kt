@@ -55,7 +55,8 @@ fun CleanConfirmDialog(state: UiState, summary: SelectionSummary, onConfirm: () 
                 val warning = when {
                     state.cloud.open != null && (state.cloud.section == CloudSection.LARGE || state.cloud.section == CloudSection.SCREENSHOTS) ->
                         "These are not duplicates: there may be no other copy. Check they're files you don't need."
-                    state.tool != null && state.place != Place.WHATSAPP ->
+                    state.tool != null && state.place == Place.WHATSAPP -> "There may be no other copy of some of these. Check they're files you don't need."
+                    state.tool != null ->
                         "These are not duplicates: once they're gone there is no other copy. Check they're files you don't need."
                     summary.fullyRemovedGroups == 1 -> "1 group will lose every copy."
                     summary.fullyRemovedGroups > 1 -> "${summary.fullyRemovedGroups} groups will lose every copy."

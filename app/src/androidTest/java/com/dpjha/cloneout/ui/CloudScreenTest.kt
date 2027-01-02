@@ -262,7 +262,7 @@ class CloudScreenTest {
     }
 
     @Test
-    fun largeFilesStartUnselectedAndWarn() {
+    fun largeFilesOfUnclearUseStartUnselectedAndWarn() {
         drive.add("big", "film.mp4", 120, "x")
         open()
         rule.waitOnPage("in 1 file over 50 MB.")
@@ -275,6 +275,19 @@ class CloudScreenTest {
         assertTrue(drive.trashed.isEmpty())
     }
 
+    @Test
+    fun largeFilesThatAreLikelyJunkStartTicked() {
+        drive.add("old", "film.mp4", 120, "x", "My Drive/Downloads", FileKind.VIDEO)
+        drive.add("mine", "wedding.mp4", 130, "y", "My Drive/Family", FileKind.VIDEO)
+        drive.add("theirs", "show.mp4", 140, "z", "My Drive/Downloads", FileKind.VIDEO, shared = true)
+        drive.add("pc", "pc.mp4", 150, "w", "Computers/Downloads", FileKind.VIDEO, synced = true)
+        open()
+        rule.waitOnPage("in 4 files over 50 MB, 1 ticked.")
+        rule.openCard(CleanType.LARGE)
+        rule.waitOnPage("1 of 4 selected")
+        rule.runOnIdle { assertEquals(setOf("cloud:fake:old"), vm.state.value.cloud.largeSelected) }
+    }
+
     private fun phoneFile(name: String): ByteArray {
         val bytes = Random(name.hashCode()).nextBytes(200_000)
         val f = File(dir, name).apply { parentFile!!.mkdirs(); writeBytes(bytes) }
@@ -285,17 +298,18 @@ class CloudScreenTest {
     }
 
     private fun comparePhone(): File {
-        val bytes = phoneFile("both.bin")
+        val bytes = phoneFile("both.pdf")
         phoneFile("only_here.bin") // same size, other content
-        drive.add("c", "both.bin", 0, FakeCloud.md5(bytes), bytes = bytes.size.toLong())
+        drive.add("c", "both.pdf", 0, FakeCloud.md5(bytes), bytes = bytes.size.toLong())
         open()
         rule.waitOnPage("Nothing to clean in: Duplicate files", part = true)
         rule.openCard(CleanType.ON_DEVICE)
         rule.onNodeWithText("Check this device").performClick()
-        waitText("both.bin", 30_000)
+        waitText("both.pdf", 30_000)
         rule.onNodeWithText("only_here.bin").assertDoesNotExist()
-        rule.onNodeWithText("Select all").performClick()
-        return File(dir, "both.bin")
+        // The copy in the cloud stays, so there is nothing to think about.
+        rule.waitOnPage("1 of 1 selected")
+        return File(dir, "both.pdf")
     }
 
     @Test
@@ -397,16 +411,15 @@ class CloudScreenTest {
     }
 
     @Test
-    fun screenshots_nothingPickedUntilAsked() {
+    fun oldScreenshotsAreTicked() {
         drive.add("s1", "Screenshot_2023.png", 2, "a", kind = FileKind.IMAGE)
         drive.add("s2", "IMG_1.png", 3, "b", "My Drive/Screenshots", kind = FileKind.IMAGE)
         drive.add("p", "Goa.jpg", 4, "c", kind = FileKind.IMAGE)
         open()
         rule.waitOnPage("Nothing to clean in: Duplicate files", part = true)
         rule.openCard(CleanType.SCREENSHOTS)
-        waitText("nothing is selected yet")
+        rule.waitOnPage("2 of 2 selected")
         rule.onNodeWithContentDescription("Goa.jpg").assertDoesNotExist()
-        rule.onNodeWithText("Older than 30 days", substring = true).performClick()
         rule.onNodeWithText("Clean up").performClick()
         waitText("These are not duplicates")
         rule.onNodeWithText("Move to trash").performClick()

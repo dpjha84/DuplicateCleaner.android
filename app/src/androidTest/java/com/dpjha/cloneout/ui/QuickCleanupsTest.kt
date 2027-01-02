@@ -128,15 +128,15 @@ class QuickCleanupsTest {
         rule.waitUntilAtLeastOneExists(hasText("1 file selected"), 5_000)
         rule.onNodeWithContentDescription("Back").performClick()
 
-        // Old and sent files has the photos from 2020; nothing is picked until asked.
+        // Old and sent files has the photos from 2020; ticked already; the chip unticks and ticks them.
         rule.openCard(CleanType.OLD_SENT)
-        waitOnPage("0 of 2 selected")
-        waitOnPage("Older than 3 months", part = true)
-        rule.onNodeWithText("Older than 3 months", substring = true).performScrollTo().performClick()
         waitOnPage("2 of 2 selected")
         waitOnPage("Older than 3 months", part = true)
         rule.onNodeWithText("Older than 3 months", substring = true).performScrollTo().performClick()
         waitOnPage("0 of 2 selected")
+        waitOnPage("Older than 3 months", part = true)
+        rule.onNodeWithText("Older than 3 months", substring = true).performScrollTo().performClick()
+        waitOnPage("2 of 2 selected")
 
         // Back on the duplicates the choice is as it was.
         rule.onNodeWithContentDescription("Back").performClick()
@@ -145,17 +145,15 @@ class QuickCleanupsTest {
     }
 
     @Test
-    fun screenshotsAreListedAndOldOnesSelectInOneTap() {
+    fun oldScreenshotsAreTickedAlready() {
         rule.waitUntilAtLeastOneExists(SCAN_BUTTON, 20_000)
         rule.onNodeWithText("Screenshots").performScrollTo().performClick()
 
         rule.waitUntil(30_000) {
             runCatching { rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasContentDescription("Screenshot_E2E_1.png")) }.isSuccess
         }
-        // Nothing is selected until the user picks: screenshots are often the only copy.
-        waitOnPage("0 of", part = true)
-        waitOnPage("Older than 30 days", part = true)
-        rule.onNodeWithText("Older than 30 days", substring = true).performScrollTo().performClick()
+        // No tap needed: a page full of old screenshots would otherwise be a lot of work.
+        waitOnPage("Ticked for you: screenshots older than 30 days.")
         val picked = hasText(" of ", substring = true) and hasText("selected", substring = true) and !hasText("0 of", substring = true)
         rule.waitUntilAtLeastOneExists(picked, 5_000)
     }

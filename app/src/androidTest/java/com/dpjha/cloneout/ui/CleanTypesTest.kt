@@ -62,13 +62,14 @@ class CleanTypesTest {
     private var scanned: List<MediaFile> = emptyList()
     private var shots: List<MediaFile> = emptyList()
     private var whatsApp: List<MediaFile> = emptyList()
+    private var large: List<MediaFile> = emptyList()
 
     private val index = object : MediaIndex {
         override suspend fun scanFiles(minBytes: Long, kinds: Set<FileKind>) = scanned
         override suspend fun toolFiles(tool: Tool) = when (tool) {
             Tool.SCREENSHOTS -> shots
             Tool.WHATSAPP -> whatsApp
-            Tool.LARGE -> emptyList()
+            Tool.LARGE -> large
         }
         override suspend fun isEmpty() = false
     }
@@ -147,7 +148,7 @@ class CleanTypesTest {
             assertTrue("the page with the cards", s.overview)
             assertFalse("nothing goes on in the background", s.similarRunning || s.similarScanned)
         }
-        waitOnPage("in 1 screenshot.")
+        waitOnPage("in 1 screenshot, ticked.")
         waitOnPage("Tap to compare 4 photos", part = true)
         waitOnPage("Nothing to clean in: Duplicate files, Large files")
         rule.onNodeWithText("Clean up").assertDoesNotExist()
@@ -191,20 +192,21 @@ class CleanTypesTest {
         scanned = listOf(file("a.png", same), file("b.png", same, "Copies"))
         start()
         rule.runOnIdle { vm.openTool(Tool.SCREENSHOTS) }
-        waitOnPage("0 of 2 selected")
+        // From 2020: nobody should have to tick those.
+        waitOnPage("2 of 2 selected")
         back()
         rule.runOnIdle { assertEquals(Phase.IDLE, vm.state.value.phase) }
         scan()
         rule.openCard(CleanType.SCREENSHOTS)
-        waitOnPage("Select all")
-        rule.onNodeWithText("Select all").performClick()
         waitOnPage("2 of 2 selected")
+        rule.runOnIdle { vm.toggleTool(shots[0]) }
+        waitOnPage("1 of 2 selected")
         back()
         rule.openCard(CleanType.DUPLICATES)
         rule.waitUntilAtLeastOneExists(hasText("1 file selected"), 5_000)
         back()
         rule.openCard(CleanType.SCREENSHOTS)
-        waitOnPage("2 of 2 selected")
+        waitOnPage("1 of 2 selected")
     }
 
     @Test
@@ -219,8 +221,11 @@ class CleanTypesTest {
         rule.onNodeWithText("Oldest first").performClick()
         rule.runOnIdle {
             assertEquals(listOf("400", "40", "1"), vm.state.value.toolVisible.map { it.name.filter(Char::isDigit) })
+            assertEquals("over 30 days, ticked already", 2, vm.state.value.toolSummary().count)
             vm.toggleQuickPick(com.dpjha.cloneout.QuickPick.OLD)
-            assertEquals("over 30 days", 2, vm.state.value.toolSummary().count)
+            assertEquals(0, vm.state.value.toolSummary().count)
+            vm.toggleQuickPick(com.dpjha.cloneout.QuickPick.OLD)
+            assertEquals(2, vm.state.value.toolSummary().count)
         }
     }
 
@@ -291,7 +296,7 @@ class CleanTypesTest {
         rule.waitUntil(10_000) { vm.state.value.toolList(CleanType.SCREENSHOTS)?.files?.size == 2 }
         rule.openCard(CleanType.SCREENSHOTS)
         rule.runOnIdle {
-            vm.toggleTool(shots[0])
+            vm.toggleTool(shots[1])
             vm.setAccess(StorageAccess.FULL)
             vm.cleanSelected()
         }
@@ -303,6 +308,32 @@ class CleanTypesTest {
         rule.waitUntil(10_000) { vm.state.value.toolList(CleanType.SCREENSHOTS)?.files?.size == 2 }
         assertTrue(File(shots[0].path).exists())
         rule.runOnIdle { assertEquals("still where they were", CleanType.DUPLICATES, vm.state.value.cleanType) }
+    }
+
+    @Test
+    fun anExtraCopyIsTickedAmongLargeFilesToo_untilItIsTheLastOne() {
+        val same = FakeCloud.scene(3)
+        scanned = listOf(file("a.png", same), file("b.png", same, "Copies"))
+        large = scanned
+        start(pro = true)
+        scan()
+        rule.waitUntil(10_000) { vm.state.value.toolList(CleanType.LARGE)?.files?.size == 2 }
+        rule.openCard(CleanType.DUPLICATES)
+        val extra = vm.state.value.selected
+        rule.runOnIdle {
+            assertEquals(1, extra.size)
+            assertEquals("the same one", extra, vm.state.value.toolList(CleanType.LARGE)!!.selected)
+            // The user wants to keep the other one.
+            scanned.forEach { vm.toggle(it) }
+            vm.setAccess(StorageAccess.FULL)
+            vm.cleanSelected()
+        }
+        rule.waitUntil(10_000) { vm.state.value.toolList(CleanType.LARGE)?.files?.size == 1 }
+        rule.runOnIdle {
+            val left = vm.state.value.toolList(CleanType.LARGE)!!
+            assertEquals(extra, left.files.mapTo(HashSet()) { it.path })
+            assertTrue("the last copy is never ticked", left.selected.isEmpty())
+        }
     }
 
     @Test
@@ -325,7 +356,8 @@ class CleanTypesTest {
         rule.onNodeWithContentDescription("VID-WA5.mp4").assertExists()
         back()
         rule.openCard(CleanType.OLD_SENT)
-        waitOnPage("0 of 2 selected")
+        // The old one is ticked, the one sent just now is not.
+        waitOnPage("1 of 2 selected")
         back()
         rule.openCard(CleanType.SIMILAR)
         rule.waitUntil(20_000) { vm.state.value.run { similarScanned && !similarRunning } }

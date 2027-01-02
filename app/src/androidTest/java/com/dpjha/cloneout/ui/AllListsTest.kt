@@ -169,6 +169,8 @@ class AllListsTest {
 
     private fun toolWithMany(tool: Tool) {
         val all = open(tool, 1_500)
+        // Old chat photos start ticked, new pictures and screenshots don't.
+        if (tool == Tool.WHATSAPP) { scrollTo("1,500 of 1,500 selected"); tap("Clear") }
         scrollTo("0 of 1,500 selected")
         tap("Select all")
         rule.runOnIdle { assertEquals(1_500, vm.state.value.toolSelected.size) }
@@ -183,7 +185,8 @@ class AllListsTest {
     private fun toolWithFew(tool: Tool) {
         val all = open(tool, 3)
         rule.runOnIdle { vm.toggleTool(all[0]) }
-        scrollTo("1 of 3 selected")
+        // Old chat photos start ticked: the tap unticks one.
+        scrollTo(if (tool == Tool.WHATSAPP) "2 of 3 selected" else "1 of 3 selected")
         rule.onNodeWithContentDescription("Show only selected").assertDoesNotExist()
         rule.onNodeWithContentDescription("Scroll quickly").assertDoesNotExist()
     }

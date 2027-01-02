@@ -299,6 +299,9 @@ data class UiState(
     val hasOverview: Boolean
         get() = if (phase == Phase.CLOUD) cloud.phase == CloudPhase.READY || cloud.previewing else exactScanned
 
+    /** [files] as a list of this storage, with what is likely junk ticked. */
+    fun tickedList(type: CleanType, files: List<MediaFile>): ToolList = ToolList(files, type.junk(files, groups, selected))
+
     fun toolList(type: CleanType): ToolList? =
         if (type.tool != null && type.tool == tool) ToolList(toolFiles, toolSelected).takeIf { !toolRunning } else toolLists[type.tool]
 
@@ -1056,10 +1059,12 @@ class MainViewModel internal constructor(
         val floor = maxOf(minBytes, SimilarPhotoScanner.MIN_BYTES)
         // Recent photos first: those are the ones people look for, so their groups show first.
         similarCandidates = images.filter { it.path !in extraCopies && it.size >= floor }.sortedByDescending { it.dateModified }
+        val picked = selectionFor(groups, KeepRule.SMART, null, smart)
         _state.update {
             it.copy(
                 phase = Phase.RESULTS,
                 overview = true,
+                toolDupes = picked,
                 exactScanned = true,
                 groups = groups,
                 keepRule = KeepRule.SMART,
@@ -1067,7 +1072,7 @@ class MainViewModel internal constructor(
                 smart = smart,
                 reviewed = emptySet(),
                 reviewOnly = false,
-                selected = selectionFor(groups, KeepRule.SMART, null, smart),
+                selected = picked,
                 similarPhotos = similarCandidates.size
             )
         }
@@ -1083,7 +1088,7 @@ class MainViewModel internal constructor(
                     _state.update {
                         // They may have opened it meanwhile.
                         if (it.place != Place.DEVICE || it.toolList(tool.type) != null || it.tool == tool) it
-                        else it.copy(toolLists = it.toolLists + (tool to ToolList(files.filter { f -> f.path !in gonePaths })))
+                        else it.copy(toolLists = it.toolLists + (tool to it.tickedList(tool.type, files.filter { f -> f.path !in gonePaths })))
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -1128,7 +1133,7 @@ class MainViewModel internal constructor(
         }
     }
 
-    /** Shows a list of the open storage, looking for its files if that hasn't happened yet. Nothing in it is picked for the user. */
+    /** Shows a list of the open storage, looking for its files if that hasn't happened yet. What is likely junk starts ticked (see [junk]). */
     private fun showList(tool: Tool) {
         listJob?.cancel()
         _state.update { before ->
@@ -1145,7 +1150,10 @@ class MainViewModel internal constructor(
             try {
                 val files = findFiles(tool) { n -> _state.update { st -> st.copy(toolScanned = n) } }
                 logList(tool, files, startedAt)
-                _state.update { it.copy(toolFiles = files.filter { f -> f.path !in gonePaths }, toolRunning = false) }
+                _state.update {
+                    val list = it.tickedList(tool.type, files.filter { f -> f.path !in gonePaths })
+                    it.copy(toolFiles = list.files, toolSelected = list.selected, toolRunning = false)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1194,13 +1202,14 @@ class MainViewModel internal constructor(
                 }
                 val dupes = selectionFor(groups, KeepRule.SMART, null, smart)
                 logList(Tool.WHATSAPP, files, scanStartedAt, dupes.size)
-                _state.update {
+                _state.update { before ->
+                    val it = before.copy(groups = groups, selected = dupes)
                     it.copy(
                         placeFiles = files.size,
                         toolDupes = dupes,
                         toolLists = mapOf(
-                            Tool.LARGE to ToolList(files.filter { f -> f.size >= WA_LARGE_FLOOR }),
-                            Tool.WHATSAPP to ToolList(files.filter { f -> isOldOrSent(f) })
+                            Tool.LARGE to it.tickedList(CleanType.LARGE, files.filter { f -> f.size >= WA_LARGE_FLOOR }),
+                            Tool.WHATSAPP to it.tickedList(CleanType.OLD_SENT, files.filter { f -> isOldOrSent(f) })
                         )
                     )
                 }
@@ -1706,10 +1715,10 @@ class MainViewModel internal constructor(
                 similarGroups = similar,
                 similarSelected = keepingOne(st.similarGroups.map { g -> g.files.map { it.path } }, st.similarSelected, gone),
                 toolFiles = st.toolFiles.filter { it.path !in gone },
-                toolSelected = st.toolSelected - gone,
+                toolSelected = st.tool?.type?.tickedAfter(gone, st.toolSelected, st.groups) ?: emptySet(),
                 toolDupes = st.toolDupes - gone,
-                toolLists = st.toolLists.mapValues { it.value.without(gone) },
-                cloud = st.cloud.without(gone),
+                toolLists = st.toolLists.mapValues { (tool, list) -> ToolList(list.files.filter { it.path !in gone }, tool.type.tickedAfter(gone, list.selected, st.groups)) },
+                cloud = cloud.sparingTwins(st.cloud.without(gone), gone),
                 freeRemaining = entitlements.freeRemaining(),
                 freeTotal = entitlements.freeTotal(),
                 lifetimeFreedBytes = prefs.lifetimeFreedBytes,

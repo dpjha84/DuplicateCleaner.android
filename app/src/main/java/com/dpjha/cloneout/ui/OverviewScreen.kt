@@ -92,6 +92,11 @@ fun summariesOf(state: UiState, photos: Int): List<TypeSummary> {
                     type == CleanType.LARGE -> state.cloud.large
                     else -> state.cloud.screenshots
                 },
+                when {
+                    !cloud -> state.toolList(type)?.selected.orEmpty()
+                    type == CleanType.LARGE -> state.cloud.largeSelected
+                    else -> state.cloud.screenshotsSelected
+                }.size,
                 if (state.place == Place.WHATSAPP && !cloud) 5 else 50
             )
         }
@@ -155,14 +160,18 @@ private fun onDevice(state: UiState): TypeSummary {
     }
 }
 
-private fun plainList(type: CleanType, files: List<MediaFile>?, floorMb: Int): TypeSummary {
+private fun plainList(type: CleanType, files: List<MediaFile>?, ticked: Int, floorMb: Int): TypeSummary {
     if (files == null) return TypeSummary(type, "Counting…", working = true)
     return TypeSummary(
         type,
         when (type) {
-            CleanType.SCREENSHOTS -> "in ${countOf(files.size, "screenshot")}."
-            CleanType.LARGE -> "in ${countOf(files.size, "file")} over $floorMb MB."
-            else -> "in ${countOf(files.size, "file")} older than 3 months or sent by you."
+            CleanType.SCREENSHOTS -> "in ${countOf(files.size, "screenshot")}"
+            CleanType.LARGE -> "in ${countOf(files.size, "file")} over $floorMb MB"
+            else -> "in ${countOf(files.size, "file")} older than 3 months or sent by you"
+        } + when (ticked) {
+            0 -> "."
+            files.size -> if (ticked == 1) ", ticked." else ", all ticked."
+            else -> ", ${formatCount(ticked)} ticked."
         },
         files.sumOf { it.size }, files.take(PREVIEWS), files.size, nothing = files.isEmpty()
     )

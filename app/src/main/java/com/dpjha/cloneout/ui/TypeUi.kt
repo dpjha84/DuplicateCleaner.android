@@ -195,6 +195,11 @@ fun ListedFile(
     } else FileSelectRow(file, note, showFolder, selected, imageLoader, onPreview, onToggle)
 }
 
+/** Why some files of a list are ticked already. */
+@Composable
+fun TickedNote(text: String) =
+    Text(text, Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
 fun olderThan(days: Int) = when {
     days >= 365 -> "Older than 1 year"
     days >= 90 -> "Older than ${days / 30} months"

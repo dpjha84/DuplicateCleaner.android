@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
+import com.dpjha.cloneout.CleanType
 import com.dpjha.cloneout.allOrNone
 import com.dpjha.cloneout.data.FileKind
 import com.dpjha.cloneout.data.MediaFile
@@ -212,6 +213,7 @@ class CloudController(
         val groups = matches.map { it.group }
         val freeable = CloudState(groups = groups, synced = synced, projects = projects).freeable
         prefs.setReclaimable(p.info.id, freeable)
+        val shared = all.filter { it.shared }.mapTo(HashSet()) { it.file.path }
         // Nothing read from a cloud account goes into analytics, not even counts or sizes: the privacy policy says so.
         Telemetry.event(
             "cloud_scan_complete",
@@ -221,12 +223,12 @@ class CloudController(
             it.withMatches(matches).copy(
                 cards = cards(),
                 phase = CloudPhase.READY,
-                shared = all.filter { f -> f.shared }.mapTo(HashSet()) { f -> f.file.path },
+                shared = shared,
                 synced = synced,
                 projects = projects,
                 large = large,
                 screenshots = screenshots
-            )
+            ).run { copy(largeSelected = junkIn(CleanType.LARGE, large), screenshotsSelected = junkIn(CleanType.SCREENSHOTS, screenshots)) }
         }
     }
 
@@ -277,7 +279,11 @@ class CloudController(
                 }
                 phoneMatches = matches
                 Telemetry.event("cloud_phone_complete", "provider" to p.info.id)
-                update { it.copy(phoneCheck = PhoneCheck.DONE, phoneFiles = matches.map { m -> m.file }) }
+                update { it.copy(
+                    phoneCheck = PhoneCheck.DONE, phoneFiles = matches.map { m -> m.file },
+                    // The copy in the cloud stays, so these can all go. Of an unknown type: an app may need it here.
+                    phoneSelected = matches.filter { m -> m.file.kind != FileKind.OTHER }.mapTo(HashSet()) { m -> m.file.path }
+                ) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -377,6 +383,14 @@ class CloudController(
         val goneIds = gone.mapNotNullTo(HashSet()) { files[it]?.id }
         val lost = phoneMatches.filter { m -> m.cloudIds.all { it in goneIds } }.mapTo(HashSet()) { it.file.path }
         return s.phoneFiles.filter { it.path !in lost }
+    }
+
+    /** After [gone] left the phone because the cloud has them too: those cloud copies are the only ones now, so they are no longer ticked. */
+    fun sparingTwins(s: CloudState, gone: Set<String>): CloudState {
+        val ids = phoneMatches.filter { it.file.path in gone }.flatMapTo(HashSet()) { it.cloudIds }
+        if (ids.isEmpty()) return s
+        val twins = files.filterValues { it.id in ids }.keys
+        return s.copy(largeSelected = s.largeSelected - twins, screenshotsSelected = s.screenshotsSelected - twins)
     }
 
     /**

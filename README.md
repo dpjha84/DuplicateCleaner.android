@@ -110,6 +110,9 @@ open their list straight away, and Back goes Home. Types and rules are in `Place
 
 - **Similar photos are compared only when their card is opened**, newest first; groups show while it goes on.
   Screenshots and large files are counted right after the scan, for their cards. Types with nothing in them share one line.
+- **Every page opens with the likely junk ticked** (`Junk.kt`, one rule for all storages; the page says what was ticked): screenshots older than 30 days; old and sent files: photos,
+  videos and audio older than 3 months; large files: installers and screen recordings older than 30 days, chat media and video or audio downloads older than 3 months; on all of them
+  the extra copies, with one kept; also on this device: everything but unknown types. Camera videos, documents, archives, unknown types, and cloud files that are shared, synced or in a project are never ticked for their age or size.
 - Pages keep what was ticked. A clean or Undo in one updates the others; if the kept copy of a group is cleaned from another page, the next one is kept.
 - The one to keep is marked Keep, or Best for similar photos; a round tick means "clean this". Lists with only photos and videos show them as picture
   tiles, and can be put biggest, oldest or newest first.
@@ -206,7 +209,7 @@ Signing when you create the app in Play Console.
 Two list tools on the Home screen, next to the duplicate scan (`data/FileFinder.kt`, `ui/ToolScreen.kt`).
 - **Large files**: files of 50 MB or more on shared storage, biggest first, all of them. Size chips (50 MB / 100 MB / 500 MB / 1 GB) and a type filter narrow the list on screen.
 - **WhatsApp media**: everything under `Android/media/com.whatsapp/WhatsApp/Media`, the legacy `WhatsApp/Media`, and the Business equivalents. Stickers, profile photos and hidden status caches are left out. Filter by Photos, Videos, Voice notes, Audio, Documents or GIFs.
-- Nothing is pre-selected (these are not duplicates). Cleaning uses the same Trash, free allowance, rewarded-ad top-ups and Pro rules as duplicates, and only acts on files that are currently shown.
+- Likely junk is pre-selected (see `Junk.kt`). Cleaning uses the same Trash, free allowance, rewarded-ad top-ups and Pro rules as duplicates, and only acts on files that are currently shown.
 - Events: `tool_open`, `tool_scan_complete`, and the usual `clean_*` / `paywall_view` with `tool` or `tab` = `large` / `whatsapp`.
 
 ## WhatsApp & photo cleaner (1.4.0)
@@ -221,7 +224,7 @@ Repositioned around what built-in cleaners do badly: WhatsApp junk, duplicate ph
   They are under Duplicate files since 1.6.0. Quick select chips on Old and sent files: Older than 3 months, Sent by you. Each selects the matching files shown;
   tapping again unselects them.
 - **Screenshots** (`FileFinder.findScreenshots`): images in any folder named like "Screenshots" (one MediaStore
-  query, works in both access modes), newest first. Nothing pre-selected; quick select "Older than 30 days".
+  query, works in both access modes), newest first. Those older than 30 days are pre-selected.
 - **Low storage alert** (`work/StorageWatch.kt`): every 12 h reads free space; when under 10% (capped at 5 GB)
   posts one notification, at most every 3 days. Settings → Reminders turns it off.
 - **Widget** (`widget/StorageWidget.kt`): free space and a bar; tap opens the app. Updated hourly, on app

@@ -48,9 +48,7 @@ val Tool.type: CleanType
     }
 
 /** A list of the open storage that isn't on screen right now, with what is ticked in it. */
-data class ToolList(val files: List<MediaFile>, val selected: Set<String> = emptySet()) {
-    fun without(gone: Set<String>) = ToolList(files.filter { it.path !in gone }, selected - gone)
-}
+data class ToolList(val files: List<MediaFile>, val selected: Set<String> = emptySet())
 
 /** Chats rarely have files as big as elsewhere: "large" starts lower in WhatsApp. */
 const val WA_LARGE_FLOOR = 5L shl 20

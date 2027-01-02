@@ -2,6 +2,8 @@ package com.dpjha.cloneout.cloud
 
 import com.dpjha.cloneout.CleanType
 import com.dpjha.cloneout.SelectionSummary
+import com.dpjha.cloneout.junk
+import com.dpjha.cloneout.tickedAfter
 import com.dpjha.cloneout.data.DuplicateGroup
 import com.dpjha.cloneout.data.MediaFile
 
@@ -145,6 +147,9 @@ data class CloudState(
     /** Groups with extra copies of the user's own, and the ones that only repeat because of a synced computer or a code project. */
     fun splitGroups(): Pair<List<DuplicateGroup>, List<DuplicateGroup>> = groups.partition { extras(it) > 0 }
 
+    /** What is likely junk in a plain list. Never what others, a computer or a project count on. */
+    fun junkIn(type: CleanType, files: List<MediaFile>): Set<String> = type.junk(files, groups, selected, shared + synced + projects)
+
     /** A few words about a file that make a difference when choosing. */
     fun noteOn(file: MediaFile): String? = when (file.path) {
         in synced -> "Synced from a computer"
@@ -161,9 +166,9 @@ data class CloudState(
         groups = groups.map { g -> g.copy(files = g.files.filter { it.path !in gone }) }.filter { it.files.size > 1 },
         selected = selected - gone,
         large = large.filter { it.path !in gone },
-        largeSelected = largeSelected - gone,
+        largeSelected = CleanType.LARGE.tickedAfter(gone, largeSelected, groups),
         screenshots = screenshots.filter { it.path !in gone },
-        screenshotsSelected = screenshotsSelected - gone,
+        screenshotsSelected = CleanType.SCREENSHOTS.tickedAfter(gone, screenshotsSelected, groups),
         phoneFiles = phoneFiles.filter { it.path !in gone },
         phoneSelected = phoneSelected - gone
     )
