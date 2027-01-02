@@ -124,6 +124,10 @@ class FirstScanTest {
                     return
                 }
             }
+            // The box can also hide the prompt altogether: let the launcher carry on. Never for the app itself, that would be a bug.
+            instr.uiAutomation.windows.filter { w -> w.title?.toString().orEmpty().let { "isn't responding" in it && "Cloneout" !in it } }.forEach { w ->
+                w.root?.findAccessibilityNodeInfosByViewId("android:id/aerr_wait")?.firstOrNull()?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            }
             Thread.sleep(100)
         }
         val windows = instr.uiAutomation.windows.map { "${it.title} (${it.root?.packageName})" }
