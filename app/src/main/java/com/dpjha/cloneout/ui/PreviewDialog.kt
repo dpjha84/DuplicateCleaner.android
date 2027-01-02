@@ -22,7 +22,18 @@ import android.widget.Toast
 import android.widget.VideoView
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.input.pointer.positionChanged
+import kotlinx.coroutines.flow.drop
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -95,7 +106,7 @@ import java.util.Date
 
 /**
  * Full-screen preview of one file. Used for duplicates (action = keep / remove) and for the Trash
- * (action = restore). Flip through the other files in the list with the arrows.
+ * (action = restore). Flip through the other files in the list by swiping, or with the arrows.
  */
 @Composable
 fun PreviewDialog(
@@ -160,9 +171,7 @@ fun PreviewDialog(
                 )
             }
             val body = @Composable { modifier: Modifier ->
-                Box(modifier.padding(vertical = 8.dp)) {
-                    key(file.path) { PreviewBody(file, imageLoader) }
-                }
+                PreviewPages(files, index, onIndex, modifier.padding(vertical = 8.dp)) { PreviewBody(it, imageLoader) }
             }
             val actions = @Composable {
                 // Bottom bar: previous, main action, next
@@ -219,6 +228,33 @@ fun PreviewDialog(
     }
 }
 
+/**
+ * The files side by side, to swipe through. [index] stays the one truth: a swipe reports the page that fills most of the
+ * room, so the name and the buttons always belong to the picture in view, and the arrows move the page.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PreviewPages(files: List<MediaFile>, index: Int, onIndex: (Int) -> Unit, modifier: Modifier, page: @Composable (MediaFile) -> Unit) {
+    val paths = remember(files) { files.map { it.path } }
+    // Another list (a different group, or a file that's gone) starts afresh, at the file it was opened for.
+    key(paths) {
+        val pager = rememberPagerState(index) { paths.size }
+        val current by rememberUpdatedState(index)
+        val report by rememberUpdatedState(onIndex)
+        LaunchedEffect(index) { if (pager.currentPage != index) pager.scrollToPage(index) }
+        LaunchedEffect(pager) {
+            snapshotFlow { pager.currentPage }.drop(1).collect { if (it != current) report(it) }
+        }
+        HorizontalPager(
+            pager, modifier, pageSpacing = 16.dp,
+            // A short swipe is enough: the usual half of the screen is a long way for a thumb.
+            flingBehavior = PagerDefaults.flingBehavior(pager, snapPositionalThreshold = 0.15f)
+        ) { i ->
+            Box(Modifier.fillMaxSize()) { key(paths[i]) { page(files[i]) } }
+        }
+    }
+}
+
 /** Keyboards (tablets, Chromebooks): left and right flip through the files, Escape closes. */
 @Composable
 private fun Modifier.previewKeys(many: Boolean, previous: () -> Unit, next: () -> Unit, close: () -> Unit): Modifier {
@@ -266,9 +302,17 @@ private fun ZoomableImage(file: MediaFile, imageLoader: ImageLoader) {
         modifier = Modifier
             .fillMaxSize()
             .pointerInput(Unit) {
-                detectTransformGestures { _, pan, zoom, _ ->
-                    scale = (scale * zoom).coerceIn(1f, 5f)
-                    offset = if (scale == 1f) Offset.Zero else offset + pan
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    do {
+                        val event = awaitPointerEvent()
+                        // One finger on a picture that isn't zoomed in swipes to the next file.
+                        if (scale > 1f || event.changes.count { it.pressed } > 1) {
+                            scale = (scale * event.calculateZoom()).coerceIn(1f, 5f)
+                            offset = if (scale == 1f) Offset.Zero else offset + event.calculatePan()
+                            event.changes.forEach { if (it.positionChanged()) it.consume() }
+                        }
+                    } while (event.changes.any { it.pressed })
                 }
             }
             .graphicsLayer(

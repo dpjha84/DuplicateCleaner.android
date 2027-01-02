@@ -17,7 +17,11 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -143,6 +147,25 @@ class ResultsPreviewTest {
         position("1 of 2")
         rule.onNodeWithContentDescription("Previous").performClick()
         position("2 of 2")
+    }
+
+    @Test
+    fun swipingAPictureSwitchesFiles_inSimilarAndDuplicates() {
+        fun swipeThrough() {
+            position("1 of 3")
+            rule.onAllNodes(isRoot()).onFirst().performTouchInput { swipeLeft(right * 0.9f, right * 0.1f) }
+            rule.waitForIdle()
+            position("2 of 3")
+            rule.onAllNodes(isRoot()).onFirst().performTouchInput { swipeRight(right * 0.1f, right * 0.9f) }
+            rule.waitForIdle()
+            position("1 of 3")
+            rule.onNodeWithContentDescription("Close").performClick()
+        }
+        rule.onAllNodesWithContentDescription("IMG_copy.png")[0].performScrollTo().performClick()
+        swipeThrough()
+        rule.runOnIdle { vm.setResultsTab(ResultsTab.SIMILAR) }
+        rule.onNodeWithContentDescription("shot_a.png").performScrollTo().performClick()
+        swipeThrough()
     }
 
     @Test

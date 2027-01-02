@@ -1,5 +1,6 @@
 package com.dpjha.cloneout.ui
 
+import com.dpjha.cloneout.CleanType
 import android.app.Application
 import android.content.Context
 import android.media.MediaScannerConnection
@@ -27,11 +28,14 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.dpjha.cloneout.MainViewModel
+import com.dpjha.cloneout.billing.Entitlements
+import com.dpjha.cloneout.ui.FakeCloud.Companion.scene
 import com.dpjha.cloneout.cloud.CloudInfo
 import com.dpjha.cloneout.cloud.ConnectStep
 import com.dpjha.cloneout.data.AndroidMediaIndex
 import com.dpjha.cloneout.data.CleanMode
 import com.dpjha.cloneout.data.FileKind
+import com.dpjha.cloneout.data.SimilarPhotoScanner
 import com.dpjha.cloneout.data.StorageAccess
 import com.dpjha.cloneout.ui.theme.AppTheme
 import kotlinx.coroutines.CompletableDeferred
@@ -41,6 +45,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
+import org.junit.rules.TestName
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -53,6 +58,8 @@ import kotlin.random.Random
 @RunWith(AndroidJUnit4::class)
 class CloudScreenTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @get:Rule val test = TestName()
 
     private val app: Application = ApplicationProvider.getApplicationContext()
     private val instr = InstrumentationRegistry.getInstrumentation()
@@ -67,6 +74,7 @@ class CloudScreenTest {
             app.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().commit()
         }
         File(root, ".cloneout_state").delete()
+        SimilarPhotoScanner(app).forget("cloud:")
     }
 
     @Before
@@ -77,6 +85,7 @@ class CloudScreenTest {
         // No permission prompt over the screen after the first clean.
         app.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putBoolean("notif_asked", true).commit()
         reset()
+        Entitlements(app).isProCached = "asPro" in test.methodName
         rule.runOnUiThread {
             vm = MainViewModel(app, FakeStore(), AndroidMediaIndex(app), listOf(drive, other))
             vm.setAccess(StorageAccess.FULL)
@@ -115,10 +124,12 @@ class CloudScreenTest {
         rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(text, substring = true))
     }
 
-    private fun clean() {
+    private fun clean(into: String = "Move to trash") {
         rule.onNodeWithText("Clean up").performClick()
-        rule.onNodeWithText("Move to Trash").performClick()
+        rule.onNodeWithText(into).performClick()
     }
+
+    private fun openCopies() { open(); rule.openCard(CleanType.DUPLICATES) }
 
     private fun twoPlans() {
         drive.add("orig", "plan.pdf", 10, "h1", "My Drive/Work")
@@ -128,7 +139,7 @@ class CloudScreenTest {
     @Test
     fun extraCopyGoes_originalStays_undoBringsItBack() {
         twoPlans()
-        open()
+        openCopies()
         waitText("2 copies")
         rule.onNodeWithText("Keeps the original name").assertExists()
         val before = vm.state.value.freeRemaining
@@ -147,7 +158,7 @@ class CloudScreenTest {
     fun trashNoteFollowsTheCleanAndTheUndo() {
         twoPlans()
         drive.reportedTrash = 3L shl 20
-        open()
+        openCopies()
         waitText("3.0 MB in Test Drive's trash")
         clean()
         waitText("to Test Drive's trash")
@@ -165,13 +176,13 @@ class CloudScreenTest {
     fun trashNoteCountsAFreshCleanAtOnce() {
         twoPlans()
         drive.add("big", "holiday.mp4", 200, "h9", kind = FileKind.VIDEO)
-        open()
+        openCopies()
         waitText("2 copies")
         clean()
         waitText("to Test Drive's trash")
         Thread.sleep(1_000)
-        rule.onNodeWithText("Large 1").performClick()
-        waitText("10.0 MB in Test Drive's trash still takes up space")
+        rule.runOnIdle { vm.back() }
+        rule.waitOnPage("10.0 MB in Test Drive's trash still takes up space", part = true)
         rule.onNodeWithText("Undo").performClick()
         waitText("Restored 1 file")
         rule.waitForIdle()
@@ -186,6 +197,8 @@ class CloudScreenTest {
         drive.rest = CompletableDeferred()
         open()
         waitText("30,000 files checked")
+        rule.waitOnPage("in 2 extra copies so far. One of each always stays.")
+        rule.openCard(CleanType.DUPLICATES)
         rule.onNodeWithText("2 files selected").assertExists()
         rule.onNodeWithText("Scanning…").assertIsNotEnabled()
         // Also not by another way than the button.
@@ -197,7 +210,8 @@ class CloudScreenTest {
         drive.add("copy2", "plan (1).pdf", 10, "h1")
         drive.add("p3", "tax (1).pdf", 5, "h2")
         drive.rest!!.complete(Unit)
-        waitText("Copies 2")
+        rule.waitUntil(10_000) { vm.state.value.cloud.canClean }
+        rule.runOnIdle { assertFalse("stays on the page they were on", vm.state.value.overview) }
         rule.onNodeWithText("2 files selected").assertExists()
         assertEquals("kept as chosen, the other group is complete", setOf("cloud:fake:p2", "cloud:fake:p3"), vm.state.value.cloud.selected)
         clean()
@@ -208,7 +222,7 @@ class CloudScreenTest {
     @Test
     fun copyIsNotCleanedWhenTheOneThatStaysIsGone() {
         twoPlans()
-        open()
+        openCopies()
         waitText("2 copies")
         drive.goneElsewhere += "orig"
         clean()
@@ -224,6 +238,7 @@ class CloudScreenTest {
         waitText("You seem to be offline")
         drive.offline = false
         rule.onNodeWithText("Try again").performClick()
+        rule.openCard(CleanType.DUPLICATES)
         waitText("2 copies")
         drive.offline = true
         clean()
@@ -235,7 +250,7 @@ class CloudScreenTest {
     fun overTheAllowance_theProScreenOffersWhatFitsFree() {
         drive.add("a1", "a.zip", 400, "a"); drive.add("a2", "a.zip", 400, "a")
         drive.add("b1", "b.zip", 300, "b"); drive.add("b2", "b.zip", 300, "b")
-        open()
+        openCopies()
         waitText("2 copies")
         rule.onNodeWithText("Clean up").performClick()
         waitText("Unlimited cleanup, device and cloud")
@@ -247,17 +262,30 @@ class CloudScreenTest {
     }
 
     @Test
-    fun largeFilesStartUnselectedAndWarn() {
+    fun largeFilesOfUnclearUseStartUnselectedAndWarn() {
         drive.add("big", "film.mp4", 120, "x")
         open()
-        // No copies: the large files are shown straight away.
-        waitText("film.mp4")
+        rule.waitOnPage("in 1 file over 50 MB.")
+        rule.openCard(CleanType.LARGE)
         rule.onNodeWithText("0 of 1 selected").assertExists()
         rule.onNodeWithText("Select all").performClick()
         rule.onNodeWithText("Clean up").performClick()
         waitText("there may be no other copy")
         rule.onNodeWithText("Cancel").performClick()
         assertTrue(drive.trashed.isEmpty())
+    }
+
+    @Test
+    fun largeFilesThatAreLikelyJunkStartTicked() {
+        drive.add("old", "film.mp4", 120, "x", "My Drive/Downloads", FileKind.VIDEO)
+        drive.add("mine", "wedding.mp4", 130, "y", "My Drive/Family", FileKind.VIDEO)
+        drive.add("theirs", "show.mp4", 140, "z", "My Drive/Downloads", FileKind.VIDEO, shared = true)
+        drive.add("pc", "pc.mp4", 150, "w", "Computers/Downloads", FileKind.VIDEO, synced = true)
+        open()
+        rule.waitOnPage("in 4 files over 50 MB, 1 ticked.")
+        rule.openCard(CleanType.LARGE)
+        rule.waitOnPage("1 of 4 selected")
+        rule.runOnIdle { assertEquals(setOf("cloud:fake:old"), vm.state.value.cloud.largeSelected) }
     }
 
     private fun phoneFile(name: String): ByteArray {
@@ -270,23 +298,24 @@ class CloudScreenTest {
     }
 
     private fun comparePhone(): File {
-        val bytes = phoneFile("both.bin")
+        val bytes = phoneFile("both.pdf")
         phoneFile("only_here.bin") // same size, other content
-        drive.add("c", "both.bin", 0, FakeCloud.md5(bytes), bytes = bytes.size.toLong())
+        drive.add("c", "both.pdf", 0, FakeCloud.md5(bytes), bytes = bytes.size.toLong())
         open()
-        waitText("No extra copies")
-        rule.onNodeWithText("Device").performClick()
+        rule.waitOnPage("Nothing to clean in: Duplicate files", part = true)
+        rule.openCard(CleanType.ON_DEVICE)
         rule.onNodeWithText("Check this device").performClick()
-        waitText("both.bin", 30_000)
+        waitText("both.pdf", 30_000)
         rule.onNodeWithText("only_here.bin").assertDoesNotExist()
-        rule.onNodeWithText("Select all").performClick()
-        return File(dir, "both.bin")
+        // The copy in the cloud stays, so there is nothing to think about.
+        rule.waitOnPage("1 of 1 selected")
+        return File(dir, "both.pdf")
     }
 
     @Test
     fun phoneFileThatIsInTheCloudTooCanGo_theCloudCopyStays() {
         val file = comparePhone()
-        clean()
+        clean("Move to Trash")
         waitText("to Trash")
         assertFalse(file.exists())
         assertTrue(drive.trashed.isEmpty())
@@ -299,7 +328,7 @@ class CloudScreenTest {
     fun phoneFileStaysWhenItsCloudCopyIsGone() {
         val file = comparePhone()
         drive.goneElsewhere += "c"
-        clean()
+        clean("Move to Trash")
         waitText("Nothing was cleaned")
         assertTrue(file.exists())
     }
@@ -309,11 +338,12 @@ class CloudScreenTest {
         drive.next = ConnectStep.Refused
         open()
         waitText("needs your OK")
-        rule.onNodeWithText("Cloud storage").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Also clean").performScrollTo().assertIsDisplayed()
         other.add("1", "x.zip", 5, "x"); other.add("2", "x.zip", 5, "x")
         // On a small screen the message covers the second card, and the tap would land on it.
         rule.waitUntilDoesNotExist(hasText("needs your OK", substring = true), 15_000)
         open("Other Box")
+        rule.openCard(CleanType.DUPLICATES)
         waitText("2 copies")
         clean()
         waitText("to Other Box's trash")
@@ -325,8 +355,9 @@ class CloudScreenTest {
         drive.add("s1", "lib.dll", 20, "s", "Google Drive/My Laptop/a", synced = true)
         drive.add("s2", "lib.dll", 20, "s", "Google Drive/My Laptop/b", synced = true)
         open()
+        rule.waitOnPage("1 file more than once, but only where a computer or a project may need them.")
+        rule.openCard(CleanType.DUPLICATES)
         waitText("1 group synced from a computer")
-        rule.onNodeWithText("Copies 0").assertExists()
         rule.onNodeWithText("lib.dll").assertDoesNotExist()
         scrollTo("Show")
         rule.onNodeWithText("Show").performClick()
@@ -351,7 +382,7 @@ class CloudScreenTest {
         drive.add("sln", "App.sln", 1, "sln", "My Drive/App")
         drive.add("d1", "lib.dll", 20, "s", "My Drive/App/a")
         drive.add("d2", "lib.dll", 20, "s", "My Drive/App/b")
-        open()
+        openCopies()
         waitText("2 copies")
         assertEquals("only the spare plan is ticked", setOf("cloud:fake:copy"), vm.state.value.cloud.selected)
         assertEquals("nothing is promised for the project", 10L shl 20, vm.state.value.cloud.cards.first().reclaimable)
@@ -366,22 +397,124 @@ class CloudScreenTest {
     @Test
     fun openingAgainBuildsOnTheLastScan_scanAgainStartsOver() {
         twoPlans()
-        open()
+        openCopies()
         waitText("2 copies")
         rule.runOnIdle { vm.leaveResults() }
-        open()
+        openCopies()
         waitText("2 copies")
         assertEquals(listOf(false, false), drive.scans)
+        rule.runOnIdle { vm.back() }
         rule.onNodeWithContentDescription("Scan again").performClick()
         rule.waitUntil(10_000) { drive.scans.size == 3 }
-        waitText("2 copies")
+        rule.waitOnPage("in 1 extra copy. One of each always stays.")
         assertTrue("the user asked for a new scan", drive.scans.last())
+    }
+
+    @Test
+    fun screenshotsAreTicked() {
+        drive.add("s1", "Screenshot_2023.png", 2, "a", kind = FileKind.IMAGE)
+        drive.add("s2", "IMG_1.png", 3, "b", "My Drive/Screenshots", kind = FileKind.IMAGE)
+        drive.add("p", "Goa.jpg", 4, "c", kind = FileKind.IMAGE)
+        open()
+        rule.waitOnPage("Nothing to clean in: Duplicate files", part = true)
+        rule.openCard(CleanType.SCREENSHOTS)
+        rule.waitOnPage("2 of 2 selected")
+        rule.onNodeWithContentDescription("Goa.jpg").assertDoesNotExist()
+        rule.onNodeWithText("Clean up").performClick()
+        waitText("These are not duplicates")
+        rule.onNodeWithText("Move to trash").performClick()
+        waitText("to Test Drive's trash")
+        assertEquals(setOf("s1", "s2"), drive.trashed)
+        rule.onNodeWithText("Undo").performClick()
+        waitText("Restored 2 files")
+        // As it was before the clean, ticks included.
+        rule.waitOnPage("2 of 2 selected")
+    }
+
+    /** Two shots of one scene and one of another, which only have small pictures. */
+    private fun shots(sharedCopy: Boolean = false) {
+        drive.addPhoto("big", "IMG_1.jpg", 6, scene(1), 4000, 3000)
+        drive.addPhoto("small", "IMG_1_small.jpg", 1, scene(1), 1600, 1200, shared = sharedCopy)
+        drive.addPhoto("else", "IMG_2.jpg", 5, scene(2), 4000, 3000)
+    }
+
+    private fun openSimilar() {
+        open()
+        rule.waitOnPage("Nothing to clean in: Duplicate files", part = true)
+        assertEquals("nothing is fetched before it is opened", 0, drive.pictures.get())
+        rule.openCard(CleanType.SIMILAR)
+        rule.waitUntil(20_000) { vm.state.value.run { similarScanned && !similarRunning } }
+        rule.waitForIdle()
+    }
+
+    @Test
+    fun similarPhotos_asPro_theSmallerGoes_undoBringsItBack() {
+        shots()
+        openSimilar()
+        assertEquals(listOf(listOf("cloud:fake:big", "cloud:fake:small")), vm.state.value.similarGroups.map { g -> g.files.map { it.path } })
+        waitText("2 similar photos")
+        rule.onNodeWithText("Clean up").performClick()
+        waitText("to Test Drive's trash")
+        assertEquals(setOf("small"), drive.trashed)
+        rule.onNodeWithText("Undo").performClick()
+        waitText("Restored 1 file")
+        assertTrue(drive.trashed.isEmpty())
+        assertEquals(1, vm.state.value.similarGroups.size)
+        // Seen once, not fetched again.
+        val fetched = drive.pictures.get()
+        rule.runOnIdle { vm.leaveResults() }
+        // On a small screen the message covers the card, and the tap would land on it.
+        rule.waitUntilDoesNotExist(hasText("Restored 1 file", substring = true), 15_000)
+        openAgainAndCompare()
+        assertEquals(fetched, drive.pictures.get())
+    }
+
+    private fun openAgainAndCompare() {
+        open()
+        rule.waitOnPage("Nothing to clean in: Duplicate files", part = true)
+        rule.openCard(CleanType.SIMILAR)
+        rule.waitUntil(20_000) { vm.state.value.run { similarScanned && !similarRunning } }
+    }
+
+    @Test
+    fun similarPhotos_asPro_keptOneGoneElsewhere_nothingIsCleaned() {
+        shots()
+        openSimilar()
+        drive.goneElsewhere += "big"
+        rule.onNodeWithText("Clean up").performClick()
+        waitText("Nothing was cleaned")
+        assertTrue(drive.trashed.isEmpty())
+    }
+
+    @Test
+    fun similarPhotos_sharedOnesAreNotPicked_andCleaningIsPro() {
+        shots(sharedCopy = true)
+        openSimilar()
+        assertEquals(1, vm.state.value.similarGroups.size)
+        assertTrue(vm.state.value.similarSelected.isEmpty())
+        rule.runOnIdle { vm.toggleSimilar(drive.files.getValue("small").file) }
+        rule.onNodeWithText("Unlock").performClick()
+        rule.waitForIdle()
+        rule.runOnIdle { vm.cleanFreePortion() }
+        rule.waitForIdle()
+        assertTrue(drive.trashed.isEmpty())
+    }
+
+    @Test
+    fun similarPhotos_offline_saysSo_andItCanBeTriedAgain() {
+        shots()
+        open()
+        rule.waitOnPage("Nothing to clean in: Duplicate files", part = true)
+        drive.offline = true
+        rule.openCard(CleanType.SIMILAR)
+        waitText("connection")
+        assertTrue(vm.state.value.run { !similarRunning && !similarScanned })
     }
 
     @Test
     fun disconnectingInSettingsForgetsTheAccount() {
         open()
-        waitText("No extra copies")
+        waitText("Tap to find files that take up space")
         rule.runOnIdle { vm.leaveResults() }
         rule.onNodeWithText("Settings").performClick()
         rule.onNodeWithText("someone@example.com").performScrollTo().assertIsDisplayed()

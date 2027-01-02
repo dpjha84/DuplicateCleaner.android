@@ -20,7 +20,8 @@ class HashCache(context: Context) :
         db.execSQL(
             "CREATE TABLE sig(path TEXT PRIMARY KEY, size INTEGER NOT NULL, modified INTEGER NOT NULL, " +
                 "bits BLOB, color INTEGER NOT NULL, w INTEGER NOT NULL, h INTEGER NOT NULL, " +
-                "sharp REAL NOT NULL DEFAULT 0, expo REAL NOT NULL DEFAULT 0)"
+                "sharp REAL NOT NULL DEFAULT 0, expo REAL NOT NULL DEFAULT 0, " +
+                "detail BLOB, taken INTEGER NOT NULL DEFAULT 0, page INTEGER NOT NULL DEFAULT 0)"
         )
     }
 
@@ -42,12 +43,16 @@ class HashCache(context: Context) :
             val iH = c.getColumnIndexOrThrow("h")
             val iSharp = c.getColumnIndexOrThrow("sharp")
             val iExpo = c.getColumnIndexOrThrow("expo")
+            val iDetail = c.getColumnIndexOrThrow("detail")
+            val iTaken = c.getColumnIndexOrThrow("taken")
+            val iPage = c.getColumnIndexOrThrow("page")
             while (c.moveToNext()) {
                 val blob = if (c.isNull(iBits)) null else c.getBlob(iBits)
                 val sig = if (blob != null && blob.size == PhotoHash.WORDS * 8) {
                     val longs = LongArray(PhotoHash.WORDS)
                     ByteBuffer.wrap(blob).asLongBuffer().get(longs)
-                    PhotoSignature(longs, c.getLong(iColor), c.getInt(iW), c.getInt(iH), c.getFloat(iSharp), c.getFloat(iExpo))
+                    PhotoSignature(longs, c.getLong(iColor), c.getInt(iW), c.getInt(iH), c.getFloat(iSharp), c.getFloat(iExpo),
+                        c.getBlob(iDetail) ?: ByteArray(0), c.getLong(iTaken), c.getInt(iPage) != 0)
                 } else null
                 out[c.getString(iPath)] = Entry(c.getLong(iSize), c.getLong(iMod), sig)
             }
@@ -61,7 +66,7 @@ class HashCache(context: Context) :
         db.beginTransaction()
         try {
             for ((path, e) in items) {
-                val v = ContentValues(9)
+                val v = ContentValues(12)
                 v.put("path", path)
                 v.put("size", e.size)
                 v.put("modified", e.modified)
@@ -75,6 +80,9 @@ class HashCache(context: Context) :
                     v.put("h", s.height)
                     v.put("sharp", s.sharpness)
                     v.put("expo", s.exposure)
+                    v.put("detail", s.detail)
+                    v.put("taken", s.takenAt)
+                    v.put("page", if (s.page) 1 else 0)
                 } else {
                     v.putNull("bits")
                     val zeroLong: Long = 0L
@@ -89,6 +97,11 @@ class HashCache(context: Context) :
         } finally {
             db.endTransaction()
         }
+    }
+
+    /** Drops every photo whose path starts with [prefix]. */
+    fun removeAll(prefix: String) {
+        writableDatabase.delete("sig", "substr(path, 1, ?) = ?", arrayOf(prefix.length.toString(), prefix))
     }
 
     /** Drops remembered photos that are no longer part of the library. */
@@ -109,7 +122,7 @@ class HashCache(context: Context) :
     }
 
     private companion object {
-        /** Bump whenever PhotoHash changes how signatures are computed. 2: sharpness and exposure. */
-        const val VERSION = 2
+        /** Bump whenever PhotoHash changes how signatures are computed. 2: sharpness and exposure. 3: detail, time taken, pages. 4: a white wall is no page. */
+        const val VERSION = 4
     }
 }

@@ -27,12 +27,10 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.DoneAll
@@ -57,10 +55,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -79,7 +74,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.ImageLoader
 import com.dpjha.cloneout.KeepRule
+import com.dpjha.cloneout.CleanType
 import com.dpjha.cloneout.MainViewModel
+import com.dpjha.cloneout.Place
+import com.dpjha.cloneout.data.Tool
+import com.dpjha.cloneout.data.UNKNOWN_TYPE_NOTE
 import com.dpjha.cloneout.ResultsTab
 import com.dpjha.cloneout.UiState
 import com.dpjha.cloneout.data.DuplicateGroup
@@ -103,6 +102,7 @@ fun ResultsScreen(
     var showSheet by rememberSaveable { mutableStateOf(false) }
     var previewPath by rememberSaveable { mutableStateOf<String?>(null) }
     val similarTab = state.resultsTab == ResultsTab.SIMILAR
+    val limited = state.access == StorageAccess.MEDIA
     /** "Only selected" is on: what was selected at that moment. After a clean the whole list is back. */
     var only by remember(similarTab, state.groups, state.similarGroups) { mutableStateOf<Set<String>?>(null) }
     val toggleOnly = { only = if (only != null) null else if (similarTab) state.similarSelected else state.selected }
@@ -110,16 +110,8 @@ fun ResultsScreen(
     // Derived data is cached; the lists can be thousands of groups long.
     val summary = remember(
         state.groups, state.selected, state.typeFilter, state.similarGroups, state.similarSelected, state.resultsTab,
-        state.isPro
+        state.isPro, state.similarRunning
     ) { state.activeSummary() }
-    // Pro cleans both tabs at once: say what's in the total.
-    val breakdown = remember(state.groups, state.selected, state.typeFilter, state.similarGroups, state.similarSelected, state.isPro) {
-        if (!state.isPro) null else {
-            val a = state.selectionSummary().count
-            val b = state.similarSummary().count
-            if (a > 0 && b > 0) "$a copies + $b similar photos" else null
-        }
-    }
     val visible = remember(
         state.groups, state.smart, state.reviewed, state.reviewOnly, state.keepRule, state.typeFilter
     ) { state.visibleGroups }
@@ -127,37 +119,19 @@ fun ResultsScreen(
         state.groups, state.smart, state.reviewed, state.keepRule, state.typeFilter
     ) { state.reviewGroups.size }
     val kindCounts = remember(state.groups) { state.groups.groupingBy { it.kind }.eachCount() }
-    val totalReclaim = remember(state.groups) { state.groups.sumOf { it.reclaimable } }
+    // Only what the app would pick; when that is nothing at all, what there is to look through.
+    val allUnknown = remember(state.groups) { state.groups.all { it.unknownType } }
+    val totalReclaim = remember(state.groups) { state.groups.filter { allUnknown || !it.unknownType }.sumOf { it.reclaimable } }
     val totalFiles = remember(state.groups) { state.groups.sumOf { it.files.size } }
     val similarReclaim = remember(state.similarGroups) { state.similarGroups.sumOf { it.reclaimable } }
     val similarPhotos = remember(state.similarGroups) { state.similarGroups.sumOf { it.photos.size } }
 
-    val nothingAtAll = state.groups.isEmpty() &&
-        (!state.similarScanned || (!state.similarRunning && state.similarGroups.isEmpty()))
-    if (nothingAtAll) {
-        Column(Modifier.fillMaxSize()) {
-            TopRow(onBack = vm::leaveResults, onTune = null)
-            val limited = state.access == StorageAccess.MEDIA
-            if (limited) {
-                LimitedAccessBanner(onUpgradeAccess, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-            }
-            EmptyState(
-                icon = Icons.Rounded.AutoAwesome,
-                title = "Nothing to clean",
-                subtitle = if (limited) "No duplicate photos or videos." else "No duplicates here. Your storage is tidy.",
-                modifier = Modifier.weight(1f),
-                actionLabel = "Back to Home",
-                onAction = vm::leaveResults
-            )
-        }
-        return
-    }
-
-    val onTune: (() -> Unit)? = if (similarTab) null else ({ showSheet = true })
-
     Column(Modifier.fillMaxSize()) {
-        TopRow(onBack = vm::leaveResults, onTune = onTune)
-        if (state.similarScanned) ResultsTabs(state, vm)
+        TypeHeader(state, vm) {
+            if (!similarTab && state.groups.isNotEmpty()) {
+                IconButton(onClick = { showSheet = true }) { Icon(Icons.Rounded.Tune, "Choose what to keep") }
+            }
+        }
 
         val many = if (similarTab) state.similarGroups.size > LONG_LIST else state.groups.size > LONG_LIST
         // The card with the open file.
@@ -172,22 +146,17 @@ fun ResultsScreen(
             if (similarTab) {
                 similarItems(
                     state, vm, imageLoader, pro, similarReclaim, similarPhotos,
-                    only = only, onOnly = if (many) toggleOnly else null
+                    only = only, onOnly = if (many) toggleOnly else null,
+                    onAllowAll = onUpgradeAccess.takeIf { state.onlyChosen }
                 ) { previewPath = it }
             } else if (state.groups.isEmpty()) {
                 line("identical-empty") {
-                    Column(
-                        Modifier.fillMaxWidth().padding(vertical = 56.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        IconCircle(Icons.Rounded.AutoAwesome, size = 72.dp)
-                        Spacer(Modifier.height(16.dp))
-                        Text("No exact copies", style = MaterialTheme.typography.titleMedium)
-                    }
+                    if (state.onlyChosen) NothingInChosen(onUpgradeAccess)
+                    else NothingHere(if (limited) "No duplicate photos or videos" else "No duplicates", "Every file is here only once.")
                 }
             } else {
                 line("hero") {
-                    HeroSummary(state, totalReclaim, "can be reclaimed · ${formatCount(totalFiles)} files in ${countOf(state.groups.size, "group")}", pro)
+                    HeroSummary(state, totalReclaim, "${if (allUnknown) "in extra copies to look through" else "can be reclaimed"} · ${formatCount(totalFiles)} files in ${countOf(state.groups.size, "group")}", pro)
                 }
                 if (kindCounts.size > 1) {
                     line("filters") {
@@ -199,7 +168,8 @@ fun ResultsScreen(
                         ReviewBanner(reviewCount, state.reviewOnly, vm::toggleReviewOnly)
                     }
                 }
-                if (state.scopedGroups.size >= BULK_FROM && !state.reviewOnly) {
+                // Nothing to select at once when every group is of an unknown type.
+                if (state.scopedGroups.size >= BULK_FROM && !state.reviewOnly && state.scopedGroups.any { !it.unknownType }) {
                     line("select-all") {
                         val picks = remember(state.groups, state.typeFilter, state.keepRule, state.keepFolder, state.smart) { vm.picks(state) }
                         val on = remember(state.groups, state.typeFilter, state.selected) { state.selectionSummary().files.map { it.path } }
@@ -213,14 +183,13 @@ fun ResultsScreen(
                     GroupCard(group, state, imageLoader, vm) { previewPath = it.path }
                 }
             }
-            // After the results, not before: they came for these, and the rest is an extra.
-            if (state.access == StorageAccess.MEDIA && !similarTab) {
-                line("limited") { LimitedAccessBanner(onUpgradeAccess) }
+            if (limited && !similarTab && !(state.onlyChosen && state.groups.isEmpty())) {
+                line("limited") { LimitedAccessBanner(state.onlyChosen, onUpgradeAccess) }
             }
         }
         }
 
-        BottomBar(state, summary, breakdown) {
+        BottomBar(state, summary, scanning = similarTab && state.similarRunning && state.isPro) {
             when {
                 !state.fits(summary.bytes) -> pro.openPaywall()
                 state.cleanNeedsConfirm(summary) -> confirming = true
@@ -232,29 +201,7 @@ fun ResultsScreen(
     // Preview
     previewPath?.let { path ->
         if (similarTab) {
-            val group = state.similarGroups.firstOrNull { g -> g.photos.any { it.file.path == path } }
-            if (group != null) {
-                val photos = group.photos
-                val idx = photos.indexOfFirst { it.file.path == path }.coerceAtLeast(0)
-                val cur = photos[idx]
-                val remove = cur.file.path in state.similarSelected
-                PreviewDialog(
-                    files = photos.map { it.file },
-                    index = idx,
-                    imageLoader = imageLoader,
-                    statusText = (if (remove) "Will be cleaned" else "Keep") +
-                        " · ${cur.width}×${cur.height} · ${formatSize(cur.file.size)}" + (if (idx == 0) " · Best shot" else ""),
-                    statusIsWarning = remove,
-                    actionLabel = if (remove) "Keep this" else "Clean this",
-                    actionIcon = if (remove) Icons.Rounded.Check else Icons.Rounded.Delete,
-                    actionEnabled = true,
-                    onIndex = { previewPath = photos[it].file.path },
-                    onAction = { vm.toggleSimilar(cur.file) },
-                    onClose = { previewPath = null }
-                )
-            } else {
-                LaunchedEffect(path) { previewPath = null }
-            }
+            SimilarPreview(state, path, imageLoader, vm) { previewPath = it }
         } else {
             val group = state.groups.firstOrNull { g -> g.files.any { it.path == path } }
             if (group != null) {
@@ -345,42 +292,6 @@ fun ResultsScreen(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun ResultsTabs(state: UiState, vm: MainViewModel) {
-    val index = if (state.resultsTab == ResultsTab.SIMILAR) 1 else 0
-    TabRow(selectedTabIndex = index, containerColor = Color.Transparent) {
-        SectionTab(
-            selected = index == 0,
-            onClick = { vm.setResultsTab(ResultsTab.IDENTICAL) },
-            icon = { Icon(Icons.Rounded.ContentCopy, null, Modifier.size(20.dp)) },
-            text = "Exact copies ${formatCount(state.groups.size)}"
-        )
-        SectionTab(
-            selected = index == 1,
-            onClick = { vm.setResultsTab(ResultsTab.SIMILAR) },
-            icon = {
-                if (state.similarRunning) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                else Icon(
-                    if (state.similarLocked) Icons.Rounded.Lock else Icons.Rounded.PhotoLibrary,
-                    null, Modifier.size(20.dp)
-                )
-            },
-            text = if (state.similarRunning) "Similar" else "Similar ${formatCount(state.similarGroups.size)}"
-        )
-    }
-}
-
-@Composable
-private fun TopRow(onBack: () -> Unit, onTune: (() -> Unit)?) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
-        Text("Duplicates", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-        if (onTune != null) {
-            IconButton(onClick = onTune) { Icon(Icons.Rounded.Tune, "Choose what to keep") }
         }
     }
 }
@@ -502,13 +413,13 @@ private fun GroupCard(
     onPreview: (MediaFile) -> Unit
 ) {
     val choice = if (state.keepRule == KeepRule.SMART) state.choiceFor(group) else null
-    val needsReview = choice?.confident == false && group.files.none { it.path in state.reviewed }
+    val needsReview = !group.unknownType && choice?.confident == false && group.files.none { it.path in state.reviewed }
     val files = remember(group) { group.files.sortedBy { it.dateModified } }
     val anySelected = files.any { it.path in state.selected }
 
     FileGroupCard(
         title = "${group.files.size} copies · ${formatSize(group.size)} each",
-        subtitle = choice?.reason,
+        subtitle = if (group.unknownType && !anySelected) UNKNOWN_TYPE_NOTE else choice?.reason,
         hint = if (needsReview) "Not sure which to keep. Take a look" else null,
         onHintAccept = { vm.markReviewed(group) },
         // One tap either way: keep every copy, or go back to keeping one.
@@ -546,7 +457,6 @@ private fun GroupCard(
 internal fun BottomBar(
     state: UiState,
     summary: com.dpjha.cloneout.SelectionSummary,
-    breakdown: String? = null,
     /** Files are still being found: choosing is fine, cleaning has to wait. */
     scanning: Boolean = false,
     onClean: () -> Unit
@@ -575,7 +485,7 @@ internal fun BottomBar(
                     )
                     if (summary.count > 0) {
                         Text(
-                            breakdown ?: "${countOf(summary.count, "file")} selected",
+                            "${countOf(summary.count, "file")} selected",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

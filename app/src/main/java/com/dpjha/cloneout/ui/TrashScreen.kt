@@ -27,7 +27,6 @@ import androidx.compose.material.icons.rounded.RestoreFromTrash
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -99,6 +98,7 @@ fun TrashScreen(state: UiState, vm: MainViewModel, imageLoader: ImageLoader) {
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            CloseOnBack { menu = false }
                             DropdownMenuItem(
                                 text = { Text("Restore all") },
                                 leadingIcon = { Icon(Icons.Rounded.Restore, null) },
@@ -165,7 +165,7 @@ fun TrashScreen(state: UiState, vm: MainViewModel, imageLoader: ImageLoader) {
                             .padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Checkbox(checked = checked, onCheckedChange = { vm.toggleTrashSelect(file.path) })
+                        RoundTick(checked, { vm.toggleTrashSelect(file.path) })
                         FileThumb(file, imageLoader)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {

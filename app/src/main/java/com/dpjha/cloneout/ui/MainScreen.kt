@@ -1,5 +1,6 @@
 package com.dpjha.cloneout.ui
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -55,7 +56,7 @@ fun MainScreen(
     val inFlow = state.tab == Tab.HOME && state.phase != Phase.IDLE
 
     BackHandler(enabled = state.tab != Tab.HOME || state.phase == Phase.RESULTS || state.phase == Phase.TOOL || state.phase == Phase.CLOUD) {
-        if (state.tab != Tab.HOME) vm.setTab(Tab.HOME) else vm.leaveResults()
+        if (state.tab != Tab.HOME) vm.setTab(Tab.HOME) else vm.back()
     }
 
     LaunchedEffect(state.message) {
@@ -91,7 +92,8 @@ fun MainScreen(
             onScan = { slide -> vm.leaveWelcome("scan", slide); onScan(null) },
             onCloud = { id, slide -> vm.leaveWelcome(id, slide); vm.openCloud(id) },
             onSkip = { slide -> vm.leaveWelcome("skip", slide) },
-            onBack = { slide -> vm.leaveWelcome("back", slide) }
+            onBack = { slide -> vm.leaveWelcome("back", slide) },
+            hint = promptHint(state.access)
         )
         return
     }
@@ -138,7 +140,10 @@ fun MainScreen(
                 Tab.HOME -> when (state.phase) {
                     Phase.IDLE -> HomeScreen(state, vm, onScan, onUpgradeAccess)
                     Phase.SCANNING -> ScanningScreen(state, vm)
-                    Phase.RESULTS -> ResultsScreen(state, vm, imageLoader, pro, onUpgradeAccess)
+                    Phase.RESULTS -> if (state.overview) Column {
+                        StorageHeader(state.storageName, vm::back, icon = { OpenStorageIcon(state) })
+                        OverviewScreen(state, vm, imageLoader, onUpgradeAccess, Modifier.weight(1f))
+                    } else ResultsScreen(state, vm, imageLoader, pro, onUpgradeAccess)
                     Phase.TOOL -> ToolScreen(state, vm, imageLoader, pro, onUpgradeAccess)
                     Phase.CLOUD -> CloudScreen(state, vm, imageLoader, pro, onCheckPhone, onUpgradeAccess)
                 }

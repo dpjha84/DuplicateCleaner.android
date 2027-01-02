@@ -2,6 +2,12 @@
 
 package com.dpjha.cloneout.ui
 
+import com.dpjha.cloneout.canChangeTicks
+import com.dpjha.cloneout.junk
+import com.dpjha.cloneout.type
+import com.dpjha.cloneout.junkReason
+import com.dpjha.cloneout.oldDays
+import com.dpjha.cloneout.orders
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -49,7 +55,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.ImageLoader
 import com.dpjha.cloneout.MainViewModel
+import com.dpjha.cloneout.Place
 import com.dpjha.cloneout.QuickPick
+import com.dpjha.cloneout.WA_LARGE_FLOOR
 import com.dpjha.cloneout.UiState
 import com.dpjha.cloneout.data.FileKind
 import com.dpjha.cloneout.data.MediaFile
@@ -64,9 +72,10 @@ import com.dpjha.cloneout.formatSize
 import java.text.DateFormat
 import java.util.Date
 
+private val WA_SIZES = listOf(WA_LARGE_FLOOR to "5 MB+", 10L shl 20 to "10 MB+", 50L shl 20 to "50 MB+", 100L shl 20 to "100 MB+")
 private val LARGE_SIZES = listOf(50L shl 20 to "50 MB+", 100L shl 20 to "100 MB+", 500L shl 20 to "500 MB+", 1024L shl 20 to "1 GB+")
 
-/** Large files and WhatsApp media: a plain list of files, nothing selected until the user picks. */
+/** Screenshots, large files, and old and sent WhatsApp files: a plain list, with what is likely junk ticked ([junk]). */
 @Composable
 fun ToolScreen(
     state: UiState,
@@ -79,9 +88,11 @@ fun ToolScreen(
     var confirming by rememberSaveable { mutableStateOf(false) }
     var previewPath by rememberSaveable { mutableStateOf<String?>(null) }
 
-    val visible = remember(state.toolFiles, state.largeMinBytes, state.toolKind, state.waCategory, state.tool) {
-        state.toolVisible
+    val forYou = remember(state.toolFiles, state.groups, state.tool, state.tickRules) { state.tickedList(tool.type, state.toolFiles).selected }
+    val visible = remember(forYou, state.toolFiles, state.largeMinBytes, state.toolKind, state.waCategory, state.tool, state.fileOrder) {
+        state.ordered(state.toolShown, forYou)
     }
+    val pictures = remember(visible) { allPictures(visible) }
     /** "Only selected" is on: what was selected at that moment. Another filter starts afresh. */
     var only by remember(state.toolFiles, state.largeMinBytes, state.toolKind, state.waCategory, state.tool) { mutableStateOf<Set<String>?>(null) }
     val summary = remember(visible, state.toolSelected) { state.toolSummary(visible) }
@@ -89,19 +100,18 @@ fun ToolScreen(
     val limitedText = if (state.access != StorageAccess.MEDIA) null else when (tool) {
         Tool.LARGE -> "Allow full access to also list large documents, downloads and other files."
         Tool.WHATSAPP -> "Allow full access to also check WhatsApp documents, voice notes and files you sent."
-        Tool.SCREENSHOTS -> null
+        // The banner has its own words when only some photos were chosen.
+        Tool.SCREENSHOTS -> if (state.onlyChosen) "" else null
     }
-    val title = when (tool) {
-        Tool.LARGE -> "Large files"
-        Tool.WHATSAPP -> "WhatsApp"
-        Tool.SCREENSHOTS -> "Screenshots"
+    val picks = remember(visible, state.tool) {
+        QuickPick.entries.map { it to state.quickPickFiles(it, visible) }.filter { it.second.isNotEmpty() }
+    }.map { (pick, files) ->
+        Pick(if (pick == QuickPick.OLD) olderThan(state.cleanType.oldDays) else "Sent by you", files) { vm.toggleQuickPick(pick) }
     }
+    val wa = state.place == Place.WHATSAPP
 
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = vm::leaveResults) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
-            Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-        }
+        TypeHeader(state, vm)
 
         when {
             state.toolRunning -> {
@@ -116,8 +126,7 @@ fun ToolScreen(
                         when {
                             tool == Tool.LARGE -> "Looking for large files…"
                             tool == Tool.SCREENSHOTS -> "Looking for screenshots…"
-                            state.toolHashing -> "Finding duplicate copies…"
-                            else -> "Looking through WhatsApp media…"
+                            else -> "Looking through WhatsApp…"
                         },
                         style = MaterialTheme.typography.titleMedium
                     )
@@ -129,53 +138,44 @@ fun ToolScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Spacer(Modifier.height(24.dp))
-                    OutlinedButton(onClick = vm::leaveResults) {
-                        Icon(Icons.Rounded.Close, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Cancel")
-                    }
                 }
             }
 
+            state.toolFiles.isEmpty() && state.onlyChosen -> EmptyState(
+                Icons.Rounded.Search, CHOSEN_EMPTY_TITLE, CHOSEN_EMPTY_TEXT, Modifier.weight(1f), CHOSEN_EMPTY_ACTION, onUpgradeAccess
+            )
+
             state.toolFiles.isEmpty() -> {
                 if (limitedText != null) {
-                    LimitedAccessBanner(onUpgradeAccess, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), limitedText)
+                    LimitedAccessBanner(state.onlyChosen, onUpgradeAccess, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), limitedText)
                 }
                 EmptyState(
                     icon = Icons.Rounded.Search,
                     title = when (tool) {
                         Tool.LARGE -> if (limitedText != null) "No large photos or videos" else "No large files"
-                        Tool.WHATSAPP -> if (limitedText != null) "No WhatsApp photos or videos" else "No WhatsApp media found"
+                        Tool.WHATSAPP -> "Nothing old or sent"
                         Tool.SCREENSHOTS -> "No screenshots"
                     },
                     subtitle = when (tool) {
-                        Tool.LARGE -> "Nothing over 50 MB turned up on your device."
-                        Tool.WHATSAPP -> "WhatsApp isn't installed here, or it hasn't saved any media on this device."
+                        Tool.LARGE -> if (wa) "Nothing over 5 MB in WhatsApp." else "Nothing over 50 MB turned up on your device."
+                        Tool.WHATSAPP -> "No WhatsApp files older than 3 months, and none that you sent."
                         Tool.SCREENSHOTS -> "There are no screenshots on this device."
                     },
-                    actionLabel = "Back to Home",
-                    onAction = vm::leaveResults,
                     modifier = Modifier.weight(1f)
                 )
             }
 
             else -> {
-                AdaptiveList(Modifier.weight(1f), spacing = 8.dp, open = previewPath) {
+                AdaptiveList(Modifier.weight(1f), spacing = 8.dp, open = previewPath, tiles = pictures) {
                     line("hero") {
                         HeroSummary(
                             state,
                             visible.sumOf { it.size },
                             "in ${formatCount(visible.size)} " + when (tool) {
                                 Tool.LARGE -> "large files"
-                                Tool.WHATSAPP -> "WhatsApp files"
+                                Tool.WHATSAPP -> "old or sent files"
                                 Tool.SCREENSHOTS -> "screenshots"
-                            } + when {
-                                state.toolDupes.isNotEmpty() && state.toolSelected.containsAll(state.toolDupes) ->
-                                    " · extra copies are selected, one of each stays"
-                                state.toolSelected.isEmpty() -> " · nothing is selected yet"
-                                else -> ""
-                            },
+                            } + if (state.toolSelected.isEmpty()) " · nothing is selected yet" else "",
                             pro
                         )
                     }
@@ -186,10 +186,12 @@ fun ToolScreen(
                             Tool.SCREENSHOTS -> Unit
                         }
                     }
-                    if (tool != Tool.LARGE) {
-                        line("quick-picks") { QuickPicks(state, visible, vm) }
+                    if (visible.size > 1) {
+                        line("quick-picks") { QuickPicks(picks, state.toolSelected, state.order, state.cleanType.orders, vm::setOrder) }
                     }
-                    if (tool == Tool.WHATSAPP) {
+                    val ticked = forYou.any { it in state.toolSelected }
+                    if (ticked || state.cleanType.canChangeTicks(state.place)) line("ticked") { TickedNote(state.cleanType, state.place, state.tickRules, ticked, vm::setTickRules) }
+                    if (wa) {
                         line("wa-note") {
                             Text(
                                 "Chats stay. Cleaned photos and videos show as missing inside WhatsApp, and " +
@@ -219,10 +221,14 @@ fun ToolScreen(
                             )
                         }
                         items(only?.let { o -> visible.filter { it.path in o } } ?: visible, key = { it.path }) { file ->
-                            ToolRow(
+                            ListedFile(
                                 file = file,
-                                tool = tool,
-                                duplicate = file.path in state.toolDupes,
+                                asPicture = pictures,
+                                note = listOfNotNull(
+                                    if (file.path in state.toolDupes) "Extra copy" else if (tool == Tool.LARGE && !pictures) state.cleanType.junkReason(file, state.tickRules) else null,
+                                    "Sent by you".takeIf { wa && isWaSent(file.path) }
+                                ).joinToString(" · ").ifEmpty { null },
+                                showFolder = tool == Tool.LARGE && !wa,
                                 selected = file.path in state.toolSelected,
                                 imageLoader = imageLoader,
                                 onPreview = { previewPath = file.path },
@@ -231,7 +237,7 @@ fun ToolScreen(
                         }
                     }
                     if (limitedText != null) {
-                        line("limited") { LimitedAccessBanner(onUpgradeAccess, text = limitedText) }
+                        line("limited") { LimitedAccessBanner(state.onlyChosen, onUpgradeAccess, text = limitedText) }
                     }
                 }
                 // Always asks: these aren't duplicates, often the only copy.
@@ -254,7 +260,7 @@ fun ToolScreen(
                 imageLoader = imageLoader,
                 statusText = if (on) "Selected to clean" else "Not selected",
                 statusIsWarning = on,
-                actionLabel = if (on) "Keep this file" else "Select to clean",
+                actionLabel = if (on) "Keep this" else "Clean this",
                 actionIcon = if (on) Icons.Rounded.Check else Icons.Rounded.Delete,
                 actionEnabled = true,
                 onIndex = { previewPath = visible[it].path },
@@ -276,44 +282,6 @@ fun ToolScreen(
     }
 }
 
-/**
- * One-tap selections. A chip is on when every file it matches (among those shown) is selected;
- * tapping it selects them all, or unselects them when it is on.
- */
-@Composable
-private fun QuickPicks(state: UiState, visible: List<MediaFile>, vm: MainViewModel) {
-    val picks = remember(visible, state.toolDupes, state.tool) {
-        listOf(QuickPick.DUPLICATES, QuickPick.OLD, QuickPick.SENT)
-            .map { it to state.quickPickFiles(it, visible) }
-            .filter { it.second.isNotEmpty() }
-    }
-    if (picks.isEmpty()) return
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        SectionTitle("Quick select")
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            picks.forEach { (pick, files) ->
-                val on = files.all { it.path in state.toolSelected }
-                FilterChip(
-                    selected = on,
-                    onClick = { vm.toggleQuickPick(pick) },
-                    label = {
-                        Text(
-                            when (pick) {
-                                QuickPick.DUPLICATES -> "Extra copies"
-                                QuickPick.OLD -> if (state.oldDays >= 90) "Older than 3 months" else "Older than ${state.oldDays} days"
-                                QuickPick.SENT -> "Sent by you"
-                            } + " · " + formatSize(files.sumOf { it.size })
-                        )
-                    },
-                    leadingIcon = if (on) {
-                        { Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) }
-                    } else null
-                )
-            }
-        }
-    }
-}
-
 @Composable
 private fun LargeFilters(state: UiState, vm: MainViewModel) {
     // Types present among the files that pass the size filter.
@@ -322,7 +290,7 @@ private fun LargeFilters(state: UiState, vm: MainViewModel) {
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LARGE_SIZES.forEach { (bytes, label) ->
+            (if (state.place == Place.WHATSAPP) WA_SIZES else LARGE_SIZES).forEach { (bytes, label) ->
                 FilterChip(
                     selected = state.largeMinBytes == bytes,
                     onClick = { vm.setLargeMin(bytes) },
@@ -372,25 +340,3 @@ private fun WhatsAppFilters(state: UiState, vm: MainViewModel) {
         }
     }
 }
-
-@Composable
-private fun ToolRow(
-    file: MediaFile,
-    tool: Tool,
-    duplicate: Boolean,
-    selected: Boolean,
-    imageLoader: ImageLoader,
-    onPreview: () -> Unit,
-    onToggle: () -> Unit
-) = FileSelectRow(
-    file = file,
-    facts = listOfNotNull(
-        "Extra copy".takeIf { duplicate },
-        "Sent by you".takeIf { tool == Tool.WHATSAPP && isWaSent(file.path) }
-    ).joinToString(" · ").ifEmpty { null },
-    showFolder = tool == Tool.LARGE,
-    selected = selected,
-    imageLoader = imageLoader,
-    onPreview = onPreview,
-    onToggle = onToggle
-)

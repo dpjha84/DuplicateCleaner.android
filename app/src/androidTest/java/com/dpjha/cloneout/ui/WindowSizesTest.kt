@@ -130,7 +130,7 @@ class WindowSizesTest {
         for ((s, beside) in listOf(PHONE to false, FOLDABLE to false, TABLET_UPRIGHT to false, PHONE_ON_ITS_SIDE to true, TABLET to true)) {
             size(s)
             val scan = rule.onNodeWithText("Find duplicates").box()
-            val quick = rule.onNodeWithText("Quick cleanups").box()
+            val quick = rule.onNodeWithText("Also clean").box()
             assertEquals("cleanups beside the scan in $s", beside, quick.left > scan.right)
         }
     }

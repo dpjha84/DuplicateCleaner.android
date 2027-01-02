@@ -23,11 +23,14 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.swipe
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.dpjha.cloneout.MainViewModel
+import com.dpjha.cloneout.Phase
+import com.dpjha.cloneout.type
 import com.dpjha.cloneout.ResultsTab
 import com.dpjha.cloneout.Tab
 import com.dpjha.cloneout.billing.Entitlements
@@ -109,9 +112,14 @@ class AllListsTest {
     private fun shows(what: SemanticsMatcher) = rule.onAllNodes(what).fetchSemanticsNodes().isNotEmpty()
 
     private fun dragToEnd(last: SemanticsMatcher) {
+        // The handle goes when the list has been still for a moment, and waiting for a busy page takes longer than that.
+        rule.mainClock.autoAdvance = false
+        list().performScrollToIndex(12)
+        rule.mainClock.advanceTimeBy(100)
         rule.onNodeWithContentDescription("Scroll quickly").performTouchInput {
             swipe(center, center.copy(y = center.y + 10_000f), 500)
         }
+        rule.mainClock.autoAdvance = true
         rule.waitForIdle()
         assertTrue("the last one is on screen", shows(last))
     }
@@ -144,7 +152,7 @@ class AllListsTest {
         }
         // All of a different size: nothing to compare. Over the 100 MB that Large files starts with.
         return (1..n).map {
-            MediaFile("$folder/pic$it.jpg", "pic$it.jpg", (200L shl 20) + it, FileKind.IMAGE, System.currentTimeMillis(), folder)
+            MediaFile("$folder/pic$it.jpg", "pic$it.jpg", (200L shl 20) + it, FileKind.IMAGE, if (tool == Tool.WHATSAPP) 1_600_000_000_000L else System.currentTimeMillis(), folder)
         }
     }
 
@@ -152,28 +160,33 @@ class AllListsTest {
         start()
         listed = files(tool, n)
         rule.runOnIdle { vm.openTool(tool) }
-        rule.waitUntil(20_000) { !vm.state.value.toolRunning }
+        // WhatsApp opens on its cards; the list is one of them.
+        rule.waitUntil(20_000) { vm.state.value.run { !toolRunning && phase != Phase.SCANNING } }
+        rule.runOnIdle { vm.showType(tool.type) }
         rule.waitForIdle()
         return listed
     }
 
     private fun toolWithMany(tool: Tool) {
         val all = open(tool, 1_500)
+        // Old chat photos and all screenshots start ticked, other new pictures don't.
+        if (tool != Tool.LARGE) { scrollTo("1,500 of 1,500 selected"); tap("Clear") }
         scrollTo("0 of 1,500 selected")
         tap("Select all")
         rule.runOnIdle { assertEquals(1_500, vm.state.value.toolSelected.size) }
         tap("Clear")
         rule.runOnIdle { assertTrue(vm.state.value.toolSelected.isEmpty()) }
-        dragToEnd(hasText("pic1500.jpg"))
+        dragToEnd(hasContentDescription("pic1500.jpg"))
         val one = all[1_000]
         rule.runOnIdle { vm.toggleTool(one) }
-        filterAndBack(hasText("pic1.jpg"), hasText(one.name), "1 of 1,500 selected") { vm.toggleTool(one) }
+        filterAndBack(hasContentDescription("pic1.jpg"), hasContentDescription(one.name), "1 of 1,500 selected") { vm.toggleTool(one) }
     }
 
     private fun toolWithFew(tool: Tool) {
         val all = open(tool, 3)
         rule.runOnIdle { vm.toggleTool(all[0]) }
-        scrollTo("1 of 3 selected")
+        // Old chat photos and all screenshots start ticked: the tap unticks one.
+        scrollTo(if (tool != Tool.LARGE) "2 of 3 selected" else "1 of 3 selected")
         rule.onNodeWithContentDescription("Show only selected").assertDoesNotExist()
         rule.onNodeWithContentDescription("Scroll quickly").assertDoesNotExist()
     }
@@ -230,7 +243,9 @@ class AllListsTest {
         rule.onNodeWithText("of 4 selected", substring = true).assertDoesNotExist()
         // Pro cleans these: no choice for all of them that then can't be used.
         showSimilar(40)
+        list().performScrollToIndex(12)
         rule.onNodeWithContentDescription("Scroll quickly").assertExists()
+        list().performScrollToIndex(0)
         rule.onAllNodes(hasText("Select all")).assertCountEquals(0)
         rule.onAllNodes(hasText("Clear")).assertCountEquals(0)
     }

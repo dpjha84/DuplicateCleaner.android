@@ -25,6 +25,9 @@ data class DuplicateGroup(
     /** Type of the group, taken from its first file. */
     val kind: FileKind get() = files.first().kind
 
+    /** Nobody knows what these are for: an app or game may need the same file in several places. Never picked for the user. */
+    val unknownType: Boolean get() = files.all { it.kind == FileKind.OTHER }
+
     /**
      * Copies are byte-identical, so a copy without a known extension (WhatsApp's "Sent" folder saves
      * documents as "DOC-…-WA0000." with none) is the same type as the copies that have one.
@@ -36,6 +39,12 @@ data class DuplicateGroup(
     }
 }
 
+/**
+ * What a scan looks at unless the user says otherwise. Files of an unknown type often belong to an app or a game that
+ * needs every copy, so they are left out.
+ */
+val USUAL_KINDS: Set<FileKind> = FileKind.entries.toSet() - FileKind.OTHER
+
 data class ScanProgress(
     val message: String = "Starting…",
     val done: Long = 0,
@@ -44,8 +53,11 @@ data class ScanProgress(
     val isBytes: Boolean = false
 )
 
+/** Said of a group with [DuplicateGroup.unknownType]. */
+const val UNKNOWN_TYPE_NOTE = "Unknown file type: nothing is picked for you"
+
 fun kindOfExtension(ext: String): FileKind = when (ext.lowercase()) {
-    "jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "bmp" -> FileKind.IMAGE
+    "jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "bmp", "avif", "jfif" -> FileKind.IMAGE
     "mp4", "mkv", "mov", "avi", "3gp", "webm", "m4v" -> FileKind.VIDEO
     "mp3", "m4a", "aac", "wav", "flac", "ogg", "opus", "amr" -> FileKind.AUDIO
     "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv", "rtf",

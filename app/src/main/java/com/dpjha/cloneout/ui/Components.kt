@@ -2,8 +2,6 @@ package com.dpjha.cloneout.ui
 
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.material3.LeadingIconTab
-import androidx.compose.material3.Tab
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.Shape
@@ -30,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
@@ -40,11 +39,12 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.dpjha.cloneout.ui.theme.cardBorder
+import com.dpjha.cloneout.ui.theme.cardColors
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,7 +66,6 @@ import coil.request.CachePolicy
 import coil.request.ImageRequest
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.text.style.TextOverflow
 import com.dpjha.cloneout.formatSize
@@ -132,10 +131,13 @@ val LocalCloudPicture = staticCompositionLocalOf<(MediaFile, Int) -> String?> { 
 /**
  * What to load to show [file] at about [px] pixels: the file itself, or the provider's small picture for a
  * cloud file. Null when there is nothing to show. Cloud pictures are kept in memory only.
+ * [blurred]: too small to make anything out, for photos that need Pro.
  */
 @Composable
-fun pictureOf(file: MediaFile, px: Int): ImageRequest? {
+fun pictureOf(file: MediaFile, px: Int, blurred: Boolean = false): ImageRequest? {
     val b = ImageRequest.Builder(LocalContext.current).size(px).crossfade(true)
+    // Kept apart from the real picture: the loader is happy to use a bigger one it still has from another list.
+    if (blurred) b.memoryCacheKey("blurred:${file.path}:${file.dateModified}")
     if (file.remote == null) return b.data(File(file.path)).build()
     val url = LocalCloudPicture.current(file, px) ?: return null
     return b.data(url).diskCachePolicy(CachePolicy.DISABLED).build()
@@ -303,7 +305,7 @@ fun SelectAllRow(selected: Int, total: Int, only: Boolean = false, onOnly: (() -
     }
 }
 
-/** A file in a plain list: tap to preview, checkbox = clean this. [facts] follow its size and date. */
+/** A file in a plain list: tap to preview, tick = clean this. [facts] follow its size and date. */
 @Composable
 fun FileSelectRow(
     file: MediaFile,
@@ -321,7 +323,8 @@ fun FileSelectRow(
     Card(
         Modifier.fillMaxWidth().openMark(file.path, MaterialTheme.shapes.large).clickable(onClick = onPreview),
         shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+        colors = cardColors(),
+        border = cardBorder()
     ) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             FileThumb(file, imageLoader)
@@ -345,7 +348,7 @@ fun FileSelectRow(
                     )
                 }
             }
-            Checkbox(checked = selected, onCheckedChange = { onToggle() })
+            RoundTick(selected, onToggle)
         }
     }
 }
@@ -358,18 +361,6 @@ fun Modifier.openMark(path: String, shape: Shape = MaterialTheme.shapes.medium):
 }
 
 // ---- Small building blocks ----
-
-/** A tab of a results screen: icon above the label on a narrow window, before it on a wide one (saves height). */
-@Composable
-fun SectionTab(selected: Boolean, onClick: () -> Unit, icon: @Composable () -> Unit, text: String) {
-    val label = @Composable { Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-    if (LocalRoom.current.width >= MEDIUM_WIDTH) LeadingIconTab(selected, onClick, icon = icon, text = label)
-    else Tab(selected, onClick, icon = icon, text = label)
-}
-
-/** How high a row of [SectionTab]s is. */
-@Composable
-fun tabsHeight(): Dp = if (LocalRoom.current.width >= MEDIUM_WIDTH) 48.dp else 72.dp
 
 /** [second] under [first], or at the end of the same line when there is room. */
 @Composable
@@ -458,7 +449,8 @@ fun GradientCard(modifier: Modifier = Modifier, content: @Composable () -> Unit)
 fun StatCard(value: String, label: String, icon: ImageVector, modifier: Modifier = Modifier) {
     Card(
         modifier,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+        colors = cardColors(),
+        border = cardBorder()
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             IconCircle(icon, size = 38.dp)
@@ -470,6 +462,30 @@ fun StatCard(value: String, label: String, icon: ImageVector, modifier: Modifier
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1
             )
+        }
+    }
+}
+
+/** An empty list, inside a list that goes on below. */
+@Composable
+fun NothingHere(title: String, text: String?, actionLabel: String? = null, onAction: (() -> Unit)? = null) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        IconCircle(Icons.Rounded.AutoAwesome, size = 72.dp)
+        Spacer(Modifier.height(16.dp))
+        Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        if (text != null) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.widthIn(max = 480.dp)
+            )
+        }
+        if (actionLabel != null && onAction != null) {
+            Spacer(Modifier.height(20.dp))
+            Button(onClick = onAction) { Text(actionLabel) }
         }
     }
 }

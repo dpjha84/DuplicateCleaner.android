@@ -59,7 +59,7 @@ class DriveApiTest {
                 " mimeType = " in r.requestUrl!!.queryParameter("q")!! -> if (r.requestUrl!!.queryParameter("pageToken") == null) json(
                     """{"nextPageToken":"f2","files":[{"id":"d2","name":"Goa","mimeType":"application/vnd.google-apps.folder","parents":["d1"]}]}"""
                 ) else json("""{"files":[{"id":"d1","name":"Trips","mimeType":"application/vnd.google-apps.folder","parents":["root0"]}]}""")
-                r.requestUrl!!.queryParameter("pageToken") == null -> json("""{"nextPageToken":"p2","files":[${file("a")}]}""")
+                r.requestUrl!!.queryParameter("pageToken") == null -> json("""{"nextPageToken":"p2","files":[${file("a", ",\"imageMediaMetadata\":{\"width\":4000,\"height\":3000}")}]}""")
                 else -> json(
                     """{"files":[${file("b").replace("\"root0\"", "\"d2\"")}, ${file("c").replace("\"root0\"", "\"elsewhere\"")}]}"""
                 )
@@ -71,6 +71,8 @@ class DriveApiTest {
         assertEquals("My Drive/Trips/Goa", files["b"]!!.file.folder)
         assertEquals("Shared folder", files["c"]!!.file.folder)
         assertEquals("m", files["a"]!!.hash)
+        assertEquals(4000 to 3000, files["a"]!!.width to files["a"]!!.height)
+        assertEquals(0, files["b"]!!.width)
         assertEquals(FileKind.IMAGE, files["a"]!!.file.kind)
         assertEquals(1704164645000L, files["a"]!!.created)
         val q = seen.first { it.requestUrl!!.queryParameter("q") != null }.requestUrl!!
@@ -96,6 +98,18 @@ class DriveApiTest {
         assertEquals(setOf("a", "b"), r.done)
         assertEquals(1, r.failed)
         assertTrue(seen.all { it.method == "PATCH" && it.body.clone().readUtf8() == """{"trashed":true}""" })
+    }
+
+    @Test fun smallPicture_waitsWhenDriveIsLimiting_nullWhenTheAddressIsOld() = runBlocking {
+        var busy = 2
+        val api = api { r ->
+            if (r.path!!.startsWith("/old")) MockResponse().setResponseCode(403)
+            else if (busy-- > 0) MockResponse().setResponseCode(429) else MockResponse().setBody("pic")
+        }
+        assertEquals("pic", String(api.picture(server.url("/p").toString(), mapOf("Authorization" to "Bearer x"))!!))
+        assertEquals(3, seen.size)
+        assertEquals("Bearer x", seen.last().getHeader("Authorization"))
+        assertEquals(null, api.picture(server.url("/old").toString(), emptyMap()))
     }
 
     @Test fun waitsWhenDriveIsLimiting() = runBlocking {

@@ -1,5 +1,6 @@
 package com.dpjha.cloneout.ui
 
+import com.dpjha.cloneout.CleanType
 import android.Manifest
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
@@ -12,7 +13,9 @@ import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -95,7 +98,8 @@ class FirstScanTest {
     /** Waits for the photos in the results; if they don't show, says what Android had and what it showed the app. */
     private fun waitForResults(timeoutMs: Long) {
         try {
-            rule.waitUntilAtLeastOneExists(hasContentDescription("E2E_first.png"), timeoutMs)
+            rule.openCard(CleanType.DUPLICATES, timeoutMs)
+            rule.waitUntilAtLeastOneExists(hasContentDescription("E2E_first.png"), 20_000)
         } catch (e: ComposeTimeoutException) {
             // The log's scan_complete line has what the scan listed, and how often it asked.
             throw AssertionError(
@@ -104,19 +108,30 @@ class FirstScanTest {
         }
     }
 
-    /** Presses a button of Android's permission prompt, by its resource name. */
+    /**
+     * Presses a button of Android's permission prompt, by its resource name. Never repeats the tap that asked for it: a
+     * prompt that is slow on a cold emulator still comes, one that was never asked for doesn't.
+     */
     private fun pressPrompt(vararg ids: String) {
-        val end = System.currentTimeMillis() + 15_000
-        while (System.currentTimeMillis() < end) {
+        val from = System.currentTimeMillis()
+        while (System.currentTimeMillis() < from + 60_000) {
             // Every window: a busy emulator may put an unrelated "isn't responding" box on top.
             val roots = instr.uiAutomation.windows.mapNotNull { it.root }
             for (id in ids) for (root in roots) {
                 val node = root.findAccessibilityNodeInfosByViewId("com.android.permissioncontroller:id/$id")?.firstOrNull()
-                if (node != null && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return
+                if (node != null && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    println("Android's prompt was pressed after ${System.currentTimeMillis() - from} ms")
+                    return
+                }
+            }
+            // The box can also hide the prompt altogether: let the launcher carry on. Never for the app itself, that would be a bug.
+            instr.uiAutomation.windows.filter { w -> w.title?.toString().orEmpty().let { "isn't responding" in it && "Cloneout" !in it } }.forEach { w ->
+                w.root?.findAccessibilityNodeInfosByViewId("android:id/aerr_wait")?.firstOrNull()?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
             }
             Thread.sleep(100)
         }
-        error("Android's permission prompt didn't show ${ids.toList()}")
+        val windows = instr.uiAutomation.windows.map { "${it.title} (${it.root?.packageName})" }
+        error("Android's permission prompt didn't show ${ids.toList()}. On screen: $windows. In front: ${shell("dumpsys activity activities").lines().filter { "ResumedActivity" in it }}")
     }
 
     /** How many of this test's photos Android's index shows the app. */
@@ -134,6 +149,7 @@ class FirstScanTest {
             val next = rule.onAllNodesWithContentDescription("Next slide").fetchSemanticsNodes()
             if (next.isNotEmpty()) rule.onNodeWithContentDescription("Next slide").performClick()
         }
+        if (Build.VERSION.SDK_INT >= 34) rule.onNodeWithText("tap \"Allow all\"", substring = true).assertExists()
         rule.onNodeWithText("used on this device", substring = true).assertExists()
         rule.onNodeWithText("Scan my device").assertIsDisplayed().performClick()
         // No dialog of ours in between: Android's prompt is the first thing they see.
@@ -151,6 +167,25 @@ class FirstScanTest {
         val banner = hasText("Photos & videos only")
         rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(banner)
         rule.onNode(banner).assertExists()
+    }
+
+    /** Android 14+: the photos they chose are enough to work with. Nothing asks again by itself; one banner offers more. */
+    @Test
+    fun onlyChosenPhotos_areScannedWithoutAskingAgain() {
+        assumeTrue(Build.VERSION.SDK_INT >= 34)
+        rule.waitUntilAtLeastOneExists(hasText("Skip"), 20_000)
+        rule.onNodeWithText("Skip").performClick()
+        // What "Select photos" leaves the app with. (The photo picker itself differs per Android version.)
+        shell("pm grant ${instr.targetContext.packageName} android.permission.READ_MEDIA_VISUAL_USER_SELECTED")
+        rule.waitUntilAtLeastOneExists(SCAN_BUTTON, 20_000)
+        rule.onNode(SCAN_BUTTON).performClick()
+        // Only what they chose was looked at (here nothing), so it must not say the device is tidy.
+        rule.waitUntilAtLeastOneExists(hasText("Nothing to clean in the photos you chose"), 60_000)
+        rule.onAllNodesWithText("All tidy", substring = true).assertCountEquals(0)
+        rule.onNodeWithText("Allow all photos").performClick()
+        pressPrompt("permission_allow_all_button")
+        waitForResults(120_000)
+        rule.waitOnPage("Photos & videos only")
     }
 
     /** After two noes Android stops asking. Its settings page is the way back in, and the scan carries on from there. */

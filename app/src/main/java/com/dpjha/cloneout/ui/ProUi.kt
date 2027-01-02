@@ -2,6 +2,8 @@ package com.dpjha.cloneout.ui
 
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -78,6 +80,7 @@ fun BannerAd(modifier: Modifier = Modifier) {
  * The Pro screen. Over the free allowance it offers two choices: clean what fits free, or clean all of it
  * with Pro. Opened from elsewhere (Settings, the "free cleanup left" chip) it just offers Pro.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PaywallDialog(state: UiState, selected: SelectionSummary?, actions: ProActions) {
     val bytes = selected?.bytes ?: 0L
@@ -177,7 +180,8 @@ fun PaywallDialog(state: UiState, selected: SelectionSummary?, actions: ProActio
                         modifier = Modifier.fillMaxWidth(),
                         textAlign = TextAlign.Center
                     )
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    // With a big font they don't fit side by side.
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         TextButton(onClick = actions.restore) { Text("Restore purchase", maxLines = 1) }
                         TextButton(onClick = actions.closePaywall) { Text("Not now", maxLines = 1, softWrap = false) }
                     }

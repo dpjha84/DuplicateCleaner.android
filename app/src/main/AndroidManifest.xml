@@ -18,8 +18,8 @@
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
-    <!-- Android 14+: lets the app tell "Select photos" apart from "Allow all". Without it a few picked
-         photos would look like the whole library, and the scan would wrongly say "nothing to clean". -->
+    <!-- Android 14+: lets the app tell "Select photos" apart from "Allow all". The chosen photos are enough to work
+         with; a banner says that the results cover only those. -->
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
 
     <!-- Android 13+: the weekly "new duplicates" notification (asked once, after the first clean). -->
@@ -29,6 +29,13 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="com.google.android.gms.permission.AD_ID" />
+
+    <!-- Their icons are shown next to their names when they are installed. -->
+    <queries>
+        <package android:name="com.google.android.apps.docs" />
+        <package android:name="com.whatsapp" />
+        <package android:name="com.whatsapp.w4b" />
+    </queries>
 
     <application
         android:allowBackup="true"

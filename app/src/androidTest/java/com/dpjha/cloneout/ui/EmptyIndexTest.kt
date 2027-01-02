@@ -36,12 +36,14 @@ class EmptyIndexTest {
     /** Lists nothing for the first [emptyAnswers] listings, then [then]. */
     private inner class Index(val emptyAnswers: Int, val then: List<MediaFile>, val hasOtherPhotos: Boolean = false) : MediaIndex {
         @Volatile var listings = 0
+        /** Listings up to the last one for a duplicate scan. After it, the lists are counted. */
+        @Volatile var scans = 0
         @Volatile var phaseAtLast: Phase? = null
         private fun answer(): List<MediaFile> {
-            phaseAtLast = vm.state.value.phase
+            if (scans == 0 || listings < emptyAnswers) phaseAtLast = vm.state.value.phase
             return if (listings++ < emptyAnswers) emptyList() else then
         }
-        override suspend fun scanFiles(minBytes: Long, kinds: Set<FileKind>) = answer()
+        override suspend fun scanFiles(minBytes: Long, kinds: Set<FileKind>) = answer().also { scans = listings }
         override suspend fun toolFiles(tool: Tool) = answer()
         override suspend fun isEmpty() = !hasOtherPhotos && listings < emptyAnswers
     }
@@ -77,7 +79,7 @@ class EmptyIndexTest {
     }
 
     private fun scan() = time({ vm.startScan() }) { vm.state.value.phase == Phase.RESULTS }
-    private fun open(tool: Tool) = time({ vm.openTool(tool) }) { !vm.state.value.toolRunning }
+    private fun open(tool: Tool) = time({ vm.openTool(tool) }) { vm.state.value.run { !toolRunning && phase != Phase.SCANNING } }
 
     @Test
     fun scan_asksAgainWhenNothingIsListedAtFirst() {
@@ -86,7 +88,7 @@ class EmptyIndexTest {
         scan()
         assertEquals("the duplicates are found", 1, vm.state.value.groups.size)
         assertEquals("still the scanning screen while asking again", Phase.SCANNING, index.phaseAtLast)
-        assertEquals(3, index.listings)
+        assertEquals(3, index.scans)
     }
 
     @Test
@@ -95,7 +97,7 @@ class EmptyIndexTest {
         start(index)
         val took = scan()
         assertEquals(0, vm.state.value.groups.size)
-        assertEquals(1 + RELIST_TRIES, index.listings)
+        assertEquals(1 + RELIST_TRIES, index.scans)
         assertTrue("took $took ms", took < 8_000)
     }
 

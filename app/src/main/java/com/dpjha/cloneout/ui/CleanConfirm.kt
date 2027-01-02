@@ -14,12 +14,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.dpjha.cloneout.Place
 import com.dpjha.cloneout.SelectionSummary
 import com.dpjha.cloneout.UiState
 import com.dpjha.cloneout.cloud.CloudSection
 import com.dpjha.cloneout.data.CleanMode
 import com.dpjha.cloneout.data.StorageAccess
-import com.dpjha.cloneout.data.Tool
 import com.dpjha.cloneout.countOf
 import com.dpjha.cloneout.formatSize
 
@@ -33,12 +33,12 @@ fun CleanConfirmDialog(state: UiState, summary: SelectionSummary, onConfirm: () 
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(if (toTrash) Icons.Rounded.DeleteSweep else Icons.Rounded.DeleteForever, null) },
-        title = { Text(if (toTrash) "Move ${countOf(summary.count, "file")} to Trash?" else "Delete ${countOf(summary.count, "file")}?") },
+        title = { Text(if (cloud != null) "Move ${countOf(summary.count, "file")} to ${cloud.name}'s ${cloud.bin}?" else if (toTrash) "Move ${countOf(summary.count, "file")} to Trash?" else "Delete ${countOf(summary.count, "file")}?") },
         text = {
             Column {
                 Text(
                     formatSize(summary.bytes) + when {
-                        cloud != null -> " · you can undo, or restore them from ${cloud.name}'s trash for ${cloud.trashDays} days."
+                        cloud != null -> " · you can undo, or restore them from there for ${cloud.trashDays} days."
                         !toTrash -> " · this can't be undone."
                         byAndroid -> " · Android asks you to confirm, then keeps them in your device's trash for 30 days."
                         else -> " · you can undo, or restore them from Trash later."
@@ -53,9 +53,10 @@ fun CleanConfirmDialog(state: UiState, summary: SelectionSummary, onConfirm: () 
                     )
                 }
                 val warning = when {
-                    state.cloud.open != null && state.cloud.section == CloudSection.LARGE ->
+                    state.cloud.open != null && (state.cloud.section == CloudSection.LARGE || state.cloud.section == CloudSection.SCREENSHOTS) ->
                         "These are not duplicates: there may be no other copy. Check they're files you don't need."
-                    state.tool != null && state.tool != Tool.WHATSAPP ->
+                    state.tool != null && state.place == Place.WHATSAPP -> "There may be no other copy of some of these. Check they're files you don't need."
+                    state.tool != null ->
                         "These are not duplicates: once they're gone there is no other copy. Check they're files you don't need."
                     summary.fullyRemovedGroups == 1 -> "1 group will lose every copy."
                     summary.fullyRemovedGroups > 1 -> "${summary.fullyRemovedGroups} groups will lose every copy."
@@ -71,7 +72,7 @@ fun CleanConfirmDialog(state: UiState, summary: SelectionSummary, onConfirm: () 
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onConfirm) { Text(if (toTrash) "Move to Trash" else "Delete") } },
+        confirmButton = { TextButton(onClick = onConfirm) { Text(if (cloud != null) "Move to ${cloud.bin}" else if (toTrash) "Move to Trash" else "Delete") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }

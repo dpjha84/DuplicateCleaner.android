@@ -1,5 +1,6 @@
 package com.dpjha.cloneout.ui
 
+import com.dpjha.cloneout.CleanType
 import android.graphics.Bitmap
 import android.os.Build
 import android.os.Environment
@@ -126,7 +127,7 @@ class AccessAutoReturnTest {
         // …and the scan has started: Home's button goes away and the two copies turn up.
         rule.waitUntilDoesNotExist(SCAN_BUTTON, 10_000)
         try {
-            rule.waitUntilAtLeastOneExists(hasText("can be reclaimed", substring = true), 60_000)
+            rule.openCard(CleanType.DUPLICATES, 60_000)
             // Duplicates left on the phone by other tests may be listed above ours: scroll to it.
             val copy = hasContentDescription("E2E_return.png")
             rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(copy)

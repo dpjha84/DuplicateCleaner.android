@@ -46,6 +46,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import com.dpjha.cloneout.ui.theme.cardBorder
+import com.dpjha.cloneout.ui.theme.cardColors
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,7 +70,6 @@ import com.dpjha.cloneout.FREE_SIMILAR_GROUPS
 import com.dpjha.cloneout.MainViewModel
 import com.dpjha.cloneout.UiState
 import com.dpjha.cloneout.data.FileKind
-import com.dpjha.cloneout.data.Sensitivity
 import com.dpjha.cloneout.data.SimilarGroup
 import com.dpjha.cloneout.data.SimilarKind
 import com.dpjha.cloneout.data.SimilarPhoto
@@ -77,7 +78,7 @@ import com.dpjha.cloneout.formatCount
 import com.dpjha.cloneout.formatSize
 import java.io.File
 
-/** Everything the Similar tab shows, as items of the results list. */
+/** Everything the Similar photos page shows, as items of its list. */
 fun LazyGridScope.similarItems(
     state: UiState,
     vm: MainViewModel,
@@ -87,34 +88,21 @@ fun LazyGridScope.similarItems(
     photoCount: Int,
     only: Set<String>?,
     onOnly: (() -> Unit)?,
+    /** Set when only hand-picked photos were compared: asks for the rest. */
+    onAllowAll: (() -> Unit)? = null,
     onPreview: (String) -> Unit
 ) {
     if (state.similarRunning) {
-        line("similar-progress") { SimilarProgress(state.similarProgress) }
+        line("similar-progress") { SimilarProgress(state) }
     } else if (state.similarGroups.isNotEmpty()) {
         line("similar-hero") {
             HeroSummary(state, reclaim, "${formatCount(photoCount)} photos in ${countOf(state.similarGroups.size, "group")}", pro)
         }
     }
-    line("similar-level") { LevelChips(state.similarLevel, vm::setSimilarLevel) }
     if (!state.similarRunning && state.similarGroups.isEmpty()) {
         line("similar-empty") {
-            Column(
-                Modifier.fillMaxWidth().padding(vertical = 40.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                IconCircle(Icons.Rounded.AutoAwesome, size = 72.dp)
-                Spacer(Modifier.height(16.dp))
-                Text("No similar photos", style = MaterialTheme.typography.titleMedium)
-                if (state.similarLevel != Sensitivity.LOOSE) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "Try a looser match",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+            if (onAllowAll != null) NothingInChosen(onAllowAll)
+            else NothingHere("No similar photos", "Every photo here is one of a kind.")
         }
     }
     // Free users can't clean these, so there is nothing to choose for all of them.
@@ -128,7 +116,7 @@ fun LazyGridScope.similarItems(
     val visibleFull = if (state.isPro) state.similarGroups.size else minOf(FREE_SIMILAR_GROUPS, state.similarGroups.size)
     val full = state.similarGroups.take(visibleFull)
     items(only?.let { o -> full.filter { g -> g.photos.any { it.file.path in o } } } ?: full, key = { it.bestPath }) { group ->
-        SimilarGroupCard(group, state.similarSelected, imageLoader, vm, locked = false, onPreview = onPreview, onLocked = pro.openPaywall)
+        SimilarGroupCard(group, state.similarSelected, imageLoader, vm, locked = false, guarded = state.similarGuarded, onPreview = onPreview, onLocked = pro.openPaywall)
     }
     val lockedGroups = state.similarGroups.drop(visibleFull)
     if (lockedGroups.isNotEmpty()) {
@@ -160,21 +148,28 @@ private fun UnlockBanner(hidden: Int, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SimilarProgress(progress: Float) {
+private fun SimilarProgress(state: UiState) {
+    val progress = state.similarProgress
     Card(
         Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+        colors = cardColors(),
+        border = cardBorder()
     ) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconCircle(Icons.Rounded.PhotoLibrary)
                 Spacer(Modifier.width(12.dp))
-                Text(
-                    "Finding similar photos",
-                    style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.weight(1f)
-                )
+                Column(Modifier.weight(1f)) {
+                    Text("Comparing ${countOf(state.similarPhotos, "photo")}", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        if (state.similarGroups.isEmpty()) "Newest first. You can go back and clean something else meanwhile."
+                        else "${countOf(state.similarGroups.size, "group")} so far. You can go back and clean something else meanwhile.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
                 Text("${(progress * 100).toInt()}%", style = MaterialTheme.typography.titleSmall)
             }
             LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(8.dp))
@@ -182,25 +177,13 @@ private fun SimilarProgress(progress: Float) {
     }
 }
 
-@Composable
-private fun LevelChips(level: Sensitivity, onLevel: (Sensitivity) -> Unit) {
-    Row(
-        Modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(Icons.Rounded.Tune, "Match level", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        listOf(Sensitivity.STRICT to "Strict", Sensitivity.BALANCED to "Balanced", Sensitivity.LOOSE to "Loose")
-            .forEach { (l, label) ->
-                FilterChip(
-                    selected = level == l,
-                    onClick = { onLevel(l) },
-                    label = { Text(label) },
-                    leadingIcon = if (level == l) {
-                        { Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) }
-                    } else null
-                )
-            }
+/** Everything but the best is ticked. In the rare group where something isn't, the card says why, or it looks like a mistake. */
+internal fun whyNotTicked(group: SimilarGroup, selected: Set<String>, guarded: Set<String>): String? {
+    val open = group.photos.drop(1).filter { it.file.path !in selected }
+    return when {
+        open.any { it.file.path in guarded } -> "Shared with others: you choose"
+        open.any { !it.sure } -> "Documents: check the text first"
+        else -> null
     }
 }
 
@@ -211,6 +194,7 @@ private fun SimilarGroupCard(
     imageLoader: ImageLoader,
     vm: MainViewModel,
     locked: Boolean,
+    guarded: Set<String> = emptySet(),
     onPreview: (String) -> Unit,
     onLocked: () -> Unit
 ) {
@@ -222,6 +206,7 @@ private fun SimilarGroupCard(
             SimilarKind.SIMILAR -> "${group.photos.size} similar photos"
         },
         subtitle = group.reason,
+        hint = whyNotTicked(group, selected, guarded),
         locked = locked,
         // Same one-tap action as exact copies.
         actionLabel = if (anySelected) "Keep all" else "Keep best",
@@ -231,12 +216,15 @@ private fun SimilarGroupCard(
         TileStrip(group.photos, key = { it.file.path }) { photo ->
             MediaTile(
                 file = photo.file,
-                caption = "${"%.1f".format(photo.megapixels)} MP · ${formatSize(photo.file.size)}" +
-                    if (photo.blurry && photo.file.path != group.bestPath) " · Blurry" else "",
+                // One fact per line: with a big font the two together break in the middle of a number.
+                caption = (if (photo.blurry && photo.file.path != group.bestPath) "Blurry"
+                else (if (photo.megapixels < 10) "%.1f" else "%.0f").format(photo.megapixels) + " MP") + "\n" + formatSize(photo.file.size),
                 checked = !locked && photo.file.path in selected,
                 imageLoader = imageLoader,
                 onOpen = { if (locked) onLocked() else onPreview(photo.file.path) },
                 onToggle = { vm.toggleSimilar(photo.file) },
+                // What isn't ticked stays; only the one worth keeping needs a word.
+                badge = TileBadge.BEST.takeIf { photo.file.path == group.bestPath },
                 locked = locked
             )
         }

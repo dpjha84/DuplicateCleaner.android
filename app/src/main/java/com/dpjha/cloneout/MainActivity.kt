@@ -98,7 +98,7 @@ class MainActivity : ComponentActivity() {
 
     private fun refreshAccess(): StorageAccess {
         val access = StorageAccessCheck.current(this)
-        viewModel.setAccess(access)
+        viewModel.setAccess(access, StorageAccessCheck.onlySelectedPhotos(this))
         return access
     }
 
@@ -107,6 +107,9 @@ class MainActivity : ComponentActivity() {
 
     /** Whether Android offered to explain just before the prompt was shown (tells a no from a blocked prompt). */
     private var rationaleBefore = false
+
+    /** The prompt was opened to allow more photos than the chosen ones. */
+    private var widening = false
 
     private fun canExplain() = shouldShowRequestPermissionRationale(
         if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE
@@ -134,11 +137,8 @@ class MainActivity : ComponentActivity() {
             "granted" to ok, "partial" to partial, "for" to pendingName()
         )
         if (ok) {
-            runPending()
-            return
-        }
-        if (partial) {
-            viewModel.showMessage("Choose \"Allow all\" so Cloneout can compare all your photos")
+            // Asked for from Home's banner: other photos may be readable now, but nobody tapped a scan.
+            if (widening && viewModel.state.value.phase == Phase.IDLE) viewModel.refreshHome(force = true) else runPending()
             return
         }
         val prefs = Prefs(this)
@@ -300,6 +300,7 @@ class MainActivity : ComponentActivity() {
 
                     // Uses what they allowed, or asks: explained first if they said no before.
                     val withFiles: () -> Unit = {
+                        widening = false
                         val access = refreshAccess()
                         Telemetry.event("scan_tap", "for" to pendingName(), "access" to access.name.lowercase())
                         when {
@@ -339,9 +340,13 @@ class MainActivity : ComponentActivity() {
                             // From Home, coming back just refreshes the screen; no surprise scan. From results or a
                             // list, the same thing runs again, now over everything.
                             val s = viewModel.state.value
-                            pendingTool = s.tool
+                            pendingTool = if (s.place == Place.WHATSAPP && s.phase != Phase.IDLE) Tool.WHATSAPP else s.tool
                             pendingPhoneCheck = s.phase == Phase.CLOUD
-                            openAllFilesSettings(runAfter = s.phase != Phase.IDLE)
+                            if (s.onlyChosen) {
+                                // Android's own prompt again: all photos, or a different choice.
+                                widening = true
+                                askForFiles(filesLauncher)
+                            } else openAllFilesSettings(runAfter = s.phase != Phase.IDLE)
                         }
                     )
 

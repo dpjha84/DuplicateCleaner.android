@@ -1,14 +1,13 @@
-@file:OptIn(ExperimentalLayoutApi::class)
-
 package com.dpjha.cloneout.ui
 
+import com.dpjha.cloneout.cloud.CloudInfo
+import com.dpjha.cloneout.cloud.CloudAccount
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,14 +20,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cloud
-import androidx.compose.material.icons.rounded.Screenshot
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.RestoreFromTrash
 import androidx.compose.material.icons.rounded.Search
@@ -39,27 +37,31 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
+import com.dpjha.cloneout.ui.theme.cardBorder
+import com.dpjha.cloneout.ui.theme.cardColors
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.draw.clip
+import com.dpjha.cloneout.CleanType
 import com.dpjha.cloneout.MainViewModel
 import com.dpjha.cloneout.Tab
 import com.dpjha.cloneout.UiState
 import com.dpjha.cloneout.data.FileKind
+import com.dpjha.cloneout.data.USUAL_KINDS
 import com.dpjha.cloneout.data.StorageAccess
 import com.dpjha.cloneout.data.Tool
 import com.dpjha.cloneout.formatSize
@@ -67,7 +69,6 @@ import com.dpjha.cloneout.ui.theme.BrandIndigo
 
 @Composable
 fun HomeScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit, onUpgradeAccess: () -> Unit = {}) {
-    var showKinds by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val counts = state.homeCounts
     // Sizes appear once counted; a small spinner only while the first count runs.
@@ -105,7 +106,6 @@ fun HomeScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit, onUpg
                 Spacer(Modifier.height(20.dp))
                 Button(
                     onClick = { onScan(null) },
-                    enabled = state.scanKinds.isNotEmpty(),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Color.White,
                         contentColor = BrandIndigo,
@@ -120,127 +120,56 @@ fun HomeScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit, onUpg
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Exact copies and similar photos. Your best copy always stays.",
+                    promptHint(state.access)
+                    // Narrowed down in Settings: say so, or missing results look like a fault.
+                    ?: if (state.scanKinds.containsAll(USUAL_KINDS)) "One copy of every file always stays."
+                    else "Scans ${state.scanKinds.size} of ${FileKind.entries.size} file types. Change in Settings.",
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.White.copy(alpha = 0.85f),
                     modifier = Modifier.fillMaxWidth(),
                     textAlign = TextAlign.Center
                 )
+                Spacer(Modifier.height(16.dp))
+                // Straight to a list, without the scan.
+                HeroShortcuts(
+                    Shortcut(CleanType.SCREENSHOTS.icon, "Screenshots", counts?.shotsBytes) { onScan(Tool.SCREENSHOTS) },
+                    Shortcut(CleanType.LARGE.icon, "Large files", counts?.largeBytes) { onScan(Tool.LARGE) }
+                )
+                // Below everything about the device: the buttons above don't touch the clouds.
+                val clouds = state.cloud.cards.filter { it.account != null }
+                if (clouds.isNotEmpty()) {
+                    HorizontalDivider(Modifier.padding(top = 16.dp), color = Color.White.copy(alpha = 0.25f))
+                    clouds.forEach { c -> c.account?.let { CloudSpace(c.info, it) { vm.openCloud(c.info.id) } } }
+                }
             }
         }
 
-        if (state.access == StorageAccess.MEDIA) LimitedAccessBanner(onUpgradeAccess)
+        if (state.access == StorageAccess.MEDIA) LimitedAccessBanner(state.onlyChosen, onUpgradeAccess)
     }
     val cleanups = @Composable {
-        // Cloud storage: one card per provider, connected or not.
-        if (state.cloud.cards.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SectionTitle("Cloud storage")
-                state.cloud.cards.forEach { c ->
-                    val account = c.account
-                    val total = account?.total
-                    ToolCard(
-                        Icons.Rounded.Cloud, c.info.name,
-                        when {
-                            account == null -> "Find extra copies and large files"
-                            total != null -> "${formatSize(account.used)} of ${formatSize(total)} used"
-                            else -> "${formatSize(account.used)} used"
-                        },
-                        // Like the other cards: what a clean can free, once a scan has counted it.
-                        size = c.reclaimable.takeIf { account != null },
-                        action = "Connect".takeIf { account == null },
-                        onClick = { vm.openCloud(c.info.id) }
-                    )
-                }
-            }
-        }
-
-        // Quick cleanups, each with what it can free.
+        // The other storages. WhatsApp's files are on the device too: never add them up.
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SectionTitle("Quick cleanups")
+            SectionTitle("Also clean")
             ToolCard(
-                Icons.Rounded.Chat, "WhatsApp",
-                "Duplicate forwards, old media and sent copies",
-                size = counts?.waBytes, counting = counting,
+                Icons.Rounded.Chat, "WhatsApp", apps = WHATSAPP_APPS,
+                // All it stores, and said so: a bare number would read as what a clean frees.
+                subtitle = listOfNotNull(
+                    counts?.waBytes?.takeIf { it > 0 }?.let { "Uses ${formatSize(it)}" }, "duplicate forwards, similar photos, old and sent files"
+                ).joinToString(" · ").replaceFirstChar { it.uppercase() },
+                counting = counting,
                 onClick = { onScan(Tool.WHATSAPP) }
             )
-            ToolCard(
-                Icons.Rounded.Screenshot, "Screenshots",
-                counts?.let {
-                    when (it.shotsCount) {
-                        0 -> null
-                        1 -> "1 screenshot"
-                        else -> "${it.shotsCount} screenshots"
-                    }
-                }
-                    ?: "Old screenshots you no longer need",
-                size = counts?.shotsBytes, counting = counting,
-                onClick = { onScan(Tool.SCREENSHOTS) }
-            )
-            ToolCard(
-                Icons.Rounded.Storage, "Large files",
-                "The biggest videos and files on your device",
-                onClick = { onScan(Tool.LARGE) }
-            )
-        }
-
-        // What the duplicate scan looks at: folded into one line, since most people never change it.
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-                Modifier.fillMaxWidth().clickable { showKinds = !showKinds },
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    SectionTitle("Duplicate scan settings")
-                    Text(
-                        when {
-                            state.scanKinds.size == FileKind.entries.size ->
-                                if (state.access == StorageAccess.MEDIA) "Photos and videos" else "All file types"
-                            state.scanKinds.isEmpty() -> "Nothing selected"
-                            else -> FileKind.entries.filter { it in state.scanKinds }.joinToString(", ") { it.label }
-                        } + if (FileKind.IMAGE in state.scanKinds && state.scanSimilar) " · similar photos" else "",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                TextButton(onClick = { showKinds = !showKinds }) { Text(if (showKinds) "Done" else "Change") }
-            }
-            if (showKinds) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FileKind.entries.forEach { kind ->
-                        val selected = kind in state.scanKinds
-                        FilterChip(
-                            selected = selected,
-                            onClick = { vm.toggleKind(kind) },
-                            label = { Text(kind.label) },
-                            leadingIcon = {
-                                Icon(
-                                    if (selected) Icons.Rounded.Check else kind.icon,
-                                    null,
-                                    Modifier.size(18.dp)
-                                )
-                            }
-                        )
-                    }
-                }
-                // Only relevant when photos are being scanned.
-                if (FileKind.IMAGE in state.scanKinds) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Similar photos", style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                "Bursts, blurry shots, edits and WhatsApp forwards",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Switch(checked = state.scanSimilar, onCheckedChange = vm::setScanSimilar)
-                    }
-                }
+            // One card per cloud provider, connected or not.
+            state.cloud.cards.forEach { c ->
+                val account = c.account
+                ToolCard(
+                    Icons.Rounded.Cloud, c.info.name, apps = listOfNotNull(c.info.app),
+                    subtitle = "Duplicates, similar photos, screenshots, large files",
+                    // What a clean can free, once a scan has counted it.
+                    size = c.reclaimable.takeIf { account != null },
+                    action = "Connect".takeIf { account == null },
+                    onClick = { vm.openCloud(c.info.id) }
+                )
             }
         }
     }
@@ -330,23 +259,86 @@ fun HomeScreen(state: UiState, vm: MainViewModel, onScan: (Tool?) -> Unit, onUpg
     }
 }
 
+/** How full a connected cloud account is, below the device's own space. */
 @Composable
-private fun ToolCard(
+private fun CloudSpace(info: CloudInfo, account: CloudAccount, onClick: () -> Unit) {
+    val total = account.total
+    Row(
+        Modifier.padding(top = 10.dp).fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable(onClick = onClick).padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        StorageIcon(listOfNotNull(info.app), Icons.Rounded.Cloud, 28.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(info.name + (total?.let { " · ${formatSize((it - account.used).coerceAtLeast(0))} free" } ?: ""), style = MaterialTheme.typography.labelLarge, color = Color.White)
+            account.usedFraction?.let { StorageBar(it, 5.dp) }
+            Text(
+                if (total != null) "${formatSize(account.used)} of ${formatSize(total)} used" else "${formatSize(account.used)} used",
+                style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.85f)
+            )
+        }
+    }
+}
+
+private class Shortcut(val icon: androidx.compose.ui.graphics.vector.ImageVector, val title: String, val size: Long?, val onClick: () -> Unit)
+
+/** Beside each other when the names fit, without the pictures if that is what it takes, else below each other. */
+@Composable
+private fun HeroShortcuts(vararg all: Shortcut) {
+    val measurer = rememberTextMeasurer()
+    val style = MaterialTheme.typography.labelLarge
+    BoxWithConstraints {
+        val widest = with(LocalDensity.current) { all.maxOf { measurer.measure(it.title, style).size.width }.toDp() } + 1.dp
+        val room = (maxWidth - 10.dp) / 2 - 24.dp
+        val beside = widest <= room
+        val pictures = !beside || widest + 30.dp <= room
+        if (beside) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { all.forEach { HeroShortcut(it, pictures, Modifier.weight(1f)) } }
+        else Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { all.forEach { HeroShortcut(it, pictures, Modifier.fillMaxWidth()) } }
+    }
+}
+
+@Composable
+private fun HeroShortcut(shortcut: Shortcut, picture: Boolean, modifier: Modifier) {
+    val size = shortcut.size
+    Row(
+        modifier.clip(MaterialTheme.shapes.medium).background(Color.White.copy(alpha = 0.18f))
+            .clickable(onClick = shortcut.onClick).heightIn(min = 52.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (picture) {
+            Icon(shortcut.icon, null, Modifier.size(20.dp), tint = Color.White)
+            Spacer(Modifier.width(10.dp))
+        }
+        Column {
+            Text(shortcut.title, style = MaterialTheme.typography.labelLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (size != null && size > 0) {
+                Text(formatSize(size), style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.85f))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ToolCard(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
     subtitle: String,
+    /** What a clean can free. */
     size: Long? = null,
     counting: Boolean = false,
     /** A word instead of a size, e.g. "Connect". */
     action: String? = null,
+    /** Apps whose icon stands for it, when installed. */
+    apps: List<String> = emptyList(),
     onClick: () -> Unit
 ) {
     Card(
         Modifier.fillMaxWidth().clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+        colors = cardColors(),
+        border = cardBorder()
     ) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconCircle(icon)
+            StorageIcon(apps, icon)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleSmall)
@@ -363,9 +355,12 @@ private fun ToolCard(
                 }
                 size != null && size > 0 -> {
                     Spacer(Modifier.width(8.dp))
-                    Text(formatSize(size), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(formatSize(size), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                        Text("to clean", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
-                counting && size == null -> {
+                counting -> {
                     Spacer(Modifier.width(8.dp))
                     CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                 }

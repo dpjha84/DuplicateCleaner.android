@@ -1,9 +1,10 @@
 # Handoff
 
-Read CLAUDE.md first. State on 26 December 2026:
+Read CLAUDE.md first. State on 31 December 2026:
 - **1.5.0 (64)** is live on Play. New name, short description and Hindi listing were sent for review on 26 Dec; sending more listing changes restarts it.
-- **1.6.0** is on `feature/1.6.0-cloud`: welcome page and Google Drive cleanup. Release builds leave Drive out until the repository variable
-  `DRIVE_ENABLED` is `true`. Steps for Google, and what to publish when: `docs/GOOGLE_DRIVE_SETUP.md`.
+- **1.6.0** is on `feature/1.6.0-unified` and goes out **without Google Drive** (owner, 31 Dec): the repository variable `DRIVE_ENABLED` is `false`.
+  The code stays; set it to `true` and build again once Google has approved Drive. Steps for Google: `docs/GOOGLE_DRIVE_SETUP.md`.
+- Google's branding check refuses the github.io homepage ("not registered to you", twice). Likely fix: a domain the owner buys.
 - Real Drive sign-in is untested until the OAuth client exists; tests use a stand-in provider and a local server.
 
 ## Pricing

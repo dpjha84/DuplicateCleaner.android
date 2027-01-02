@@ -1,5 +1,8 @@
 package com.dpjha.cloneout.ui
 
+import com.dpjha.cloneout.CleanType
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.hasContentDescription
 import android.graphics.Bitmap
 import android.media.MediaScannerConnection
 import android.os.Environment
@@ -41,7 +44,7 @@ class QuickCleanupsTest {
     private val pkg = ctx.packageName
     private val root = Environment.getExternalStorageDirectory()
     private val waImages = File(root, "WhatsApp/Media/WhatsApp Images")
-    private val shot = File(root, "Pictures/Screenshots/Screenshot_E2E_1.png")
+    private val shots = listOf(1, 2).map { File(root, "Pictures/Screenshots/Screenshot_E2E_$it.png") }
     private var createdWa = false
     private var scenario: ActivityScenario<MainActivity>? = null
 
@@ -69,19 +72,24 @@ class QuickCleanupsTest {
         shell("appops set --uid $pkg MANAGE_EXTERNAL_STORAGE allow")
         shell("pm grant $pkg android.permission.POST_NOTIFICATIONS")
         createdWa = !File(root, "WhatsApp").exists()
-        // The same photo arrived in two chats (two identical files), plus an old, different one.
+        // The same photo arrived in two chats (two identical files), plus two old, different ones.
         waImages.mkdirs()
         val forwarded = noisePng(1)
         File(waImages, "IMG-E2E-WA0001.jpg").writeBytes(forwarded)
         File(waImages, "IMG-E2E-WA0002.jpg").writeBytes(forwarded)
-        File(waImages, "IMG-E2E-WA0003.jpg").apply {
-            writeBytes(noisePng(2))
-            setLastModified(1_600_000_000_000L) // 2020: "older than 3 months"
+        listOf("IMG-E2E-WA0003.jpg", "IMG-E2E-WA0004.jpg").forEachIndexed { i, name ->
+            File(waImages, name).apply {
+                writeBytes(noisePng(4 + i))
+                setLastModified(1_600_000_000_000L) // 2020: "older than 3 months"
+            }
         }
-        shot.parentFile!!.mkdirs()
-        shot.writeBytes(noisePng(3))
-        shot.setLastModified(1_600_000_000_000L)
-        mediaScan(shot)
+        // Two: a list of one file has nothing to pick from or sort.
+        shots.forEachIndexed { i, f ->
+            f.parentFile!!.mkdirs()
+            f.writeBytes(noisePng(2 + i))
+            f.setLastModified(1_600_000_000_000L)
+            mediaScan(f)
+        }
 
         scenario = ActivityScenario.launch(MainActivity::class.java)
     }
@@ -90,10 +98,11 @@ class QuickCleanupsTest {
     fun tearDown() {
         scenario?.close()
         if (createdWa) File(root, "WhatsApp").deleteRecursively()
-        else listOf("IMG-E2E-WA0001.jpg", "IMG-E2E-WA0002.jpg", "IMG-E2E-WA0003.jpg").forEach { File(waImages, it).delete() }
-        shot.delete()
-        mediaScan(shot)
+        else listOf("IMG-E2E-WA0001.jpg", "IMG-E2E-WA0002.jpg", "IMG-E2E-WA0003.jpg", "IMG-E2E-WA0004.jpg").forEach { File(waImages, it).delete() }
+        shots.forEach { it.delete(); mediaScan(it) }
     }
+
+    private fun waitOnPage(text: String, part: Boolean = false) = rule.waitOnPage(text, part)
 
     @Test
     fun homeShowsFreeSpaceAndQuickCleanups() {
@@ -101,10 +110,12 @@ class QuickCleanupsTest {
         rule.onNodeWithText("Device storage").assertIsDisplayed()
         rule.onNodeWithText(" free", substring = true).assertIsDisplayed()
         rule.onNodeWithText("used", substring = true).assertIsDisplayed()
-        rule.onNodeWithText("Quick cleanups").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("WhatsApp").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Screenshots").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Large files").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Also clean").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("WhatsApp").performScrollTo().assertIsDisplayed()
+        // All WhatsApp stores isn't what a clean frees: the size says which it is.
+        rule.waitUntilAtLeastOneExists(hasText("Uses ", substring = true), 20_000)
     }
 
     @Test
@@ -112,36 +123,37 @@ class QuickCleanupsTest {
         rule.waitUntilAtLeastOneExists(SCAN_BUTTON, 20_000)
         rule.onNodeWithText("WhatsApp").performScrollTo().performClick()
 
-        // One of the two identical files is selected; the other copy and the unique photo are not.
-        rule.waitUntilAtLeastOneExists(hasText("1 of 3 selected"), 60_000)
-        rule.waitForIdle()
-        rule.onNodeWithText("Extra copies", substring = true).assertExists()
+        // The two identical files are a group like any other, with one of them picked.
+        rule.openCard(CleanType.DUPLICATES, 60_000)
+        rule.waitUntilAtLeastOneExists(hasText("1 file selected"), 5_000)
+        rule.onNodeWithContentDescription("Back").performClick()
 
-        // "Older than 3 months" adds the 2020 photo; tapping again takes it back out.
+        // Old and sent files has the photos from 2020; ticked already; the chip unticks and ticks them.
+        rule.openCard(CleanType.OLD_SENT)
+        waitOnPage("2 of 2 selected")
+        waitOnPage("Older than 3 months", part = true)
         rule.onNodeWithText("Older than 3 months", substring = true).performScrollTo().performClick()
-        rule.waitUntilAtLeastOneExists(hasText("2 of 3 selected"), 5_000)
+        waitOnPage("0 of 2 selected")
+        waitOnPage("Older than 3 months", part = true)
         rule.onNodeWithText("Older than 3 months", substring = true).performScrollTo().performClick()
-        rule.waitUntilAtLeastOneExists(hasText("1 of 3 selected"), 5_000)
+        waitOnPage("2 of 2 selected")
 
-        // "Extra copies" off: nothing selected.
-        rule.onNodeWithText("Extra copies", substring = true).performScrollTo().performClick()
-        rule.waitUntilAtLeastOneExists(hasText("0 of 3 selected"), 5_000)
-
-        // The extra copy is labelled in the list (it may sit below the fold).
-        val label = hasText("Extra copy", substring = true)
-        rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(label)
-        rule.onNode(label).assertIsDisplayed()
+        // Back on the duplicates the choice is as it was.
+        rule.onNodeWithContentDescription("Back").performClick()
+        rule.openCard(CleanType.DUPLICATES)
+        rule.waitUntilAtLeastOneExists(hasText("1 file selected"), 5_000)
     }
 
     @Test
-    fun screenshotsAreListedAndOldOnesSelectInOneTap() {
+    fun screenshotsAreTickedAlready() {
         rule.waitUntilAtLeastOneExists(SCAN_BUTTON, 20_000)
         rule.onNodeWithText("Screenshots").performScrollTo().performClick()
 
-        rule.waitUntilAtLeastOneExists(hasText("Screenshot_E2E_1.png"), 30_000)
-        // Nothing is selected until the user picks: screenshots are often the only copy.
-        rule.onNodeWithText("0 of", substring = true).assertIsDisplayed()
-        rule.onNodeWithText("Older than 30 days", substring = true).performClick()
+        rule.waitUntil(30_000) {
+            runCatching { rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasContentDescription("Screenshot_E2E_1.png")) }.isSuccess
+        }
+        // No tap needed: a page full of screenshots would otherwise be a lot of work.
+        waitOnPage("Ticked for you: all screenshots.", part = true)
         val picked = hasText(" of ", substring = true) and hasText("selected", substring = true) and !hasText("0 of", substring = true)
         rule.waitUntilAtLeastOneExists(picked, 5_000)
     }

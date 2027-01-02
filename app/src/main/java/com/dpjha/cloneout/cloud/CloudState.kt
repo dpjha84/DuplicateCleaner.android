@@ -1,6 +1,10 @@
 package com.dpjha.cloneout.cloud
 
+import com.dpjha.cloneout.CleanType
+import com.dpjha.cloneout.TickRules
 import com.dpjha.cloneout.SelectionSummary
+import com.dpjha.cloneout.junk
+import com.dpjha.cloneout.tickedAfter
 import com.dpjha.cloneout.data.DuplicateGroup
 import com.dpjha.cloneout.data.MediaFile
 
@@ -15,12 +19,19 @@ data class CloudCard(
 
 enum class CloudPhase { CONNECTING, SCANNING, READY, FAILED }
 
-enum class CloudSection {
+/** The tabs of a provider, in order. [type] is the clean type every storage shares. */
+enum class CloudSection(val type: CleanType) {
     /** The same file more than once in the cloud. */
-    DUPLICATES,
-    LARGE,
+    DUPLICATES(CleanType.DUPLICATES),
+    /** Compared by the provider's small pictures, when opened; the groups are in UiState, as for the device. */
+    SIMILAR(CleanType.SIMILAR),
+    SCREENSHOTS(CleanType.SCREENSHOTS),
+    LARGE(CleanType.LARGE),
     /** Files on the phone that are in the cloud too. */
-    PHONE
+    PHONE(CleanType.ON_DEVICE);
+
+    /** One of each group stays, so a clean can't take the only one unless picked by hand. */
+    val keepsOne: Boolean get() = this == DUPLICATES || this == SIMILAR
 }
 
 enum class PhoneCheck { NOT_YET, RUNNING, DONE }
@@ -28,6 +39,8 @@ enum class PhoneCheck { NOT_YET, RUNNING, DONE }
 /** Everything about cloud storage on screen. One provider is open at a time. */
 data class CloudState(
     val cards: List<CloudCard> = emptyList(),
+    /** What the user wants ticked in the lists (the same as on the device). */
+    val rules: TickRules = TickRules(),
     val open: CloudInfo? = null,
     val phase: CloudPhase = CloudPhase.CONNECTING,
     val listed: Int = 0,
@@ -52,6 +65,8 @@ data class CloudState(
     /** Files the user ticked or unticked themself. While scanning, their groups stay as they left them. */
     val touched: Set<String> = emptySet(),
     val largeSelected: Set<String> = emptySet(),
+    val screenshots: List<MediaFile> = emptyList(),
+    val screenshotsSelected: Set<String> = emptySet(),
     val phoneCheck: PhoneCheck = PhoneCheck.NOT_YET,
     /** 0..1 while the phone is being compared. */
     val phoneProgress: Float = 0f,
@@ -90,24 +105,27 @@ data class CloudState(
     /** The plain list of the open section; empty for Duplicates. */
     val list: List<MediaFile>
         get() = when (section) {
-            CloudSection.DUPLICATES -> emptyList()
+            CloudSection.DUPLICATES, CloudSection.SIMILAR -> emptyList()
+            CloudSection.SCREENSHOTS -> screenshots
             CloudSection.LARGE -> large
             CloudSection.PHONE -> phoneFiles
         }
     val listSelected: Set<String>
         get() = when (section) {
-            CloudSection.DUPLICATES -> emptySet()
+            CloudSection.DUPLICATES, CloudSection.SIMILAR -> emptySet()
+            CloudSection.SCREENSHOTS -> screenshotsSelected
             CloudSection.LARGE -> largeSelected
             CloudSection.PHONE -> phoneSelected
         }
 
     fun withListSelected(paths: Set<String>): CloudState = when (section) {
-        CloudSection.DUPLICATES -> this
+        CloudSection.DUPLICATES, CloudSection.SIMILAR -> this
+        CloudSection.SCREENSHOTS -> copy(screenshotsSelected = paths)
         CloudSection.LARGE -> copy(largeSelected = paths)
         CloudSection.PHONE -> copy(phoneSelected = paths)
     }
 
-    /** What Clean up acts on in the open section. */
+    /** What Clean up acts on in the open section (similar photos are in UiState). */
     fun summary(): SelectionSummary {
         if (section != CloudSection.DUPLICATES) {
             val files = list.filter { it.path in listSelected }
@@ -118,7 +136,7 @@ data class CloudState(
     }
 
     /** What the extra copies take up, without files synced from a computer or in code projects. */
-    val freeable: Long get() = groups.sumOf { it.size * extras(it) }
+    val freeable: Long get() = groups.filter { !it.unknownType }.sumOf { it.size * extras(it) }
 
     /** Copies in [g] beyond the first, without the synced ones and those in code projects. */
     fun extras(g: DuplicateGroup): Int = (g.files.count { !needed(it.path) } - 1).coerceAtLeast(0)
@@ -131,6 +149,22 @@ data class CloudState(
 
     /** Groups with extra copies of the user's own, and the ones that only repeat because of a synced computer or a code project. */
     fun splitGroups(): Pair<List<DuplicateGroup>, List<DuplicateGroup>> = groups.partition { extras(it) > 0 }
+
+    /** What is likely junk in a plain list. Never what others, a computer or a project count on. */
+    fun junkIn(type: CleanType, files: List<MediaFile>): Set<String> = type.junk(files, rules, groups, selected, shared + synced + projects)
+
+    fun withRules(rules: TickRules): CloudState {
+        val next = copy(rules = rules)
+        fun again(type: CleanType, files: List<MediaFile>, ticked: Set<String>): Set<String> {
+            val before = junkIn(type, files)
+            val after = next.junkIn(type, files)
+            return ticked - (before - after) + (after - before)
+        }
+        return next.copy(
+            largeSelected = again(CleanType.LARGE, large, largeSelected),
+            screenshotsSelected = again(CleanType.SCREENSHOTS, screenshots, screenshotsSelected)
+        )
+    }
 
     /** A few words about a file that make a difference when choosing. */
     fun noteOn(file: MediaFile): String? = when (file.path) {
@@ -148,11 +182,13 @@ data class CloudState(
         groups = groups.map { g -> g.copy(files = g.files.filter { it.path !in gone }) }.filter { it.files.size > 1 },
         selected = selected - gone,
         large = large.filter { it.path !in gone },
-        largeSelected = largeSelected - gone,
+        largeSelected = CleanType.LARGE.tickedAfter(gone, largeSelected, groups),
+        screenshots = screenshots.filter { it.path !in gone },
+        screenshotsSelected = CleanType.SCREENSHOTS.tickedAfter(gone, screenshotsSelected, groups),
         phoneFiles = phoneFiles.filter { it.path !in gone },
         phoneSelected = phoneSelected - gone
     )
 
     /** Closed again; only the cards stay. */
-    fun closed(): CloudState = CloudState(cards = cards)
+    fun closed(): CloudState = CloudState(cards = cards, rules = rules)
 }

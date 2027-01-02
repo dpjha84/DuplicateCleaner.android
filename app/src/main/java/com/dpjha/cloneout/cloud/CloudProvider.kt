@@ -15,7 +15,11 @@ data class CloudInfo(
     /** Days the provider keeps trashed files before it deletes them. */
     val trashDays: Int,
     /** Where the user can empty the provider's trash. */
-    val trashUrl: String
+    val trashUrl: String,
+    /** What the provider calls its trash where the user lives. */
+    val bin: String = "trash",
+    /** The provider's app: its icon is shown when it is installed. */
+    val app: String? = null
 )
 
 data class CloudAccount(
@@ -39,6 +43,9 @@ data class CloudFile(
     val shared: Boolean = false,
     /** When it was put there (ms). */
     val created: Long = file.dateModified,
+    /** A photo's own size in pixels; 0 when the provider doesn't say. */
+    val width: Int = 0,
+    val height: Int = 0,
     /** In a folder that a computer keeps in step with the cloud: cleaning it can remove it from that computer too. */
     val synced: Boolean = false
 ) {
@@ -116,6 +123,12 @@ interface CloudProvider {
     /** The checksum of a file on the phone, computed the way this provider does ([CloudFile.hash]). */
     fun localHash(file: File): String
 
+    /**
+     * The small picture at [url] (see [sizedImage]), to compare photos without downloading them. Null when there is none.
+     * Throws [CloudException] when the provider can't be reached.
+     */
+    suspend fun smallPicture(url: String): ByteArray?
+
     /** Extra request headers for loading a picture at [url]; empty for addresses that aren't the provider's. */
     fun imageHeaders(url: String): Map<String, String>
 
@@ -125,3 +138,7 @@ interface CloudProvider {
     /** A new picture address for a file whose old one stopped working; null when it has no picture. */
     suspend fun freshPicture(id: String): String?
 }
+
+/** Google's apps say "bin" in most of the world and "trash" in North America. */
+internal fun binWord(country: String = java.util.Locale.getDefault().country): String =
+    if (country.uppercase() in setOf("US", "CA", "PH", "")) "trash" else "bin"

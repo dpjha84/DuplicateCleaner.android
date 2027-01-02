@@ -8,6 +8,7 @@ import com.dpjha.cloneout.cloud.CloudException
 import com.dpjha.cloneout.cloud.CloudFile
 import com.dpjha.cloneout.cloud.CloudInfo
 import com.dpjha.cloneout.cloud.CloudProvider
+import com.dpjha.cloneout.cloud.binWord
 import com.dpjha.cloneout.cloud.CloudResult
 import com.dpjha.cloneout.cloud.ConnectStep
 import com.dpjha.cloneout.cloud.ScanProgress
@@ -33,7 +34,9 @@ import kotlin.coroutines.resumeWithException
 /** Google Drive, through the Google account on the phone. */
 class DriveProvider(context: Context) : CloudProvider {
 
-    override val info = CloudInfo(ID, "Google Drive", trashDays = 30, trashUrl = "https://drive.google.com/drive/trash")
+    override val info = CloudInfo(ID, "Google Drive", trashDays = 30, trashUrl = "https://drive.google.com/drive/trash",
+        bin = binWord(), app = "com.google.android.apps.docs"
+    )
 
     private val auth = DriveAuth(context)
     private val api = DriveApi(OkHttpClient(), auth)
@@ -65,6 +68,11 @@ class DriveProvider(context: Context) : CloudProvider {
             }
         }
         return md.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    override suspend fun smallPicture(url: String): ByteArray? {
+        auth.token() // so that the headers have one that still works
+        return api.picture(url, imageHeaders(url))
     }
 
     /** The access token only ever goes to Google's own picture servers. */

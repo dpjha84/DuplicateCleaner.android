@@ -14,7 +14,7 @@ Play wants a short (about 60-90 s) screen recording of the real app on a real ph
 | 0:00-0:05 | Home screen of Cloneout | "Cloneout finds and removes duplicate files on your device." |
 | 0:05-0:15 | Tap **Find duplicates**. Android's photos & videos prompt opens; allow all. The scan runs and shows duplicate photos. | "Cloneout starts with photos and videos only." |
 | 0:15-0:30 | On the **Photos & videos only** card tap **Allow**. Android's "All files access" page opens; switch Cloneout **on** and go back. | "To also check documents and downloads, the user can turn on All files access. Media access and the file picker can't do this." |
-| 0:30-0:40 | Scan again. The **Exact copies** tab now also shows the PDF copied twice. | "Files are read on the device to compare their content. Nothing is uploaded." |
+| 0:30-0:40 | Scan again. The **Duplicates** tab now also shows the PDF copied twice. | "Files are read on the device to compare their content. Nothing is uploaded." |
 | 0:40-0:50 | Tap a file to preview it. | "The user previews files before deciding." |
 | 0:50-1:00 | Tap **Clean up** and confirm. | "Nothing is removed until the user says so. Copies go to a recoverable Trash." |
 | 1:00-1:15 | Open the **Trash** tab. Restore one file, then show **Empty Trash**. | "Everything can be restored, or removed for good by the user." |

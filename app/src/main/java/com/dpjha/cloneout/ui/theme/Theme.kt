@@ -4,7 +4,12 @@ import android.app.Activity
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material3.CardColors
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -43,9 +48,11 @@ private val LightColors = lightColorScheme(
     tertiary = BrandViolet,
     tertiaryContainer = Color(0xFFEBDDFF),
     onTertiaryContainer = Color(0xFF2A0A6B),
-    background = Color(0xFFF8F7FF),
+    // White cards on a tinted page.
+    background = Color(0xFFEFEEF9),
     onBackground = Color(0xFF1B1B26),
-    surface = Color(0xFFF8F7FF),
+    surface = Color(0xFFEFEEF9),
+    surfaceContainerLowest = Color.White,
     onSurface = Color(0xFF1B1B26),
     surfaceVariant = Color(0xFFEAE8F6),
     onSurfaceVariant = Color(0xFF47464F),
@@ -71,6 +78,7 @@ private val DarkColors = darkColorScheme(
     background = Color(0xFF12121A),
     onBackground = Color(0xFFE5E1EC),
     surface = Color(0xFF12121A),
+    surfaceContainerHigh = Color(0xFF262635),
     onSurface = Color(0xFFE5E1EC),
     surfaceVariant = Color(0xFF2A2A38),
     onSurfaceVariant = Color(0xFFC8C5D4),
@@ -80,6 +88,16 @@ private val DarkColors = darkColorScheme(
     errorContainer = Color(0xFF93000A),
     onErrorContainer = Color(0xFFFFDAD6)
 )
+
+/** Cards stand out from the page the same way everywhere: lighter than it, in light and in dark. */
+val ColorScheme.card: Color get() = if (background.luminance() > 0.5f) surfaceContainerLowest else surfaceContainerHigh
+
+@Composable
+fun cardColors(): CardColors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.card)
+
+/** A hairline, for screens in bright light where the two shades are hard to tell apart. */
+@Composable
+fun cardBorder(): BorderStroke = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
 
 private val AppShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
@@ -117,7 +135,9 @@ fun AppTheme(
     val context = LocalContext.current
     val scheme = when {
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
-            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            if (dark) dynamicDarkColorScheme(context)
+            // The phone's own colours have a page that is all but white: white cards need a shade under them.
+            else dynamicLightColorScheme(context).let { it.copy(background = it.surfaceContainer, surface = it.surfaceContainer) }
         dark -> DarkColors
         else -> LightColors
     }

@@ -2,6 +2,7 @@
 
 package com.dpjha.cloneout.ui
 
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import android.content.Intent
@@ -37,7 +38,6 @@ import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -47,6 +47,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import com.dpjha.cloneout.ui.theme.cardBorder
+import com.dpjha.cloneout.ui.theme.cardColors
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,9 +59,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.dpjha.cloneout.BuildConfig
+import com.dpjha.cloneout.CleanType
 import com.dpjha.cloneout.MainViewModel
 import com.dpjha.cloneout.UiState
 import com.dpjha.cloneout.data.CleanMode
+import com.dpjha.cloneout.data.FileKind
 import com.dpjha.cloneout.data.ThemeMode
 import com.dpjha.cloneout.formatSize
 
@@ -87,7 +91,20 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, pro: ProActions) {
             }
         }
 
-        Section("Scan sizes") {
+        Section("Duplicate scan") {
+            Text("File types", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FileKind.entries.forEach { kind ->
+                    val on = kind in state.scanKinds
+                    FilterChip(
+                        selected = on,
+                        onClick = { vm.toggleKind(kind) },
+                        label = { Text(kind.label) },
+                        leadingIcon = { Icon(if (on) Icons.Rounded.Check else kind.icon, null, Modifier.size(18.dp)) }
+                    )
+                }
+            }
+            Text("File size", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             val options = listOf(1024L to "Any", 100L * 1024 to "100 KB+", 1024L * 1024 to "1 MB+", 10L * 1024 * 1024 to "10 MB+")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 options.forEach { (bytes, label) ->
@@ -98,6 +115,15 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, pro: ProActions) {
                     )
                 }
             }
+        }
+
+        Section("Ticked for you") {
+            TickChoice(CleanType.SCREENSHOTS, state.tickRules, vm::setTickRules)
+            TickChoice(CleanType.LARGE, state.tickRules, vm::setTickRules)
+            if (state.cloud.cards.isNotEmpty()) Text(
+                "Videos in cloud storage are never ticked for their age.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
 
         Section("When cleaning") {
@@ -149,6 +175,8 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, pro: ProActions) {
             Section("Cloud storage") {
                 connected.forEach { c ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        StorageIcon(listOfNotNull(c.info.app), Icons.Rounded.Cloud, 32.dp)
+                        Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(c.info.name)
                             Text(
@@ -274,7 +302,8 @@ private fun PlanCard(state: UiState, pro: ProActions) {
     Card(
         Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+        colors = cardColors(),
+        border = cardBorder()
     ) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
